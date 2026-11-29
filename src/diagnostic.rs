@@ -203,8 +203,32 @@ impl Diagnostic {
     }
 }
 
+/// A batch owns independent diagnostics in document traversal order.
+#[derive(Debug, Serialize)]
+pub struct DiagnosticBatch(pub Vec<Diagnostic>);
+
+impl fmt::Display for DiagnosticBatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for diagnostic in &self.0 { write!(f, "{diagnostic}")?; }
+        write!(f, "{} errors found", self.0.len())
+    }
+}
+impl std::error::Error for DiagnosticBatch {}
+
 /// Preserve typed errors through io::Error and choose presentation at the CLI edge.
 pub fn report(error: &io::Error) -> String {
+    if let Some(batch) = error.get_ref().and_then(|e| e.downcast_ref::<DiagnosticBatch>()) {
+        return match std::env::var("RODTUI_ERROR_FORMAT").as_deref() {
+            Ok("json") => serde_json::to_string_pretty(batch).unwrap_or_else(|_| batch.to_string()),
+            Ok("yaml") => serde_yaml_ng::to_string(batch).unwrap_or_else(|_| batch.to_string()),
+            mode => {
+                let color = mode != Ok("plain") && io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+                let mut out = batch.0.iter().map(|d| d.pretty(color)).collect::<Vec<_>>().join("");
+                out.push_str(&format!("✖ {} errors found", batch.0.len()));
+                out
+            }
+        };
+    }
     let Some(diagnostic) = error.get_ref().and_then(|e| e.downcast_ref::<Diagnostic>()) else {
         return format!("rodtui: {error}");
     };

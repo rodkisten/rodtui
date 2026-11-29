@@ -13,6 +13,9 @@ enum Format { Json, Yaml }
 pub struct ValidateArgs {
     #[arg(value_enum)]
     kind: Kind,
+    /// Collect all independent menu semantic errors.
+    #[arg(long)]
+    all: bool,
     #[arg(long)]
     file: Option<PathBuf>,
 }
@@ -48,6 +51,7 @@ fn read(file: Option<&Path>) -> io::Result<Vec<u8>> {
 /// Validate without allocating terminal state or executing any component.
 pub fn validate(args: &ValidateArgs) -> io::Result<Vec<u8>> {
     let file = args.file.as_deref();
+    if args.all && !matches!(args.kind, Kind::Menu) { return Err(io::Error::new(io::ErrorKind::InvalidInput, "--all currently supports menu validation only")); }
     let bytes = read(file)?;
     match args.kind {
         Kind::Flow => crate::flow::validate_document(&bytes, file).map_err(|error| semantic_error(error, file, "FLW001", "Invalid flow graph", "Check step IDs, transitions, components and limits."))?,
@@ -55,6 +59,7 @@ pub fn validate(args: &ValidateArgs) -> io::Result<Vec<u8>> {
             let document: crate::catalog::DeclarativeDocument = crate::config::decode(&bytes, file)?;
             crate::catalog::resolve_document(&document).map_err(|error| semantic_error(error, file, "RUN001", "Invalid component invocation", "Check the component registry and argument values."))?;
         }
+        Kind::Menu if args.all => crate::menu::validate_all(&bytes, file)?,
         Kind::Menu => crate::menu::validate_document(&bytes, file)?,
         Kind::Document => { crate::config::decode::<Value>(&bytes, file)?; }
     }

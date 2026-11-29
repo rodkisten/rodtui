@@ -70,12 +70,13 @@ fn menu_height(items: &[Item], nested: bool) -> u16 {
 }
 
 /// Validate semantic constraints before entering raw terminal mode.
-fn validate(items: &[Item], file: Option<&std::path::Path>) -> io::Result<()> {
+fn collect_diagnostics(items: &[Item], file: Option<&std::path::Path>) -> Vec<crate::diagnostic::Diagnostic> {
+    let mut diagnostics = Vec::new();
     // Iterative traversal preserves the document path without recursive validation.
     let mut pending: Vec<_> = items.iter().enumerate().rev().map(|(i, item)| (format!("/{i}"), item)).collect();
     while let Some((path, item)) = pending.pop() {
         if item.label.trim().is_empty() {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, crate::diagnostic::Diagnostic {
+            diagnostics.push(crate::diagnostic::Diagnostic {
                 code: "MNU001",
                 documentation: crate::diagnostic::documentation("MNU001"),
                 title: "Empty menu label".into(),
@@ -84,11 +85,25 @@ fn validate(items: &[Item], file: Option<&std::path::Path>) -> io::Result<()> {
                 cause: format!("Item at {path}/label has no visible label."),
                 help: "Set label to a non-empty string, for example: label: Build".into(),
                 correction: None,
-            }));
+            });
         }
         pending.extend(item.children.iter().enumerate().rev().map(|(i, child)| (format!("{path}/children/{i}"), child)));
     }
-    Ok(())
+    diagnostics
+}
+
+fn validate(items: &[Item], file: Option<&std::path::Path>) -> io::Result<()> {
+    match collect_diagnostics(items, file).into_iter().next() {
+        Some(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        None => Ok(()),
+    }
+}
+
+/// Collect all independent menu semantic failures after successful decoding.
+pub(crate) fn validate_all(bytes: &[u8], file: Option<&std::path::Path>) -> io::Result<()> {
+    let root: Vec<Item> = crate::config::decode(bytes, file)?;
+    let diagnostics = collect_diagnostics(&root, file);
+    if diagnostics.is_empty() { Ok(()) } else { Err(io::Error::new(io::ErrorKind::InvalidData, crate::diagnostic::DiagnosticBatch(diagnostics))) }
 }
 
 /// Share the exact menu decoding and semantic rules with headless validation.

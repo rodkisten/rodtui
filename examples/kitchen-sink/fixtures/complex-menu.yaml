@@ -1,0 +1,98 @@
+# JSON flow-style YAML, equivalent to the JSON fixture.
+[
+  {
+    "label": "Engineering 🛠",
+    "group": "Workspace",
+    "icon": "⚙",
+    "description": "Developer operations",
+    "preview": "GitHub\nCI/CD\nContainers",
+    "children": [
+      {
+        "label": "GitHub",
+        "children": [
+          {
+            "label": "Pull requests",
+            "children": [
+              {
+                "label": "Review",
+                "value": {
+                  "action": "review",
+                  "filters": {
+                    "state": "open",
+                    "labels": [
+                      "bug",
+                      "urgent"
+                    ]
+                  }
+                },
+                "preview": "Review open PRs\nUnicode: ação 日本語"
+              },
+              {
+                "label": "Merge",
+                "disabled": true,
+                "value": {
+                  "action": "merge"
+                }
+              }
+            ]
+          },
+          {
+            "label": "Deploy",
+            "children": [
+              {
+                "label": "Staging",
+                "value": {
+                  "environment": "staging",
+                  "replicas": 2
+                }
+              },
+              {
+                "label": "Production",
+                "disabled": true,
+                "value": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "Containers",
+        "children": [
+          {
+            "label": "Logs",
+            "value": [
+              "docker",
+              "logs"
+            ]
+          },
+          {
+            "label": "Restart",
+            "value": false
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "label": "Duplicate",
+    "value": 0
+  },
+  {
+    "label": "Duplicate",
+    "value": 1
+  },
+  {
+    "label": "Multiline\nlabel",
+    "value": ""
+  },
+  {
+    "label": "Disabled group",
+    "disabled": true,
+    "children": [
+      {
+        "label": "Hidden action",
+        "value": null
+      }
+    ]
+  }
+]

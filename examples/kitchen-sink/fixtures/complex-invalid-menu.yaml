@@ -1,0 +1,25 @@
+# JSON flow-style YAML, equivalent to the JSON fixture.
+[
+  {
+    "label": "",
+    "children": [
+      {
+        "label": " "
+      },
+      {
+        "label": "Valid",
+        "children": [
+          {
+            "label": "\t"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "label": "Valid"
+  },
+  {
+    "label": "\n"
+  }
+]
