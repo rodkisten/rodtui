@@ -236,6 +236,7 @@ pub(crate) struct MenuRow<'a> {
     pub description: &'a str,
     pub disabled: bool,
     pub children: bool,
+    pub preview: Option<&'a str>,
 }
 
 /// Render the component from typed arguments without reading terminal events.
@@ -356,6 +357,32 @@ fn render(
         );
     }
 
+    // Split the available list area only when previews are enabled for this level.
+    let list_area = if let Some(rows) = menu.filter(|rows| rows.iter().any(|row| row.preview.is_some())) {
+        let available = body_chunks[1];
+        if available.height >= 5 && available.width >= 20 {
+            let wide = available.width >= 60;
+            let panels = Layout::default()
+                .direction(if wide { Direction::Horizontal } else { Direction::Vertical })
+                .constraints(if wide { [Constraint::Percentage(55), Constraint::Percentage(45)] }
+                    else { [Constraint::Min(2), Constraint::Length(4)] })
+                .split(available);
+            let current = state.visible_indices().get(state.cursor()).map(|index| &rows[*index]);
+            let preview = current.and_then(|row| row.preview.or_else(|| (!row.description.is_empty()).then_some(row.description))).unwrap_or("No matches");
+            // Preserve line breaks but sanitize terminal control characters.
+            let lines: Vec<_> = preview.lines().map(|line| Line::from(display_record(line))).collect();
+            frame.render_widget(
+                Paragraph::new(lines)
+                    .block(Block::default().title(" Details ").borders(Borders::ALL)
+                        .border_style(Style::default().fg(theme.border)))
+                    .style(Style::default().fg(theme.muted))
+                    .wrap(ratatui::widgets::Wrap { trim: false }),
+                panels[1],
+            );
+            panels[0]
+        } else { available }
+    } else { body_chunks[1] };
+
     let rows = state.visible_indices().iter().map(|original_index| {
         let selected = state.is_selected(*original_index);
         let marker = if state.multi() {
@@ -414,10 +441,10 @@ fn render(
             Paragraph::new("No matches")
                 .alignment(Alignment::Center)
                 .style(Style::default().fg(theme.muted).bg(theme.background)),
-            body_chunks[1],
+            list_area,
         );
     } else {
-        frame.render_stateful_widget(list, body_chunks[1], list_state);
+        frame.render_stateful_widget(list, list_area, list_state);
     }
 
     if geometry.instructions && chunks[1].height > 0 {

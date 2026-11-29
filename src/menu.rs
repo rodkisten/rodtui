@@ -17,6 +17,9 @@ pub struct MenuArgs {
     /// Use the alternate screen instead of the compact inline viewport.
     #[arg(long)]
     fullscreen: bool,
+    /// Hide the contextual details panel.
+    #[arg(long)]
+    no_preview: bool,
 }
 
 /// Owned nodes keep the document alive while navigation borrows its children.
@@ -25,6 +28,8 @@ struct Item {
     label: String,
     #[serde(default)]
     description: String,
+    #[serde(default)]
+    preview: Option<String>,
     #[serde(default)]
     icon: String,
     #[serde(default)]
@@ -79,7 +84,7 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
     }
     // Reserve enough rows for the largest level, including search, border and help.
     // A fixed viewport avoids scrolling the shell on every navigation transition.
-    let height = menu_height(&root, false);
+    let height = menu_height(&root, false).saturating_add(if args.no_preview { 0 } else { 4 });
     let screen_height = crossterm::terminal::size()?.1;
     let mut session = crate::terminal_session::TerminalSession::new(
         args.fullscreen, height.min(screen_height.max(1)), "interactive menu requires a terminal",
@@ -96,12 +101,13 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
             label: &item.label, icon: &item.icon, group: &item.group,
             description: &item.description, disabled: item.disabled,
             children: !item.children.is_empty(),
+            preview: if args.no_preview { None } else { item.preview.as_deref() },
         }).collect();
         if !path.is_empty() {
             labels.insert(0, "‹ Back".into());
             rows.insert(0, crate::choose::MenuRow {
                 label: "‹ Back", icon: "", group: "", description: "",
-                disabled: false, children: false,
+                disabled: false, children: false, preview: None,
             });
         }
         if labels.is_empty() {
@@ -115,6 +121,10 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
         };
         choose_args.theme = args.theme;
         choose_args.instruction = Some("↑↓ move · ← back · →/↵ select · Esc cancel".into());
+        if rows.iter().any(|row| row.preview.is_some()) {
+            choose_args.viewport.width = Some(100);
+            choose_args.viewport.height = Some(height);
+        }
         choose_args.viewport.fullscreen = args.fullscreen;
         choose_args.viewport.vertical_position = crate::registry::AxisPosition::Start;
         let state = crate::choice::ChoiceState::new(labels, &choose_args).map_err(io::Error::other)?;

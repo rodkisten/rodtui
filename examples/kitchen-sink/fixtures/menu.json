@@ -10,7 +10,8 @@
         "value": {
           "kind": "pr",
           "number": 42
-        }
+        },
+        "preview": "PR #42\nStatus: open\nChecks: 5/5"
       },
       {
         "label": "Workflows",
@@ -26,14 +27,16 @@
           }
         ]
       }
-    ]
+    ],
+    "preview": "GitHub workspace\nRepositories: 12\nCI: passing\nSelect to browse workflows"
   },
   {
     "label": "Docker",
     "icon": "▣",
     "group": "Infrastructure",
     "description": "Containers",
-    "value": 0
+    "value": 0,
+    "preview": "Containers: 8\nRunning: 6\nStopped: 2"
   },
   {
     "label": "日本語 • café • 🦀",
@@ -61,7 +64,8 @@
   },
   {
     "label": "Disabled",
-    "disabled": true
+    "disabled": true,
+    "preview": "Unavailable: permission required"
   },
   {
     "label": "All disabled children",
