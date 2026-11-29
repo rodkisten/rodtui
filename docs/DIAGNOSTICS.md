@@ -1,3 +1,3 @@
-# Configuration diagnostics
+# Diagnostics
 
-CFG001 identifies JSON errors; CFG002 identifies YAML errors. Diagnostics include parser cause, source location when available, bounded source excerpt, and heuristic help. Errors remain on stderr. No configuration is automatically changed. Try `rodtui menu --file examples/kitchen-sink/fixtures/invalid.json` and the corresponding invalid.yaml fixture. Source snippets may contain configuration values; avoid sharing sensitive excerpts.
+Configuration errors use a typed diagnostic carried through io::Error. Set RODTUI_ERROR_FORMAT to json, yaml or plain; default pretty output uses ANSI only on a terminal and honors NO_COLOR. All output goes to stderr. Source excerpts are bounded around the reported column. Other errors retain their original text. Suggestions are heuristic; excerpts may contain sensitive values.

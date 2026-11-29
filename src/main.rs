@@ -5,6 +5,7 @@
 
 mod catalog;
 mod config;
+mod diagnostic;
 mod menu;
 mod data;
 mod choice;
@@ -64,7 +65,7 @@ fn main() {
     let exit_code = match run() {
         Ok(exit_code) => exit_code,
         Err(error) => {
-            eprintln!("rodtui: {error}");
+            eprintln!("{}", diagnostic::report(&error));
             2
         }
     };

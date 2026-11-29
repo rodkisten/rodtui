@@ -19,24 +19,35 @@ fn suggestion(message: &str) -> &'static str {
     else { "Check indentation, quotes, delimiters and the expected document structure." }
 }
 
-/// Build a diagnostic with a bounded source excerpt and a display-width caret.
+/// Capture a bounded excerpt around the parser's reported position.
 fn diagnostic(format: &str, message: &str, bytes: &[u8], path: Option<&Path>, location: Option<(usize, usize)>) -> io::Error {
-    let name = path.map_or_else(|| "<stdin>".to_owned(), |p| safe(&p.display().to_string()));
-    let code = if format == "JSON" { "CFG001" } else { "CFG002" };
-    let mut output = format!("\n  ✖ [{code}] Invalid {format} configuration\n");
-    if let Some((line, column)) = location.filter(|(line, _)| *line > 0) {
-        output.push_str(&format!("  ┌─ {name}:{line}:{column}\n"));
+    let location = location.filter(|(line, _)| *line > 0);
+    let mut excerpt = None;
+    let mut caret = None;
+    if let Some((line, column)) = location {
         if let Some(source) = std::str::from_utf8(bytes).ok().and_then(|s| s.lines().nth(line - 1)) {
-            let prefix: String = source.chars().take(column.saturating_sub(1).min(120)).collect();
-            let excerpt: String = source.chars().take(120).collect();
-            let width = UnicodeWidthStr::width(safe(&prefix).as_str());
-            output.push_str(&format!("  │\n  │ {line:>4} │ {}\n  │      │ {}^\n", safe(&excerpt), " ".repeat(width)));
+            // JSON columns count bytes; YAML columns count characters.
+            let index = if format == "JSON" {
+                let mut offset = column.saturating_sub(1).min(source.len());
+                while !source.is_char_boundary(offset) { offset -= 1; }
+                source[..offset].chars().count()
+            } else { column.saturating_sub(1).min(source.chars().count()) };
+            let start = index.saturating_sub(60);
+            let prefix = if start > 0 { "…" } else { "" };
+            let window: String = source.chars().skip(start).take(120).collect();
+            let before: String = source.chars().skip(start).take(index - start).collect();
+            caret = Some(UnicodeWidthStr::width(format!("{prefix}{}", safe(&before)).as_str()));
+            excerpt = Some(format!("{prefix}{}", safe(&window)));
         }
-    } else {
-        output.push_str(&format!("  ┌─ {name}\n"));
     }
-    output.push_str(&format!("  │\n  ├─ Cause: {}\n  ╰─ Help: {}\n", safe(message), suggestion(message)));
-    io::Error::new(io::ErrorKind::InvalidData, output)
+    io::Error::new(io::ErrorKind::InvalidData, crate::diagnostic::Diagnostic {
+        code: if format == "JSON" { "CFG001" } else { "CFG002" },
+        title: format!("Invalid {format} configuration"),
+        file: path.map_or_else(|| "<stdin>".to_owned(), |p| safe(&p.display().to_string())),
+        line: location.map(|(line, _)| line),
+        column: location.map(|(_, column)| column),
+        excerpt, caret, cause: safe(message), help: suggestion(message).to_owned(),
+    })
 }
 
 /// Explicit extensions select a strict parser; stdin and unknown extensions
