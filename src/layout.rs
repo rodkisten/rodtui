@@ -138,7 +138,7 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
 fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style) {
     if area.width == 0 || area.height == 0 { return; }
     match node {
-        Node::Row { children } | Node::Column { children } => {
+        Node::Row { children, gap } | Node::Column { children, gap } => {
             if children.is_empty() { return; }
             let direction = if matches!(node, Node::Row { .. }) { Direction::Horizontal } else { Direction::Vertical };
             let regions = Layout::default().direction(direction)
