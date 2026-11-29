@@ -23,6 +23,9 @@ pub struct DataArgs {
     /// Input encoding.
     #[arg(long, value_enum, default_value = "json")]
     input: Format,
+    /// Execute a jq-like query over the decoded record array.
+    #[arg(long)]
+    query: Option<String>,
     /// Select a JSON Pointer from each record, for example /name.
     #[arg(long)]
     select: Option<String>,
@@ -181,8 +184,44 @@ pub fn run(args: &DataArgs) -> io::Result<Vec<u8>> {
     if source.len() as u64 > LIMIT {
         return Err(io::Error::other("input exceeds 16 MiB"));
     }
-    let records = transform(decode(&source, args.input)?, args)?;
+    let records = decode(&source, args.input)?;
+    let records = match &args.query {
+        Some(query) => query_records(records, query)?,
+        None => records,
+    };
+    let records = transform(records, args)?;
     encode(summarize(records, args)?, args.output)
+}
+
+/// Compile an embedded jaq filter and collect its output as native records.
+fn query_records(records: Vec<Value>, query: &str) -> io::Result<Vec<Value>> {
+    use jaq_core::{load::{Arena, File, Loader}, Compiler, Ctx, FilterT, RcIter};
+    use jaq_json::Val;
+
+    // The arena owns parsed modules for the duration of compilation.
+    let arena = Arena::default();
+    let loader = Loader::new(jaq_std::defs().chain(jaq_json::defs()));
+    let modules = loader.load(&arena, File { code: query, path: () })
+        .map_err(|_| io::Error::other("invalid jaq query syntax"))?;
+    let filter = Compiler::default()
+        .with_funs(jaq_std::funs().chain(jaq_json::funs()))
+        .compile(modules)
+        .map_err(|_| io::Error::other("jaq query compilation failed"))?;
+    let inputs = RcIter::new(std::iter::empty());
+    let mut result = Vec::new();
+    // An array input makes map, sort_by and group_by available for every format.
+    for output in filter.run((Ctx::new([], &inputs), Val::from(Value::Array(records)))) {
+        let output = output.map_err(|_| io::Error::other("jaq query execution failed"))?;
+        let value: Value = serde_json::from_str(&output.to_string()).map_err(io::Error::other)?;
+        match value {
+            Value::Array(values) => result.extend(values),
+            value => result.push(value),
+        }
+        if result.len() > 100_000 {
+            return Err(io::Error::other("jaq output exceeds 100000 records"));
+        }
+    }
+    Ok(result)
 }
 
 /// Aggregate the transformed records without coercing group keys to strings.
@@ -270,6 +309,7 @@ mod tests {
         let args = DataArgs {
             file: None,
             input: Format::Json,
+            query: None,
             select: Some("/name".into()),
             filter: Some("/active".into()),
             equals: Some("true".into()),
@@ -352,5 +392,17 @@ mod tests {
     fn encodes_csv_quotes() {
         let rows = vec![serde_json::json!({"name":"Doe, Jane"})];
         assert_eq!(encode(rows, Format::Csv).unwrap(), b"name\n\"Doe, Jane\"\n");
+    }
+
+    /// Array-valued queries feed native operators without an extra nesting level.
+    #[test]
+    fn queries_records() {
+        let rows = vec![serde_json::json!({"name":"a","active":true}), serde_json::json!({"name":"b","active":false})];
+        assert_eq!(query_records(rows, "map(select(.active) | .name)").unwrap(), vec![serde_json::json!("a")]);
+    }
+
+    #[test]
+    fn rejects_invalid_query() {
+        assert!(query_records(vec![], "map(").is_err());
     }
 }

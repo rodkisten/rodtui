@@ -22,3 +22,7 @@ printf '%s\n' '[{"cpu":20},{"cpu":80}]' | rodtui data --sort /cpu --descending -
 ## CSV and TSV
 
 Use `--input csv` or `--input tsv` for header-based input. All cells remain strings, including numbers and empty cells. Output requires object records and uses sorted union headers; missing and null cells become empty. Nested values serialize as JSON. Empty input produces no headers.
+
+## Embedded queries
+
+`--query 'map(select(.active))'` runs jaq over the decoded record array before native operators. Array outputs are flattened one level; scalar outputs become records. Output is buffered and capped at 100000 records after each emitted value. This is not a CPU or memory sandbox. Use trusted queries only.
