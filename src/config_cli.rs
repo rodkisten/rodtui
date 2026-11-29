@@ -29,6 +29,15 @@ pub struct ConvertArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct FmtArgs {
+    #[arg(long)]
+    file: Option<PathBuf>,
+    /// Explicit output format; otherwise infer from the file extension.
+    #[arg(long, value_enum)]
+    to: Option<Format>,
+}
+
+#[derive(Debug, Args)]
 pub struct ExplainArgs {
     code: String,
 }
@@ -92,6 +101,19 @@ pub fn convert(args: &ConvertArgs) -> io::Result<Vec<u8>> {
         }
         Format::Yaml => serde_yaml_ng::to_string(&value).map(String::into_bytes).map_err(io::Error::other),
     }
+}
+
+/// Format JSON-compatible data without overwriting the original document.
+pub fn format_document(args: &FmtArgs) -> io::Result<Vec<u8>> {
+    let format = args.to.or_else(|| {
+        let extension = args.file.as_ref()?.extension()?.to_str()?.to_ascii_lowercase();
+        match extension.as_str() {
+            "json" => Some(Format::Json),
+            "yaml" | "yml" => Some(Format::Yaml),
+            _ => None,
+        }
+    }).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Specify --to json or --to yaml when the file format is unknown"))?;
+    convert(&ConvertArgs { file: args.file.clone(), to: format })
 }
 
 /// Embed documentation at compile time so explain also works offline.

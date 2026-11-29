@@ -63,6 +63,8 @@ enum Commands {
     Validate(config_cli::ValidateArgs),
     /// Convert between JSON and YAML.
     Convert(config_cli::ConvertArgs),
+    /// Format a configuration document without modifying its source.
+    Fmt(config_cli::FmtArgs),
     /// Explain a documented diagnostic code.
     Explain(config_cli::ExplainArgs),
 }
@@ -164,6 +166,7 @@ fn execute(command: Commands) -> io::Result<i32> {
             }
         }
         Commands::Validate(args) => { write_stdout(&config_cli::validate(&args)?)?; Ok(0) }
+        Commands::Fmt(args) => { write_stdout(&config_cli::format_document(&args)?)?; Ok(0) }
         Commands::Convert(args) => { write_stdout(&config_cli::convert(&args)?)?; Ok(0) }
         Commands::Explain(args) => { write_stdout(&config_cli::explain(&args)?)?; Ok(0) }
         Commands::Menu(args) => match menu::run(&args)? {

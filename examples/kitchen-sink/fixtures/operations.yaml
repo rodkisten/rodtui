@@ -1,0 +1,38 @@
+# Operations workspace
+- label: Engineering
+  icon: "⚙"
+  group: Workspace
+  preview: |
+    Operations dashboard
+    GitHub, containers and deployments
+  children:
+    - label: GitHub
+      children:
+        - label: Review pull requests
+          value:
+            action: review
+            filters:
+              state: open
+              labels: [bug, urgent]
+          description: >-
+            Review outstanding changes
+            before deploying.
+        - label: Deploy
+          children:
+            - label: Staging
+              value: {environment: staging, replicas: 2}
+            - label: Production
+              disabled: true
+              value: null
+    - label: Containers
+      children:
+        - label: Logs
+          value: [docker, logs]
+        - label: Restart
+          value: false
+- label: "Unicode: ação 日本語"
+  value: 0
+- label: Duplicate
+  value: 1
+- label: Duplicate
+  value: ""
