@@ -1,4 +1,4 @@
-//! Dependency-free structured data transformations over serde_json.
+//! Structured data transformations over serde_json and csv.
 //! This baseline deliberately separates native operators from future jaq queries.
 
 use clap::{Args, ValueEnum};
@@ -10,6 +10,8 @@ use std::io::{self, Read};
 pub enum Format {
     Json,
     Jsonl,
+    Csv,
+    Tsv,
 }
 
 /// Native data operators use JSON Pointer paths, not jq syntax.
@@ -63,7 +65,31 @@ fn decode(source: &str, format: Format) -> io::Result<Vec<Value>> {
             .filter(|line| !line.trim().is_empty())
             .map(parse)
             .collect(),
+        Format::Csv => decode_delimited(source, b','),
+        Format::Tsv => decode_delimited(source, b'\t'),
     }
+}
+
+/// Decode header-based records without guessing numeric or boolean types.
+fn decode_delimited(source: &str, delimiter: u8) -> io::Result<Vec<Value>> {
+    let mut reader = csv::ReaderBuilder::new()
+        .delimiter(delimiter)
+        .from_reader(source.as_bytes());
+    // Own the headers because iterating records mutably borrows the reader.
+    let headers = reader.headers().map_err(io::Error::other)?.clone();
+    let mut seen = std::collections::HashSet::new();
+    for header in &headers {
+        if header.is_empty() || !seen.insert(header) {
+            return Err(io::Error::other("empty or duplicate column name"));
+        }
+    }
+    reader.records().map(|row| {
+        let row = row.map_err(io::Error::other)?;
+        let object = headers.iter().zip(row.iter())
+            .map(|(key, value)| (key.to_owned(), Value::String(value.to_owned())))
+            .collect::<serde_json::Map<String, Value>>();
+        Ok(Value::Object(object))
+    }).collect()
 }
 
 /// Filter before projection, preserving original order and JSON types.
@@ -190,6 +216,8 @@ fn encode(records: Vec<Value>, format: Format) -> io::Result<Vec<u8>> {
             serde_json::to_writer(&mut bytes, &records).map_err(io::Error::other)?;
             bytes.push(b'\n');
         }
+        Format::Csv => return encode_delimited(records, b','),
+        Format::Tsv => return encode_delimited(records, b'\t'),
         Format::Jsonl => {
             for record in records {
                 serde_json::to_writer(&mut bytes, &record).map_err(io::Error::other)?;
@@ -198,6 +226,29 @@ fn encode(records: Vec<Value>, format: Format) -> io::Result<Vec<u8>> {
         }
     }
     Ok(bytes)
+}
+
+/// Encode object records using the union of their keys as deterministic headers.
+fn encode_delimited(records: Vec<Value>, delimiter: u8) -> io::Result<Vec<u8>> {
+    let mut columns = std::collections::BTreeSet::new();
+    for record in &records {
+        let object = record.as_object().ok_or_else(|| io::Error::other("CSV/TSV output requires object records"))?;
+        columns.extend(object.keys().cloned());
+    }
+    let mut writer = csv::WriterBuilder::new().delimiter(delimiter).from_writer(Vec::new());
+    if !columns.is_empty() {
+        writer.write_record(columns.iter()).map_err(io::Error::other)?;
+        for record in &records {
+            // Strings remain literal; other JSON types use their JSON representation.
+            let fields = columns.iter().map(|key| match record.get(key) {
+                None | Some(Value::Null) => String::new(),
+                Some(Value::String(value)) => value.clone(),
+                Some(value) => value.to_string(),
+            });
+            writer.write_record(fields).map_err(io::Error::other)?;
+        }
+    }
+    writer.into_inner().map_err(io::Error::other)
 }
 
 #[cfg(test)]
@@ -276,5 +327,30 @@ mod tests {
     #[test]
     fn encodes_jsonl() {
         assert_eq!(encode(vec![serde_json::json!(1), serde_json::json!(2)], Format::Jsonl).unwrap(), b"1\n2\n");
+    }
+
+    /// Quoted commas and leading zeroes survive decoding.
+    #[test]
+    fn decodes_csv() {
+        let rows = decode("id,name\n007,\"Doe, Jane\"\n", Format::Csv).unwrap();
+        assert_eq!(rows, vec![serde_json::json!({"id":"007","name":"Doe, Jane"})]);
+    }
+
+    /// TSV uses tabs and preserves empty cells.
+    #[test]
+    fn decodes_tsv() {
+        let rows = decode("id\tname\n1\t\n", Format::Tsv).unwrap();
+        assert_eq!(rows, vec![serde_json::json!({"id":"1","name":""})]);
+    }
+
+    #[test]
+    fn rejects_duplicate_headers() {
+        assert!(decode("id,id\n1,2\n", Format::Csv).is_err());
+    }
+
+    #[test]
+    fn encodes_csv_quotes() {
+        let rows = vec![serde_json::json!({"name":"Doe, Jane"})];
+        assert_eq!(encode(rows, Format::Csv).unwrap(), b"name\n\"Doe, Jane\"\n");
     }
 }

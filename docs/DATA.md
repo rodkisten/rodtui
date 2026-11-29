@@ -18,3 +18,7 @@ printf '%s\n' '[{"cpu":20},{"cpu":80}]' | rodtui data --sort /cpu --descending -
 ## Aggregation and output
 
 `--count` returns one record with the number of transformed records. `--group-by /state` returns typed key/count records, after filtering and limiting. Missing group keys are errors. `--output jsonl` emits one JSON value per line; output remains buffered.
+
+## CSV and TSV
+
+Use `--input csv` or `--input tsv` for header-based input. All cells remain strings, including numbers and empty cells. Output requires object records and uses sorted union headers; missing and null cells become empty. Nested values serialize as JSON. Empty input produces no headers.
