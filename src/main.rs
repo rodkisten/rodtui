@@ -8,6 +8,7 @@ mod config;
 mod config_cli;
 mod diagnostic;
 mod menu;
+mod layout;
 mod data;
 mod choice;
 mod choose;
@@ -59,6 +60,8 @@ enum Commands {
     Data(data::DataArgs),
     /// Navigate a structured hierarchical menu.
     Menu(menu::MenuArgs),
+    /// Render a declarative layout.
+    Layout(layout::LayoutArgs),
     /// Validate configuration without opening a terminal.
     Validate(config_cli::ValidateArgs),
     /// Check configuration using the shared validators.
@@ -171,6 +174,7 @@ fn execute(command: Commands) -> io::Result<i32> {
         Commands::Fmt(args) => { let (bytes, status) = config_cli::format_document(&args)?; write_stdout(&bytes)?; Ok(status) }
         Commands::Convert(args) => { write_stdout(&config_cli::convert(&args)?)?; Ok(0) }
         Commands::Explain(args) => { write_stdout(&config_cli::explain(&args)?)?; Ok(0) }
+        Commands::Layout(args) => layout::run(&args),
         Commands::Menu(args) => match menu::run(&args)? {
             menu::MenuResult::Selected(value) => {
                 let mut bytes = serde_json::to_vec(&value).map_err(io::Error::other)?;

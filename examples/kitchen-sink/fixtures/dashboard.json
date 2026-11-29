@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "root": {
+    "type": "column",
+    "children": [
+      {
+        "size": {
+          "fixed": 3
+        },
+        "node": {
+          "type": "panel",
+          "title": "🦀 Workspace",
+          "child": {
+            "type": "text",
+            "text": "Engineering dashboard · Online"
+          }
+        }
+      },
+      {
+        "size": {
+          "fill": 1
+        },
+        "node": {
+          "type": "row",
+          "children": [
+            {
+              "size": {
+                "percent": 30
+              },
+              "node": {
+                "type": "panel",
+                "title": "Projects",
+                "child": {
+                  "type": "text",
+                  "text": "› orb\n  shell\n  jardim\n  rodlog\n  userscripts"
+                }
+              }
+            },
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "column",
+                "children": [
+                  {
+                    "size": {
+                      "fixed": 5
+                    },
+                    "node": {
+                      "type": "row",
+                      "children": [
+                        {
+                          "size": {
+                            "fill": 1
+                          },
+                          "node": {
+                            "type": "panel",
+                            "title": "Build",
+                            "child": {
+                              "type": "text",
+                              "text": "✓ Passing"
+                            }
+                          }
+                        },
+                        {
+                          "size": {
+                            "fill": 1
+                          },
+                          "node": {
+                            "type": "panel",
+                            "title": "Deploy",
+                            "child": {
+                              "type": "text",
+                              "text": "◉ Running"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "size": {
+                      "fill": 1
+                    },
+                    "node": {
+                      "type": "panel",
+                      "title": "Logs",
+                      "child": {
+                        "type": "text",
+                        "text": "✓ Dependencies\n✓ TypeScript\n◉ Bundling assets"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "divider"
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "text",
+          "text": "Esc / q Exit · Ctrl+C Cancel"
+        }
+      }
+    ]
+  }
+}
