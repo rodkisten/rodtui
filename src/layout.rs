@@ -1,7 +1,7 @@
 //! Recursive declarative layout backed by Ratatui's constraint solver.
 use clap::Args;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use ratatui::{Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Color, Style, Modifier}, layout::Alignment, widgets::{Block, Borders, BorderType, Padding, Paragraph, Wrap}};
+use ratatui::{Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Color, Style, Modifier}, layout::Alignment, widgets::{Block, Borders, BorderType, Padding, Paragraph, Wrap, Gauge, Sparkline, List, ListItem, Table, Row, Tabs}};
 use serde::Deserialize;
 use std::{io, path::PathBuf};
 
@@ -87,9 +87,20 @@ enum Node {
     Column { children: Vec<Child>, #[serde(default)] gap: u16 },
     Panel { title: String, child: Box<Node>, #[serde(default)] padding: u16, #[serde(default)] border: Border, #[serde(default)] style: Paint },
     Text { text: String, #[serde(default)] align: Align, #[serde(default)] style: Paint },
+    Progress { percent: u16, label: Option<String>, #[serde(default)] style: Paint },
+    Sparkline { data: Vec<u64>, #[serde(default)] style: Paint },
+    List { items: Vec<String>, #[serde(default)] style: Paint },
+    Table { headers: Vec<String>, rows: Vec<Vec<String>>, #[serde(default)] style: Paint },
+    Tabs { titles: Vec<String>, #[serde(default)] selected: usize, #[serde(default)] style: Paint },
+    Status { label: String, state: StatusKind },
     Spacer,
     Divider,
 }
+
+/// Semantic status colors are independent of the surrounding panel foreground.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StatusKind { Success, Warning, Error, Info, Neutral }
 
 fn validate(node: &Node, depth: usize) -> io::Result<()> {
     if depth > 32 { return Err(io::Error::other("layout nesting exceeds 32 levels")); }
@@ -103,7 +114,21 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
             }
         }
         Node::Panel { child, style, .. } => { style.validate()?; validate(child, depth + 1)?; }
-        Node::Text { style, .. } => style.validate()?,
+        Node::Text { style, .. } | Node::Sparkline { style, .. } | Node::List { style, .. } => style.validate()?,
+        Node::Progress { percent, style, .. } => {
+            style.validate()?;
+            if *percent > 100 { return Err(io::Error::other("progress percent must be <= 100")); }
+        }
+        Node::Table { headers, rows, style } => {
+            style.validate()?;
+            if headers.is_empty() || rows.iter().any(|row| row.len() != headers.len()) {
+                return Err(io::Error::other("table requires headers and matching row widths"));
+            }
+        }
+        Node::Tabs { titles, selected, style } => {
+            style.validate()?;
+            if *selected >= titles.len() { return Err(io::Error::other("tabs selected index is out of range")); }
+        }
         _ => {}
     }
     Ok(())
@@ -134,6 +159,37 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style) {
             frame.render_widget(Paragraph::new(text.as_str()).style(style.apply(inherited)).alignment(alignment).wrap(Wrap { trim: false }), area);
         }
         Node::Divider => frame.render_widget(Paragraph::new("─".repeat(usize::from(area.width))).style(inherited), area),
+        Node::Progress { percent, label, style } => {
+            let label = label.clone().unwrap_or_else(|| format!("{percent}%"));
+            frame.render_widget(Gauge::default().percent(*percent).label(label).gauge_style(style.apply(inherited)), area);
+        }
+        Node::Sparkline { data, style } => {
+            frame.render_widget(Sparkline::default().data(data).style(style.apply(inherited)), area);
+        }
+        Node::List { items, style } => {
+            // Borrow strings from the document rather than cloning the entire list.
+            let items = items.iter().map(|item| ListItem::new(item.as_str())).collect::<Vec<_>>();
+            frame.render_widget(List::new(items).style(style.apply(inherited)), area);
+        }
+        Node::Table { headers, rows, style } => {
+            let widths = vec![Constraint::Fill(1); headers.len()];
+            let header = Row::new(headers.iter().map(String::as_str)).style(Style::default().add_modifier(Modifier::BOLD));
+            let rows = rows.iter().map(|row| Row::new(row.iter().map(String::as_str)));
+            frame.render_widget(Table::new(rows, widths).header(header).style(style.apply(inherited)), area);
+        }
+        Node::Tabs { titles, selected, style } => {
+            frame.render_widget(Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>()).select(*selected).style(style.apply(inherited)).highlight_style(Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)), area);
+        }
+        Node::Status { label, state } => {
+            let (symbol, color) = match state {
+                StatusKind::Success => ("✓", Color::Green),
+                StatusKind::Warning => ("◉", Color::Yellow),
+                StatusKind::Error => ("✖", Color::Red),
+                StatusKind::Info => ("●", Color::Cyan),
+                StatusKind::Neutral => ("○", Color::Gray),
+            };
+            frame.render_widget(Paragraph::new(format!("{symbol} {label}")).style(inherited.fg(color)), area);
+        }
         Node::Spacer => {}
     }
 }
