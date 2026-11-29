@@ -5,6 +5,7 @@
 
 mod catalog;
 mod config;
+mod config_cli;
 mod diagnostic;
 mod menu;
 mod data;
@@ -58,6 +59,12 @@ enum Commands {
     Data(data::DataArgs),
     /// Navigate a structured hierarchical menu.
     Menu(menu::MenuArgs),
+    /// Validate configuration without opening a terminal.
+    Validate(config_cli::ValidateArgs),
+    /// Convert between JSON and YAML.
+    Convert(config_cli::ConvertArgs),
+    /// Explain a documented diagnostic code.
+    Explain(config_cli::ExplainArgs),
 }
 
 fn main() {
@@ -156,6 +163,9 @@ fn execute(command: Commands) -> io::Result<i32> {
                 execute(command)
             }
         }
+        Commands::Validate(args) => { write_stdout(&config_cli::validate(&args)?)?; Ok(0) }
+        Commands::Convert(args) => { write_stdout(&config_cli::convert(&args)?)?; Ok(0) }
+        Commands::Explain(args) => { write_stdout(&config_cli::explain(&args)?)?; Ok(0) }
         Commands::Menu(args) => match menu::run(&args)? {
             menu::MenuResult::Selected(value) => {
                 let mut bytes = serde_json::to_vec(&value).map_err(io::Error::other)?;

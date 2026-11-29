@@ -91,6 +91,12 @@ fn validate(items: &[Item], file: Option<&std::path::Path>) -> io::Result<()> {
     Ok(())
 }
 
+/// Share the exact menu decoding and semantic rules with headless validation.
+pub(crate) fn validate_document(bytes: &[u8], file: Option<&std::path::Path>) -> io::Result<()> {
+    let root: Vec<Item> = crate::config::decode(bytes, file)?;
+    validate(&root, file)
+}
+
 pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
     let reader: Box<dyn Read> = match &args.file {
         Some(path) => Box::new(std::fs::File::open(path)?),
