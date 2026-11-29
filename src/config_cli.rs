@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::{io::{self, Read}, path::{Path, PathBuf}};
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
-enum Kind { Menu, Document }
+enum Kind { Menu, Document, Flow, Run }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum Format { Json, Yaml }
@@ -50,10 +50,29 @@ pub fn validate(args: &ValidateArgs) -> io::Result<Vec<u8>> {
     let file = args.file.as_deref();
     let bytes = read(file)?;
     match args.kind {
+        Kind::Flow => crate::flow::validate_document(&bytes, file).map_err(|error| semantic_error(error, file, "FLW001", "Invalid flow graph", "Check step IDs, transitions, components and limits."))?,
+        Kind::Run => {
+            let document: crate::catalog::DeclarativeDocument = crate::config::decode(&bytes, file)?;
+            crate::catalog::resolve_document(&document).map_err(|error| semantic_error(error, file, "RUN001", "Invalid component invocation", "Check the component registry and argument values."))?;
+        }
         Kind::Menu => crate::menu::validate_document(&bytes, file)?,
         Kind::Document => { crate::config::decode::<Value>(&bytes, file)?; }
     }
     Ok(b"{\"valid\":true}\n".to_vec())
+}
+
+/// Preserve parser diagnostics and wrap semantic failures in the shared contract.
+fn semantic_error(error: io::Error, file: Option<&Path>, code: &'static str, title: &str, help: &str) -> io::Error {
+    if error.get_ref().is_some_and(|e| e.is::<crate::diagnostic::Diagnostic>()) {
+        return error;
+    }
+    let safe = |value: &str| -> String { value.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect() };
+    io::Error::new(io::ErrorKind::InvalidData, crate::diagnostic::Diagnostic {
+        code, documentation: crate::diagnostic::documentation(code), title: title.into(),
+        file: file.map_or_else(|| "<stdin>".into(), |p| safe(&p.display().to_string())),
+        line: None, column: None, excerpt: None, caret: None, context: Vec::new(),
+        cause: safe(&error.to_string()), help: help.into(), correction: None,
+    })
 }
 
 /// Conversion preserves JSON-compatible values, not comments or YAML formatting.
@@ -76,8 +95,10 @@ pub fn explain(args: &ExplainArgs) -> io::Result<Vec<u8>> {
     let doc = match code.as_str() {
         "CFG001" => include_str!("../docs/errors/CFG001.md"),
         "CFG002" => include_str!("../docs/errors/CFG002.md"),
+        "FLW001" => include_str!("../docs/errors/FLW001.md"),
+        "RUN001" => include_str!("../docs/errors/RUN001.md"),
         "MNU001" => include_str!("../docs/errors/MNU001.md"),
-        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown error code. Available: CFG001, CFG002, MNU001")),
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown error code. Available: CFG001, CFG002, MNU001, FLW001, RUN001")),
     };
     Ok(doc.as_bytes().to_vec())
 }

@@ -369,6 +369,12 @@ fn execute_step(command: Commands) -> io::Result<StepOutcome> {
     }
 }
 
+/// Validate graph structure without executing steps or interpolating runtime values.
+pub(crate) fn validate_document(bytes: &[u8], file: Option<&std::path::Path>) -> io::Result<()> {
+    let document: FlowDocument = crate::config::decode(bytes, file)?;
+    validate(&document).map(|_| ())
+}
+
 fn validate(document: &FlowDocument) -> io::Result<HashMap<String, usize>> {
     if document.version != FLOW_VERSION {
         return Err(invalid(format!(
