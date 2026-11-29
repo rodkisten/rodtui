@@ -4,6 +4,7 @@
 //! Future milestones will move its reusable logic into the public SDK.
 
 mod catalog;
+mod data;
 mod choice;
 mod choose;
 mod form;
@@ -50,6 +51,8 @@ enum Commands {
     Run(RunArgs),
     /// Execute a conditional multi-component JSON flow.
     Flow(FlowArgs),
+    /// Transform structured JSON or JSONL data without opening a terminal.
+    Data(data::DataArgs),
 }
 
 fn main() {
@@ -147,6 +150,10 @@ fn execute(command: Commands) -> io::Result<i32> {
             } else {
                 execute(command)
             }
+        }
+        Commands::Data(args) => {
+            write_stdout(&data::run(&args)?)?;
+            Ok(0)
         }
         Commands::Flow(args) => {
             let execution = flow::run(&args)?;
