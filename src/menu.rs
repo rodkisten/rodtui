@@ -69,6 +69,28 @@ fn menu_height(items: &[Item], nested: bool) -> u16 {
         .fold(own, |height, item| height.max(menu_height(&item.children, true)))
 }
 
+/// Validate semantic constraints before entering raw terminal mode.
+fn validate(items: &[Item], file: Option<&std::path::Path>) -> io::Result<()> {
+    // Iterative traversal preserves the document path without recursive validation.
+    let mut pending: Vec<_> = items.iter().enumerate().rev().map(|(i, item)| (format!("/{i}"), item)).collect();
+    while let Some((path, item)) = pending.pop() {
+        if item.label.trim().is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, crate::diagnostic::Diagnostic {
+                code: "MNU001",
+                documentation: crate::diagnostic::documentation("MNU001"),
+                title: "Empty menu label".into(),
+                file: file.map_or_else(|| "<stdin>".into(), |p| p.display().to_string().chars().map(|c| if c.is_control() { '�' } else { c }).collect()),
+                line: None, column: None, excerpt: None, caret: None, context: Vec::new(),
+                cause: format!("Item at {path}/label has no visible label."),
+                help: "Set label to a non-empty string, for example: label: Build".into(),
+                correction: None,
+            }));
+        }
+        pending.extend(item.children.iter().enumerate().rev().map(|(i, child)| (format!("{path}/children/{i}"), child)));
+    }
+    Ok(())
+}
+
 pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
     let reader: Box<dyn Read> = match &args.file {
         Some(path) => Box::new(std::fs::File::open(path)?),
@@ -80,6 +102,7 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
         return Err(io::Error::other("menu exceeds 16 MiB"));
     }
     let root: Vec<Item> = crate::config::decode(source.as_bytes(), args.file.as_deref())?;
+    validate(&root, args.file.as_deref())?;
     if root.is_empty() {
         return Ok(MenuResult::Empty);
     }
@@ -158,6 +181,20 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_nested_blank_label() {
+        let root: Vec<Item> = serde_json::from_str(r#"[{"label":"Build","children":[{"label":" "}]}]"#).unwrap();
+        let error = validate(&root, None).unwrap_err();
+        assert!(error.to_string().contains("MNU001"));
+        assert!(error.to_string().contains("/0/children/0/label"));
+    }
+
+    #[test]
+    fn allows_duplicate_labels_and_disabled_items() {
+        let root: Vec<Item> = serde_json::from_str(r#"[{"label":"Build"},{"label":"Build","disabled":true}]"#).unwrap();
+        assert!(validate(&root, None).is_ok());
+    }
 
     #[test]
     fn resolves_nested_nodes() {

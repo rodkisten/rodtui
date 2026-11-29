@@ -98,6 +98,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 /// Stable links point to existing documentation, not an assumed website.
 pub fn documentation(code: &str) -> &'static str {
     match code {
+        "MNU001" => "https://github.com/rodkisten/rodtui/blob/feat/native-data-baseline/docs/errors/MNU001.md",
         "CFG001" => "https://github.com/rodkisten/rodtui/blob/feat/native-data-baseline/docs/errors/CFG001.md",
         "CFG002" => "https://github.com/rodkisten/rodtui/blob/feat/native-data-baseline/docs/errors/CFG002.md",
         _ => "https://github.com/rodkisten/rodtui",
