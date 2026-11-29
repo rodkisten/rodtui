@@ -64,17 +64,24 @@ pub fn choose(args: &ChooseArgs, state: ChoiceState) -> io::Result<ChooseResult>
 }
 
 /// Own the terminal event loop while the pure state handles all transitions.
-fn interactive_choose(args: &ChooseArgs, mut state: ChoiceState) -> io::Result<ChooseResult> {
+fn interactive_choose(args: &ChooseArgs, state: ChoiceState) -> io::Result<ChooseResult> {
     // Piped stdin is already consumed before this point. Crossterm opens the
     // controlling terminal on Unix, while stderr remains the rendering target.
     let terminal_width = size().map(|(width, _)| width).unwrap_or(80);
-    let mut geometry = Geometry::resolve(args, &state, terminal_width);
-    let theme = resolve_theme(args.theme, &args.style, &args.block);
+    let geometry = Geometry::resolve(args, &state, terminal_width);
     let mut session = TerminalSession::new(
         args.viewport.fullscreen,
         geometry.viewport_height,
         "interactive choose requires stderr connected to a terminal; use --select-1 for noninteractive selection",
     )?;
+    choose_in_session(args, state, &mut session)
+}
+
+/// Reuse an existing viewport across hierarchical menu transitions.
+pub(crate) fn choose_in_session(args: &ChooseArgs, mut state: ChoiceState, session: &mut TerminalSession) -> io::Result<ChooseResult> {
+    let terminal_width = size().map(|(width, _)| width).unwrap_or(80);
+    let mut geometry = Geometry::resolve(args, &state, terminal_width);
+    let theme = resolve_theme(args.theme, &args.style, &args.block);
     let mut list_state = ListState::default().with_selected(selected_cursor(&state));
 
     loop {

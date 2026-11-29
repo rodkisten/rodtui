@@ -63,6 +63,12 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
         return Err(io::Error::other("menu exceeds 16 MiB"));
     }
     let root: Vec<Item> = serde_json::from_str(&source).map_err(io::Error::other)?;
+    if root.iter().all(|item| item.disabled) {
+        return Ok(MenuResult::Empty);
+    }
+    // One alternate-screen session owns the entire navigation lifecycle.
+    // Dropping it restores the shell before the caller writes the selected value.
+    let mut session = crate::terminal_session::TerminalSession::new(true, 1, "interactive menu requires a terminal")?;
     let mut path = Vec::new();
     let mut titles = vec![args.title.clone()];
     loop {
@@ -83,8 +89,9 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
             return Err(io::Error::other("invalid chooser configuration"));
         };
         choose_args.theme = args.theme;
+        choose_args.viewport.fullscreen = true;
         let state = crate::choice::ChoiceState::new(labels, &choose_args).map_err(io::Error::other)?;
-        match crate::choose::choose(&choose_args, state)? {
+        match crate::choose::choose_in_session(&choose_args, state, &mut session)? {
             crate::choose::ChooseResult::Cancelled => return Ok(MenuResult::Cancelled),
             crate::choose::ChooseResult::NoMatch => return Ok(MenuResult::Empty),
             crate::choose::ChooseResult::Accepted(outcome) => {
