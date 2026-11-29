@@ -24,6 +24,7 @@ pub struct MenuArgs {
 
 /// Owned nodes keep the document alive while navigation borrows its children.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Item {
     label: String,
     #[serde(default)]

@@ -23,6 +23,25 @@ impl fmt::Display for Diagnostic {
 }
 impl std::error::Error for Diagnostic {}
 
+/// Wrap text by terminal cell width, including long unbroken tokens.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    use unicode_width::UnicodeWidthChar;
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    let mut cells = 0;
+    for ch in text.chars() {
+        let n = ch.width().unwrap_or(0);
+        if cells + n > width && !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+            cells = 0;
+        }
+        line.push(ch);
+        cells += n;
+    }
+    lines.push(line);
+    lines
+}
+
 impl Diagnostic {
     /// ANSI styling is optional and never embedded in serialized fields.
     fn pretty(&self, color: bool) -> String {
@@ -36,7 +55,14 @@ impl Diagnostic {
         if let (Some(line), Some(excerpt), Some(caret)) = (self.line, &self.excerpt, self.caret) {
             out.push_str(&format!("  │ {line:>4} │ {excerpt}\n  │      │ {}{}\n  │\n", " ".repeat(caret), paint("^", "1;31")));
         }
-        out.push_str(&format!("  ├─ {} {}\n  ╰─ {} {}\n", paint("Cause:", "1;36"), self.cause, paint("Help:", "1;33"), self.help));
+        let width = crossterm::terminal::size().map_or(80, |(w, _)| usize::from(w)).max(16);
+        for (label, value, ansi) in [("Cause", &self.cause, "1;36"), ("Help", &self.help, "1;33")] {
+            out.push_str(&format!("  ├─ {}\n", paint(label, ansi)));
+            for line in wrap(value, width.saturating_sub(6)) {
+                out.push_str(&format!("  │   {line}\n"));
+            }
+        }
+        out.push_str("  ╰─\n");
         out
     }
 }

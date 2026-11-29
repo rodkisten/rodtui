@@ -10,13 +10,47 @@ fn safe(text: &str) -> String {
 
 /// Suggestions are deliberately heuristic, never automatic edits.
 fn suggestion(message: &str) -> &'static str {
-    if message.contains("missing field") { "Add the required field named in the error." }
+    if message.contains("expected struct Item") { "Each menu child must be an object with a label, for example: children: [{label: Build, value: build}]. Check closing brackets too." }
+    else if message.contains("missing field") { "Add the required field named in the error." }
     else if message.contains("unknown field") { "Check the field spelling and supported configuration keys." }
     else if message.contains("invalid type") { "Use the expected value type; quote strings and leave booleans or numbers unquoted." }
     else if message.contains("trailing comma") { "Remove the comma before the closing bracket or brace." }
     else if message.contains("expected") && message.contains("comma") { "Check for a missing comma between adjacent JSON entries." }
     else if message.contains("EOF") || message.contains("end of") { "Check for an unclosed quote, bracket, brace or incomplete value." }
     else { "Check indentation, quotes, delimiters and the expected document structure." }
+}
+
+/// Compare field names by Unicode scalar edit distance.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ch) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, other) in b.iter().enumerate() {
+            let old = row[j + 1];
+            row[j + 1] = (old + 1).min(row[j] + 1).min(diagonal + usize::from(ch != *other));
+            diagonal = old;
+        }
+    }
+    row[b.len()]
+}
+
+/// Serde supplies the valid field names in unknown-field diagnostics.
+fn smart_help(message: &str) -> String {
+    if let Some(rest) = message.split("unknown field `").nth(1) {
+        if let Some((field, expected)) = rest.split_once('`') {
+            let mut candidates = expected.split('`').skip(1).step_by(2)
+                .map(|name| (distance(field, name), name)).collect::<Vec<_>>();
+            candidates.sort_unstable();
+            if let Some(&(score, name)) = candidates.first() {
+                if score <= 2 && candidates.get(1).is_none_or(|next| next.0 > score) {
+                    return format!("Did you mean `{name}`? Replace `{field}` with `{name}`.");
+                }
+            }
+        }
+    }
+    suggestion(message).to_owned()
 }
 
 /// Capture a bounded excerpt around the parser's reported position.
@@ -46,7 +80,7 @@ fn diagnostic(format: &str, message: &str, bytes: &[u8], path: Option<&Path>, lo
         file: path.map_or_else(|| "<stdin>".to_owned(), |p| safe(&p.display().to_string())),
         line: location.map(|(line, _)| line),
         column: location.map(|(_, column)| column),
-        excerpt, caret, cause: safe(message), help: suggestion(message).to_owned(),
+        excerpt, caret, cause: safe(message), help: smart_help(message),
     })
 }
 
@@ -82,6 +116,12 @@ mod tests {
         assert!(error.contains("broken.json:1:"));
         assert!(error.contains("Remove the comma"));
         assert!(error.contains('^'));
+    }
+
+    #[test]
+    fn suggests_unique_close_field() {
+        assert_eq!(distance("fulscreen", "fullscreen"), 1);
+        assert!(smart_help("unknown field `fulscreen`, expected one of `fullscreen`, `title`").contains("Did you mean `fullscreen`"));
     }
 
     #[test]
