@@ -195,7 +195,7 @@ pub fn run(args: &DataArgs) -> io::Result<Vec<u8>> {
 
 /// Compile an embedded jaq filter and collect its output as native records.
 fn query_records(records: Vec<Value>, query: &str) -> io::Result<Vec<Value>> {
-    use jaq_core::{load::{Arena, File, Loader}, Compiler, Ctx, FilterT, RcIter};
+    use jaq_core::{load::{Arena, File, Loader}, Compiler, Ctx, RcIter};
     use jaq_json::Val;
 
     // The arena owns parsed modules for the duration of compilation.

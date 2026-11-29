@@ -346,7 +346,7 @@ fn execute_step(command: Commands) -> io::Result<StepOutcome> {
                 ChooseResult::NoMatch => {
                     Ok(StepOutcome::NoMatch(json!({ "status": "no_match" })))
                 }
-                ChooseResult::Cancelled => Ok(StepOutcome::Cancelled),
+                ChooseResult::Cancelled | ChooseResult::Back => Ok(StepOutcome::Cancelled),
             }
         }
         Commands::Confirm(args) => match form::confirm(&args)? {
