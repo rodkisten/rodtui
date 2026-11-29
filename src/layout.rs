@@ -89,10 +89,11 @@ enum Node {
     Text { text: String, #[serde(default)] align: Align, #[serde(default)] style: Paint },
     Progress { percent: u16, label: Option<String>, #[serde(default)] style: Paint },
     Sparkline { data: Vec<u64>, #[serde(default)] style: Paint },
-    List { items: Vec<String>, #[serde(default)] style: Paint },
-    Table { headers: Vec<String>, rows: Vec<Vec<String>>, #[serde(default)] style: Paint },
-    Tabs { titles: Vec<String>, #[serde(default)] selected: usize, #[serde(default)] style: Paint },
+    List { items: Vec<String>, id: Option<String>, #[serde(default)] style: Paint },
+    Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] style: Paint },
+    Tabs { titles: Vec<String>, id: Option<String>, #[serde(default)] selected: usize, #[serde(default)] style: Paint },
     Status { label: String, state: StatusKind },
+    Details { source: String, #[serde(default)] style: Paint },
     Spacer,
     Divider,
 }
@@ -119,13 +120,13 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
             style.validate()?;
             if *percent > 100 { return Err(io::Error::other("progress percent must be <= 100")); }
         }
-        Node::Table { headers, rows, style } => {
+        Node::Table { headers, rows, style, .. } => {
             style.validate()?;
             if headers.is_empty() || rows.iter().any(|row| row.len() != headers.len()) {
                 return Err(io::Error::other("table requires headers and matching row widths"));
             }
         }
-        Node::Tabs { titles, selected, style } => {
+        Node::Tabs { titles, selected, style, .. } => {
             style.validate()?;
             if *selected >= titles.len() { return Err(io::Error::other("tabs selected index is out of range")); }
         }
@@ -141,20 +142,56 @@ struct Interaction {
     focus: usize,
     selections: Vec<usize>,
     lengths: Vec<usize>,
+    ids: std::collections::BTreeMap<String, usize>,
+    values: Vec<Vec<String>>,
+    activated: Option<String>,
 }
 
 impl Interaction {
-    fn collect(&mut self, node: &Node) {
+    fn collect(&mut self, node: &Node) -> io::Result<()> {
         match node {
             Node::Row { children, .. } | Node::Column { children, .. } => {
-                for child in children { self.collect(&child.node); }
+                for child in children { self.collect(&child.node)?; }
             }
-            Node::Panel { child, .. } => self.collect(child),
-            Node::List { items, .. } => self.push(items.len(), 0),
-            Node::Table { rows, .. } => self.push(rows.len(), 0),
-            Node::Tabs { titles, selected, .. } => self.push(titles.len(), *selected),
+            Node::Panel { child, .. } => self.collect(child)?,
+            Node::List { items, id, .. } => self.register(id, items.clone(), 0)?,
+            Node::Table { rows, id, .. } => self.register(id, rows.iter().map(|row| row.join(" · ")).collect(), 0)?,
+            Node::Tabs { titles, selected, id, .. } => self.register(id, titles.clone(), *selected)?,
             _ => {}
         }
+        Ok(())
+    }
+    /// Register an optional stable identifier before allocating runtime selection.
+    fn register(&mut self, id: &Option<String>, values: Vec<String>, selected: usize) -> io::Result<()> {
+        if let Some(id) = id {
+            if id.trim().is_empty() || values.is_empty() || self.ids.contains_key(id) {
+                return Err(io::Error::other(format!("widget id {id:?} must be unique, nonempty and refer to a nonempty widget")));
+            }
+            self.ids.insert(id.clone(), self.lengths.len());
+        }
+        if !values.is_empty() {
+            self.push(values.len(), selected);
+            self.values.push(values);
+        }
+        Ok(())
+    }
+    fn details(&self, source: &str) -> Option<&str> {
+        let index = *self.ids.get(source)?;
+        self.values.get(index)?.get(self.selections[index]).map(String::as_str)
+    }
+    fn validate_sources(&self, node: &Node) -> io::Result<()> {
+        match node {
+            Node::Row { children, .. } | Node::Column { children, .. } => {
+                for child in children { self.validate_sources(&child.node)?; }
+            }
+            Node::Panel { child, .. } => self.validate_sources(child)?,
+            Node::Details { source, style } => {
+                style.validate()?;
+                if !self.ids.contains_key(source) { return Err(io::Error::other(format!("unknown details source {source:?}"))); }
+            }
+            _ => {}
+        }
+        Ok(())
     }
     fn push(&mut self, len: usize, selected: usize) {
         if len > 0 { self.lengths.push(len); self.selections.push(selected); }
@@ -167,6 +204,7 @@ impl Interaction {
             KeyCode::BackTab | KeyCode::Char('[') => self.focus = (self.focus + count - 1) % count,
             KeyCode::Up | KeyCode::Left => self.selections[self.focus] = self.selections[self.focus].saturating_sub(1),
             KeyCode::Down | KeyCode::Right => self.selections[self.focus] = self.selections[self.focus].saturating_add(1).min(self.lengths[self.focus] - 1),
+            KeyCode::Enter => self.activated = self.values.get(self.focus).and_then(|v| v.get(self.selections[self.focus])).cloned(),
             KeyCode::Home => self.selections[self.focus] = 0,
             KeyCode::End => self.selections[self.focus] = self.lengths[self.focus] - 1,
             _ => {}
@@ -213,7 +251,7 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
         Node::Sparkline { data, style } => {
             frame.render_widget(Sparkline::default().data(data).style(style.apply(inherited)), area);
         }
-        Node::List { items, style } => {
+        Node::List { items, style, .. } => {
             // Borrow strings from the document rather than cloning the entire list.
             let items = items.iter().map(|item| ListItem::new(item.as_str())).collect::<Vec<_>>();
             let (selected, highlight) = interaction.selection(cursor, items.len());
@@ -242,6 +280,7 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
             };
             frame.render_widget(Paragraph::new(format!("{symbol} {label}")).style(inherited.fg(color)), area);
         }
+        Node::Details { source, style } => frame.render_widget(Paragraph::new(interaction.details(source).unwrap_or("")).style(style.apply(inherited)).wrap(Wrap { trim: false }), area),
         Node::Spacer => {}
     }
 }
@@ -251,19 +290,20 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     let document: Document = crate::config::decode(&bytes, Some(&args.file))?;
     if document.version != 1 { return Err(io::Error::other("unsupported layout version; expected 1")); }
     validate(&document.root, 0)?;
+    let mut interaction = Interaction::default();
+    interaction.collect(&document.root)?;
+    interaction.validate_sources(&document.root)?;
     if args.dry_run { return Ok(0); }
     let height = args.height.max(1).min(crossterm::terminal::size()?.1.max(1));
     let mut session = crate::terminal_session::TerminalSession::new(!args.inline, height, "layout requires a terminal")?;
     session.terminal.hide_cursor()?;
-    let mut interaction = Interaction::default();
-    interaction.collect(&document.root);
     loop {
         session.terminal.draw(|frame| { let area = frame.area();
             let regions = Layout::default().direction(Direction::Vertical)
                 .constraints([Constraint::Fill(1), Constraint::Length(1)]).split(area);
             render(frame, regions[0], &document.root, Style::default(), &interaction, &mut 0);
             let hint = if interaction.lengths.is_empty() { "Esc Exit".to_owned() } else {
-                format!("Focus {}/{} · Tab / [ ] Switch · Arrows Select", interaction.focus + 1, interaction.lengths.len())
+                format!("Focus {}/{} · {}", interaction.focus + 1, interaction.lengths.len(), interaction.activated.as_deref().unwrap_or("Tab / [ ] Switch · Enter Activate"))
             };
             frame.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::Cyan)), regions[1]); })?;
         if let Event::Key(key) = event::read()? {
