@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "actions": {
+    "deploy": {
+      "type": "confirm",
+      "title": "Deploy?",
+      "text": "Confirm staging deployment simulation.",
+      "accepted": "✓ Deployment confirmed"
+    },
+    "about": {
+      "type": "modal",
+      "title": "About",
+      "text": "Native buttons"
+    },
+    "logs": {
+      "type": "message",
+      "text": "✓ Logs requested"
+    }
+  },
+  "root": {
+    "type": "column",
+    "gap": 1,
+    "children": [
+      {
+        "size": {
+          "fill": 1
+        },
+        "node": {
+          "type": "panel",
+          "title": "Operations",
+          "child": {
+            "type": "text",
+            "text": "Choose an action. Enter, Space or click."
+          }
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "row",
+          "gap": 1,
+          "children": [
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "button",
+                "id": "deploy",
+                "label": "Deploy",
+                "disabled": false
+              }
+            },
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "button",
+                "id": "about",
+                "label": "About",
+                "disabled": false
+              }
+            },
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "button",
+                "id": "logs",
+                "label": "Logs",
+                "disabled": false
+              }
+            },
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "button",
+                "id": "disabled",
+                "label": "Locked",
+                "disabled": true
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -37,6 +37,7 @@ enum Action {
     Modal { title: String, text: String },
     Select { target: String, index: usize },
     Message { text: String },
+    Confirm { title: String, text: String, accepted: String },
 }
 
 
@@ -113,6 +114,7 @@ enum Node {
     Status { label: String, state: StatusKind },
     Details { source: String, #[serde(default)] style: Paint },
     View { source: String, pages: Vec<Node> },
+    Button { id: String, label: String, #[serde(default)] disabled: bool, #[serde(default)] style: Paint },
     Spacer,
     Divider,
 }
@@ -135,6 +137,7 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
         }
         Node::Panel { child, style, .. } => { style.validate()?; validate(child, depth + 1)?; }
         Node::View { pages, .. } => { for page in pages { validate(page, depth + 1)?; } }
+        Node::Button { label, style, .. } => { style.validate()?; if label.trim().is_empty() { return Err(io::Error::other("button label must not be empty")); } }
         Node::Text { style, .. } | Node::Sparkline { style, .. } | Node::List { style, .. } => style.validate()?,
         Node::Progress { percent, style, .. } => {
             style.validate()?;
@@ -169,6 +172,8 @@ struct Interaction {
     hits: Vec<Hit>,
     visible: Vec<usize>,
     modal: Option<(String, String)>,
+    confirmation: Option<String>,
+    buttons: std::collections::BTreeSet<usize>,
 }
 
 /// A hit region is rebuilt from the actual rendered viewport each frame.
@@ -209,6 +214,7 @@ impl Interaction {
             }
             Node::Panel { child, .. } => self.collect(child)?,
             Node::View { pages, .. } => { for page in pages { self.collect(page)?; } }
+            Node::Button { id, label, disabled, .. } => { if !disabled { self.buttons.insert(self.lengths.len()); self.register(&Some(id.clone()), vec![label.clone()], 0)?; } }
             Node::List { items, id, .. } => self.register(id, items.clone(), 0)?,
             Node::Table { rows, id, .. } => self.register(id, rows.iter().map(|row| row.join(" · ")).collect(), 0)?,
             Node::Tabs { titles, selected, id, .. } => self.register(id, titles.clone(), *selected)?,
@@ -263,6 +269,7 @@ impl Interaction {
             Node::Row { children, .. } | Node::Column { children, .. } => children.iter().map(|child| Self::count(&child.node)).sum(),
             Node::Panel { child, .. } => Self::count(child),
             Node::View { pages, .. } => pages.iter().map(Self::count).sum(),
+            Node::Button { disabled, .. } => usize::from(!disabled),
             Node::List { items, .. } => usize::from(!items.is_empty()),
             Node::Table { rows, .. } => usize::from(!rows.is_empty()),
             Node::Tabs { titles, .. } => usize::from(!titles.is_empty()),
@@ -286,6 +293,7 @@ impl Interaction {
                 if let Some(target) = self.ids.get(target) { self.selections[*target] = *index; }
             }
             Action::Message { text } => self.activated = Some(text.clone()),
+            Action::Confirm { title, text, accepted } => { self.modal = Some((title.clone(), text.clone())); self.confirmation = Some(accepted.clone()); }
         }
     }
     fn validate_actions(&self, actions: &std::collections::BTreeMap<String, Action>) -> io::Result<()> {
@@ -397,6 +405,16 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
                 else { *cursor += Interaction::count(page); }
             }
         }
+        Node::Button { label, disabled, style, .. } => {
+            let index = *cursor;
+            let paint = style.apply(inherited);
+            let paint = if *disabled { paint.add_modifier(Modifier::DIM) } else {
+                let (_, highlight) = interaction.selection(cursor, 1);
+                interaction.hits.push(Hit { index, area, offset: 0, header: 0, row_heights: vec![usize::from(area.height)] });
+                paint.patch(highlight)
+            };
+            frame.render_widget(Paragraph::new(format!("[ {label} ]")).alignment(Alignment::Center).style(paint), area);
+        }
         Node::Spacer => {}
     }
 }
@@ -443,21 +461,35 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
                 let height = area.height.min(12);
                 let popup = Rect::new(area.x + (area.width - width) / 2, area.y + (area.height - height) / 2, width, height);
                 frame.render_widget(Clear, popup);
-                frame.render_widget(Paragraph::new(text.as_str()).wrap(Wrap { trim: false }).block(Block::default().title(title.as_str()).title_bottom(" Enter / Esc Close ").borders(Borders::ALL).border_type(BorderType::Rounded).padding(Padding::uniform(1)).style(Style::default().bg(Color::Black).fg(Color::White))), popup);
+                frame.render_widget(Paragraph::new(text.as_str()).wrap(Wrap { trim: false }).block(Block::default().title(title.as_str()).title_bottom(if interaction.confirmation.is_some() { " y Confirm / n Esc Cancel " } else { " Enter / Esc Close " }).borders(Borders::ALL).border_type(BorderType::Rounded).padding(Padding::uniform(1)).style(Style::default().bg(Color::Black).fg(Color::White))), popup);
             }
         })?;
         let event = event::read()?;
-        if let Event::Mouse(mouse) = event { if interaction.modal.is_none() { interaction.mouse(mouse); } }
+        if let Event::Mouse(mouse) = event {
+            if interaction.modal.is_none() {
+                let button = interaction.hits.iter().find(|hit| interaction.buttons.contains(&hit.index) && mouse.column >= hit.area.x && mouse.column < hit.area.right() && mouse.row >= hit.area.y && mouse.row < hit.area.bottom()).map(|hit| hit.index);
+                interaction.mouse(mouse);
+                if let Some(index) = button {
+                    if mouse.kind == MouseEventKind::Down(MouseButton::Left) { interaction.focus = index; interaction.activate(&document.actions); }
+                }
+            }
+        }
         if let Event::Key(key) = event {
             if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
                 if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) { return Ok(130); }
                 if interaction.modal.is_some() {
-                    if matches!(key.code, KeyCode::Esc | KeyCode::Enter) { interaction.modal = None; }
+                    if interaction.confirmation.is_some() {
+                        match key.code {
+                            KeyCode::Char('y' | 'Y') => { interaction.activated = interaction.confirmation.take(); interaction.modal = None; }
+                            KeyCode::Esc | KeyCode::Char('n' | 'N') => { interaction.confirmation = None; interaction.modal = None; interaction.activated = Some("Cancelled".into()); }
+                            _ => {}
+                        }
+                    } else if matches!(key.code, KeyCode::Esc | KeyCode::Enter) { interaction.modal = None; }
                     continue;
                 }
                 if key.code == KeyCode::Esc || key.code == KeyCode::Char('q') { return Ok(0); }
                 let code = if key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::SHIFT) { KeyCode::BackTab } else { key.code };
-                if code == KeyCode::Enter { interaction.activate(&document.actions); } else { interaction.key(code); }
+                if code == KeyCode::Enter || (code == KeyCode::Char(' ') && interaction.buttons.contains(&interaction.focus)) { interaction.activate(&document.actions); } else { interaction.key(code); }
             }
         }
     }
