@@ -62,6 +62,7 @@ fn diagnostic(format: &str, message: &str, bytes: &[u8], path: Option<&Path>, lo
     let location = location.filter(|(line, _)| *line > 0);
     let mut excerpt = None;
     let mut caret = None;
+    let mut context = Vec::new();
     if let Some((line, column)) = location {
         if let Some(source) = std::str::from_utf8(bytes).ok().and_then(|s| s.lines().nth(line - 1)) {
             // JSON columns count bytes; YAML columns count characters.
@@ -78,6 +79,16 @@ fn diagnostic(format: &str, message: &str, bytes: &[u8], path: Option<&Path>, lo
             excerpt = Some(format!("{prefix}{}", safe(&window)));
         }
     }
+    // Keep at most two neighboring lines on either side of the error.
+    if let (Some((line, _)), Ok(source)) = (location, std::str::from_utf8(bytes)) {
+        let first = line.saturating_sub(2).max(1);
+        for (index, text) in source.lines().enumerate().skip(first - 1).take(line.saturating_add(2) - first + 1) {
+            let number = index + 1;
+            if number != line {
+                context.push(crate::diagnostic::SourceLine { number, text: safe(&text.chars().take(120).collect::<String>()) });
+            }
+        }
+    }
     io::Error::new(io::ErrorKind::InvalidData, crate::diagnostic::Diagnostic {
         code: if format == "JSON" { "CFG001" } else { "CFG002" },
         documentation: crate::diagnostic::documentation(if format == "JSON" { "CFG001" } else { "CFG002" }),
@@ -85,7 +96,7 @@ fn diagnostic(format: &str, message: &str, bytes: &[u8], path: Option<&Path>, lo
         file: path.map_or_else(|| "<stdin>".to_owned(), |p| safe(&p.display().to_string())),
         line: location.map(|(line, _)| line),
         column: location.map(|(_, column)| column),
-        excerpt, caret, cause: safe(message), help: smart_help(message), correction: correction(message),
+        excerpt, caret, context, cause: safe(message), help: smart_help(message), correction: correction(message),
     })
 }
 
@@ -121,6 +132,14 @@ mod tests {
         assert!(error.contains("broken.json:1:"));
         assert!(error.contains("Remove the comma"));
         assert!(error.contains('^'));
+    }
+
+    #[test]
+    fn captures_neighboring_source_lines() {
+        let error = decode::<Value>(b"{\n  \"a\": 1,\n  \"b\": ,\n  \"c\": 3\n}", Some(Path::new("context.json"))).unwrap_err();
+        let diagnostic = error.get_ref().unwrap().downcast_ref::<crate::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(diagnostic.line, Some(3));
+        assert_eq!(diagnostic.context.iter().map(|row| row.number).collect::<Vec<_>>(), vec![1, 2, 4, 5]);
     }
 
     #[test]

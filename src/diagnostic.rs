@@ -13,9 +13,17 @@ pub struct Diagnostic {
     pub column: Option<usize>,
     pub excerpt: Option<String>,
     pub caret: Option<usize>,
+    pub context: Vec<SourceLine>,
     pub cause: String,
     pub help: String,
     pub correction: Option<Correction>,
+}
+
+/// Neighboring source lines retain their original line numbers.
+#[derive(Debug, Serialize)]
+pub struct SourceLine {
+    pub number: usize,
+    pub text: String,
 }
 
 /// A suggested replacement, not an automatically applied source edit.
@@ -132,11 +140,41 @@ impl Diagnostic {
             (Some(line), Some(column)) => format!("{}:{line}:{column}", self.file),
             _ => self.file.clone(),
         };
-        out.push_str(&format!("  ┌─ {}\n  │\n", paint(&location, "36")));
-        if let (Some(line), Some(excerpt), Some(caret)) = (self.line, &self.excerpt, self.caret) {
-            out.push_str(&format!("  │ {line:>4} │ {}\n  │      │ {}{}\n  │\n", highlight(excerpt, color), " ".repeat(caret), paint("^", "1;31")));
-        }
         let width = crossterm::terminal::size().map_or(80, |(w, _)| usize::from(w)).max(16);
+        for (index, part) in wrap(&location, width.saturating_sub(5)).iter().enumerate() {
+            out.push_str(&format!("  {} {}\n", if index == 0 { "┌─" } else { "│ " }, paint(part, "36")));
+        }
+        out.push_str("  │\n");
+        if let (Some(line), Some(excerpt), Some(caret)) = (self.line, &self.excerpt, self.caret) {
+            let digits = self.context.iter().map(|row| row.number).chain(std::iter::once(line)).max().unwrap_or(line).to_string().len().max(2);
+            let prefix = format!("  │   {} │ ", " ".repeat(digits));
+            let available = width.saturating_sub(digits + 10).max(1);
+            for row in self.context.iter().filter(|row| row.number < line) {
+                let text = wrap(&row.text, available);
+                out.push_str(&format!("  │   {:>digits$} │ {}\n", row.number, paint(&text[0], "2")));
+            }
+            // Split the active excerpt by display cells and keep its caret on the matching segment.
+            use unicode_width::UnicodeWidthStr;
+            let segments = wrap(excerpt, available);
+            let mut offset = 0;
+            for (index, segment) in segments.iter().enumerate() {
+                if index == 0 {
+                    out.push_str(&format!("  │ {} {:>digits$} │ {}\n", paint("›", "1;31"), line, highlight(segment, color)));
+                } else {
+                    out.push_str(&format!("{prefix}{}\n", highlight(segment, color)));
+                }
+                let cells = UnicodeWidthStr::width(segment.as_str());
+                if caret >= offset && (caret < offset + cells || index + 1 == segments.len()) {
+                    out.push_str(&format!("{prefix}{}{}\n", " ".repeat(caret.saturating_sub(offset).min(cells)), paint("^", "1;31")));
+                }
+                offset += cells;
+            }
+            for row in self.context.iter().filter(|row| row.number > line) {
+                let text = wrap(&row.text, available);
+                out.push_str(&format!("  │   {:>digits$} │ {}\n", row.number, paint(&text[0], "2")));
+            }
+            out.push_str("  │\n");
+        }
         for (label, value, ansi) in [("◉ Cause", &self.cause, "1;36"), ("◆ Help", &self.help, "1;33")] {
             out.push_str(&format!("  ├─ {}\n", paint(label, ansi)));
             for line in wrap(value, width.saturating_sub(6)) {
