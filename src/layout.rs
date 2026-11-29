@@ -114,10 +114,15 @@ enum Node {
     Status { label: String, state: StatusKind },
     Details { source: String, #[serde(default)] style: Paint },
     View { source: String, pages: Vec<Node> },
-    Button { id: String, label: String, #[serde(default)] disabled: bool, #[serde(default)] style: Paint },
+    Button { id: String, label: String, #[serde(default)] variant: ButtonVariant, #[serde(default)] disabled: bool, #[serde(default)] style: Paint },
     Spacer,
     Divider,
 }
+
+/// Semantic button variants keep focus independent from the palette.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ButtonVariant { Primary, #[default] Secondary, Outline, Ghost, Destructive }
 
 /// Semantic status colors are independent of the surrounding panel foreground.
 #[derive(Debug, Deserialize)]
@@ -173,6 +178,7 @@ struct Interaction {
     visible: Vec<usize>,
     modal: Option<(String, String)>,
     confirmation: Option<String>,
+    modal_buttons: Vec<(Rect, bool)>,
     buttons: std::collections::BTreeSet<usize>,
 }
 
@@ -405,15 +411,23 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
                 else { *cursor += Interaction::count(page); }
             }
         }
-        Node::Button { label, disabled, style, .. } => {
+        Node::Button { label, disabled, style, variant, .. } => {
             let index = *cursor;
-            let paint = style.apply(inherited);
-            let paint = if *disabled { paint.add_modifier(Modifier::DIM) } else {
-                let (_, highlight) = interaction.selection(cursor, 1);
-                interaction.hits.push(Hit { index, area, offset: 0, header: 0, row_heights: vec![usize::from(area.height)] });
-                paint.patch(highlight)
+            let (fg, bg) = match variant {
+                ButtonVariant::Primary => (Color::Black, Color::Cyan),
+                ButtonVariant::Secondary => (Color::White, Color::DarkGray),
+                ButtonVariant::Outline | ButtonVariant::Ghost => (Color::White, Color::Reset),
+                ButtonVariant::Destructive => (Color::White, Color::Red),
             };
-            frame.render_widget(Paragraph::new(format!("[ {label} ]")).alignment(Alignment::Center).style(paint), area);
+            let mut paint = style.apply(inherited.fg(fg).bg(bg));
+            if *disabled { paint = paint.add_modifier(Modifier::DIM); }
+            else {
+                interaction.selection(cursor, 1);
+                interaction.hits.push(Hit { index, area, offset: 0, header: 0, row_heights: vec![usize::from(area.height)] });
+                if interaction.focus == index { paint = paint.add_modifier(Modifier::BOLD | Modifier::REVERSED); }
+            }
+            let label = if matches!(variant, ButtonVariant::Outline) { format!("[ {label} ]") } else { format!(" {label} ") };
+            frame.render_widget(Paragraph::new(label).alignment(Alignment::Center).style(paint), area);
         }
         Node::Spacer => {}
     }
@@ -456,17 +470,47 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
                 format!("Focus {}/{} · {}", interaction.visible.iter().position(|i| *i == interaction.focus).unwrap_or(0) + 1, interaction.visible.len(), interaction.activated.as_deref().unwrap_or("Tab / [ ] Switch · Enter Activate"))
             };
             frame.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::Cyan)), regions[1]);
+            interaction.modal_buttons.clear();
             if let Some((title, text)) = &interaction.modal {
-                let width = area.width.min(64);
-                let height = area.height.min(12);
+                // Keep a margin on narrow terminals and size the dialog to its text.
+                let width = area.width.saturating_sub(4).max(1).min(54).min(area.width);
+                let content_width = usize::from(width.saturating_sub(4).max(1));
+                let lines = text.lines().map(|line| unicode_width::UnicodeWidthStr::width(line).max(1).div_ceil(content_width)).sum::<usize>();
+                let height = u16::try_from(lines.saturating_add(6)).unwrap_or(u16::MAX).min(area.height);
                 let popup = Rect::new(area.x + (area.width - width) / 2, area.y + (area.height - height) / 2, width, height);
+                // Dim existing cells without erasing the underlying dashboard.
+                frame.buffer_mut().set_style(area, Style::default().add_modifier(Modifier::DIM));
                 frame.render_widget(Clear, popup);
-                frame.render_widget(Paragraph::new(text.as_str()).wrap(Wrap { trim: false }).block(Block::default().title(title.as_str()).title_bottom(if interaction.confirmation.is_some() { " y Confirm / n Esc Cancel " } else { " Enter / Esc Close " }).borders(Borders::ALL).border_type(BorderType::Rounded).padding(Padding::uniform(1)).style(Style::default().bg(Color::Black).fg(Color::White))), popup);
+                let confirm = interaction.confirmation.is_some();
+                let accent = if confirm { Color::Yellow } else { Color::Cyan };
+                let block = Block::default().title(format!(" {title} ")).borders(Borders::ALL).border_type(BorderType::Rounded).border_style(Style::default().fg(accent)).padding(Padding::uniform(1)).style(Style::default().bg(Color::Rgb(30, 30, 46)).fg(Color::White));
+                let inner = block.inner(popup);
+                frame.render_widget(block, popup);
+                let regions = Layout::default().direction(Direction::Vertical).constraints([Constraint::Fill(1), Constraint::Length(1)]).split(inner);
+                frame.render_widget(Paragraph::new(text.as_str()).wrap(Wrap { trim: false }), regions[0]);
+                let buttons = Layout::default().direction(Direction::Horizontal).spacing(1).constraints([Constraint::Fill(1), Constraint::Fill(1)]).split(regions[1]);
+                if confirm {
+                    frame.render_widget(Paragraph::new("Cancel [N]").alignment(Alignment::Center).style(Style::default().bg(Color::DarkGray).fg(Color::White)), buttons[0]);
+                    frame.render_widget(Paragraph::new("Confirm [Y]").alignment(Alignment::Center).style(Style::default().bg(Color::Yellow).fg(Color::Black)), buttons[1]);
+                    interaction.modal_buttons.push((buttons[0], false));
+                    interaction.modal_buttons.push((buttons[1], true));
+                } else {
+                    frame.render_widget(Paragraph::new("Close [Esc]").alignment(Alignment::Center).style(Style::default().bg(Color::Cyan).fg(Color::Black)), regions[1]);
+                    interaction.modal_buttons.push((regions[1], false));
+                }
             }
         })?;
         let event = event::read()?;
         if let Event::Mouse(mouse) = event {
-            if interaction.modal.is_none() {
+            if interaction.modal.is_some() {
+                if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+                    let choice = interaction.modal_buttons.iter().find(|(rect, _)| mouse.column >= rect.x && mouse.column < rect.right() && mouse.row >= rect.y && mouse.row < rect.bottom()).map(|(_, accept)| *accept);
+                    if let Some(accept) = choice {
+                        if let Some(message) = interaction.confirmation.take() { interaction.activated = Some(if accept { message } else { "Cancelled".into() }); }
+                        interaction.modal = None;
+                    }
+                }
+            } else {
                 let button = interaction.hits.iter().find(|hit| interaction.buttons.contains(&hit.index) && mouse.column >= hit.area.x && mouse.column < hit.area.right() && mouse.row >= hit.area.y && mouse.row < hit.area.bottom()).map(|hit| hit.index);
                 interaction.mouse(mouse);
                 if let Some(index) = button {

@@ -15,6 +15,12 @@
     "logs": {
       "type": "message",
       "text": "✓ Logs requested"
+    },
+    "danger": {
+      "type": "confirm",
+      "title": "Reset?",
+      "text": "Reset simulation only.",
+      "accepted": "Reset confirmed"
     }
   },
   "root": {
@@ -50,7 +56,8 @@
                 "type": "button",
                 "id": "deploy",
                 "label": "Deploy",
-                "disabled": false
+                "disabled": false,
+                "variant": "primary"
               }
             },
             {
@@ -61,7 +68,8 @@
                 "type": "button",
                 "id": "about",
                 "label": "About",
-                "disabled": false
+                "disabled": false,
+                "variant": "secondary"
               }
             },
             {
@@ -72,7 +80,8 @@
                 "type": "button",
                 "id": "logs",
                 "label": "Logs",
-                "disabled": false
+                "disabled": false,
+                "variant": "outline"
               }
             },
             {
@@ -83,7 +92,19 @@
                 "type": "button",
                 "id": "disabled",
                 "label": "Locked",
-                "disabled": true
+                "disabled": true,
+                "variant": "ghost"
+              }
+            },
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "button",
+                "id": "danger",
+                "label": "Reset",
+                "variant": "destructive"
               }
             }
           ]
