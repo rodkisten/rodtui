@@ -4,6 +4,7 @@
 //! Future milestones will move its reusable logic into the public SDK.
 
 mod catalog;
+mod config;
 mod menu;
 mod data;
 mod choice;

@@ -148,8 +148,7 @@ pub fn schema_json(args: &SchemaArgs) -> io::Result<Vec<u8>> {
 /// Read, validate, and translate a JSON document into the normal CLI command.
 pub fn resolve_run(args: &RunArgs) -> io::Result<(Commands, Vec<String>)> {
     let bytes = read_document(&args.file)?;
-    let document: DeclarativeDocument = serde_json::from_slice(&bytes)
-        .map_err(|error| invalid(format!("invalid declarative JSON: {error}")))?;
+    let document: DeclarativeDocument = crate::config::decode(&bytes, Some(&args.file))?;
     resolve_document(&document)
 }
 

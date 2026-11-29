@@ -7,7 +7,7 @@ use std::io::{self, Read};
 
 #[derive(Debug, Args)]
 pub struct MenuArgs {
-    /// JSON menu file; omit to read the document from stdin.
+    /// JSON or YAML menu file; omit to read the document from stdin.
     #[arg(long)]
     file: Option<std::path::PathBuf>,
     #[arg(long, default_value = "Menu")]
@@ -78,7 +78,7 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
     if source.len() > 16 * 1024 * 1024 {
         return Err(io::Error::other("menu exceeds 16 MiB"));
     }
-    let root: Vec<Item> = serde_json::from_str(&source).map_err(io::Error::other)?;
+    let root: Vec<Item> = crate::config::decode(source.as_bytes(), args.file.as_deref())?;
     if root.is_empty() {
         return Ok(MenuResult::Empty);
     }

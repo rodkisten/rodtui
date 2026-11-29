@@ -142,8 +142,7 @@ enum StepOutcome {
 /// Parse and execute a flow, or return a validated plan for `--dry-run`.
 pub fn run(args: &FlowArgs) -> io::Result<FlowExecution> {
     let bytes = catalog::read_source(&args.file)?;
-    let document: FlowDocument = serde_json::from_slice(&bytes)
-        .map_err(|error| invalid(format!("invalid flow JSON: {error}")))?;
+    let document: FlowDocument = crate::config::decode(&bytes, Some(&args.file))?;
     let graph = validate(&document)?;
     let max_steps = args.max_steps.unwrap_or(document.max_steps);
     if max_steps == 0 {
