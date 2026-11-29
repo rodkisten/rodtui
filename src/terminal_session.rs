@@ -15,6 +15,7 @@ use crate::terminal_backend::TerminalBackend;
 pub struct TerminalSession {
     pub terminal: Terminal<TerminalBackend>,
     alternate_screen: bool,
+    clear_inline: bool,
 }
 
 impl TerminalSession {
@@ -56,6 +57,7 @@ impl TerminalSession {
                 Ok(Self {
                     terminal,
                     alternate_screen: fullscreen,
+                    clear_inline: false,
                 })
             }
             Err(error) => {
@@ -67,10 +69,18 @@ impl TerminalSession {
             }
         }
     }
+    /// Transient widgets clear only their owned viewport before returning output.
+    pub fn clear_inline_on_drop(&mut self) {
+        self.clear_inline = true;
+    }
 }
 
 impl Drop for TerminalSession {
     fn drop(&mut self) {
+        if !self.alternate_screen && self.clear_inline {
+            // Ratatui clears the inline viewport and restores its origin.
+            let _ = self.terminal.clear();
+        }
         let _ = self.terminal.show_cursor();
         let _ = execute!(io::stderr(), DisableBracketedPaste);
         if self.alternate_screen {

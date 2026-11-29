@@ -14,6 +14,9 @@ pub struct MenuArgs {
     title: String,
     #[arg(long, default_value = "rod")]
     theme: crate::registry::ThemePreset,
+    /// Use the alternate screen instead of the compact inline viewport.
+    #[arg(long)]
+    fullscreen: bool,
 }
 
 /// Owned nodes keep the document alive while navigation borrows its children.
@@ -52,6 +55,14 @@ fn level<'a>(root: &'a [Item], path: &[usize]) -> &'a [Item] {
     path.iter().fold(root, |items, index| items[*index].children.as_slice())
 }
 
+/// Compute the largest visible level without allocating a second tree.
+fn menu_height(items: &[Item], nested: bool) -> u16 {
+    let rows = items.iter().filter(|item| !item.disabled).count() + usize::from(nested);
+    let own = rows.clamp(1, 10) as u16 + 4;
+    items.iter().filter(|item| !item.disabled && !item.children.is_empty())
+        .fold(own, |height, item| height.max(menu_height(&item.children, true)))
+}
+
 pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
     let reader: Box<dyn Read> = match &args.file {
         Some(path) => Box::new(std::fs::File::open(path)?),
@@ -66,9 +77,14 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
     if root.iter().all(|item| item.disabled) {
         return Ok(MenuResult::Empty);
     }
-    // One alternate-screen session owns the entire navigation lifecycle.
-    // Dropping it restores the shell before the caller writes the selected value.
-    let mut session = crate::terminal_session::TerminalSession::new(true, 1, "interactive menu requires a terminal")?;
+    // Reserve enough rows for the largest level, including search, border and help.
+    // A fixed viewport avoids scrolling the shell on every navigation transition.
+    let height = menu_height(&root, false);
+    let screen_height = crossterm::terminal::size()?.1;
+    let mut session = crate::terminal_session::TerminalSession::new(
+        args.fullscreen, height.min(screen_height.max(1)), "interactive menu requires a terminal",
+    )?;
+    session.clear_inline_on_drop();
     let mut path = Vec::new();
     let mut titles = vec![args.title.clone()];
     loop {
@@ -89,7 +105,8 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
             return Err(io::Error::other("invalid chooser configuration"));
         };
         choose_args.theme = args.theme;
-        choose_args.viewport.fullscreen = true;
+        choose_args.viewport.fullscreen = args.fullscreen;
+        choose_args.viewport.vertical_position = crate::registry::AxisPosition::Start;
         let state = crate::choice::ChoiceState::new(labels, &choose_args).map_err(io::Error::other)?;
         match crate::choose::choose_in_session(&choose_args, state, &mut session)? {
             crate::choose::ChooseResult::Cancelled => return Ok(MenuResult::Cancelled),
