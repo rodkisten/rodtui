@@ -97,6 +97,7 @@ enum Node {
     Tabs { titles: Vec<String>, id: Option<String>, #[serde(default)] selected: usize, #[serde(default)] style: Paint },
     Status { label: String, state: StatusKind },
     Details { source: String, #[serde(default)] style: Paint },
+    View { source: String, pages: Vec<Node> },
     Spacer,
     Divider,
 }
@@ -118,6 +119,7 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
             }
         }
         Node::Panel { child, style, .. } => { style.validate()?; validate(child, depth + 1)?; }
+        Node::View { pages, .. } => { for page in pages { validate(page, depth + 1)?; } }
         Node::Text { style, .. } | Node::Sparkline { style, .. } | Node::List { style, .. } => style.validate()?,
         Node::Progress { percent, style, .. } => {
             style.validate()?;
@@ -150,6 +152,7 @@ struct Interaction {
     activated: Option<String>,
     offsets: Vec<usize>,
     hits: Vec<Hit>,
+    visible: Vec<usize>,
 }
 
 /// A hit region is rebuilt from the actual rendered viewport each frame.
@@ -189,6 +192,7 @@ impl Interaction {
                 for child in children { self.collect(&child.node)?; }
             }
             Node::Panel { child, .. } => self.collect(child)?,
+            Node::View { pages, .. } => { for page in pages { self.collect(page)?; } }
             Node::List { items, id, .. } => self.register(id, items.clone(), 0)?,
             Node::Table { rows, id, .. } => self.register(id, rows.iter().map(|row| row.join(" · ")).collect(), 0)?,
             Node::Tabs { titles, selected, id, .. } => self.register(id, titles.clone(), *selected)?,
@@ -220,6 +224,11 @@ impl Interaction {
                 for child in children { self.validate_sources(&child.node)?; }
             }
             Node::Panel { child, .. } => self.validate_sources(child)?,
+            Node::View { source, pages } => {
+                let index = self.ids.get(source).ok_or_else(|| io::Error::other(format!("unknown view source {source:?}")))?;
+                if pages.len() != self.lengths[*index] { return Err(io::Error::other("view page count must match source item count")); }
+                for page in pages { self.validate_sources(page)?; }
+            }
             Node::Details { source, style } => {
                 style.validate()?;
                 if !self.ids.contains_key(source) { return Err(io::Error::other(format!("unknown details source {source:?}"))); }
@@ -231,12 +240,31 @@ impl Interaction {
     fn push(&mut self, len: usize, selected: usize) {
         if len > 0 { self.lengths.push(len); self.selections.push(selected); self.offsets.push(0); }
     }
+    /// Count all focusable descendants, including hidden pages, to keep their
+    /// runtime indices stable when the active page changes.
+    fn count(node: &Node) -> usize {
+        match node {
+            Node::Row { children, .. } | Node::Column { children, .. } => children.iter().map(|child| Self::count(&child.node)).sum(),
+            Node::Panel { child, .. } => Self::count(child),
+            Node::View { pages, .. } => pages.iter().map(Self::count).sum(),
+            Node::List { items, .. } => usize::from(!items.is_empty()),
+            Node::Table { rows, .. } => usize::from(!rows.is_empty()),
+            Node::Tabs { titles, .. } => usize::from(!titles.is_empty()),
+            _ => 0,
+        }
+    }
+    fn cycle(&mut self, backwards: bool) {
+        if self.visible.is_empty() { return; }
+        let len = self.visible.len();
+        let position = self.visible.iter().position(|index| *index == self.focus).unwrap_or(0);
+        self.focus = self.visible[if backwards { (position + len - 1) % len } else { (position + 1) % len }];
+    }
     fn key(&mut self, key: KeyCode) {
         let count = self.lengths.len();
         if count == 0 { return; }
         match key {
-            KeyCode::Tab | KeyCode::Char(']') => self.focus = (self.focus + 1) % count,
-            KeyCode::BackTab | KeyCode::Char('[') => self.focus = (self.focus + count - 1) % count,
+            KeyCode::Tab | KeyCode::Char(']') => self.cycle(false),
+            KeyCode::BackTab | KeyCode::Char('[') => self.cycle(true),
             KeyCode::Up | KeyCode::Left => self.selections[self.focus] = self.selections[self.focus].saturating_sub(1),
             KeyCode::Down | KeyCode::Right => self.selections[self.focus] = self.selections[self.focus].saturating_add(1).min(self.lengths[self.focus] - 1),
             KeyCode::Enter => self.activated = self.values.get(self.focus).and_then(|v| v.get(self.selections[self.focus])).cloned(),
@@ -245,10 +273,11 @@ impl Interaction {
             _ => {}
         }
     }
-    fn selection(&self, cursor: &mut usize, len: usize) -> (Option<usize>, Style) {
+    fn selection(&mut self, cursor: &mut usize, len: usize) -> (Option<usize>, Style) {
         if len == 0 { return (None, Style::default()); }
         let index = *cursor;
         *cursor += 1;
+        self.visible.push(index);
         let highlight = if index == self.focus { Style::default().fg(Color::Cyan).add_modifier(Modifier::REVERSED) } else { Style::default().add_modifier(Modifier::UNDERLINED) };
         (self.selections.get(index).copied(), highlight)
     }
@@ -322,6 +351,13 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
             frame.render_widget(Paragraph::new(format!("{symbol} {label}")).style(inherited.fg(color)), area);
         }
         Node::Details { source, style } => frame.render_widget(Paragraph::new(interaction.details(source).unwrap_or("")).style(style.apply(inherited)).wrap(Wrap { trim: false }), area),
+        Node::View { source, pages } => {
+            let active = interaction.ids.get(source).map(|index| interaction.selections[*index]).unwrap_or(0);
+            for (index, page) in pages.iter().enumerate() {
+                if index == active { render(frame, area, page, inherited, interaction, cursor); }
+                else { *cursor += Interaction::count(page); }
+            }
+        }
         Node::Spacer => {}
     }
 }
@@ -350,12 +386,16 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     if mouse_guard.0 { crossterm::execute!(io::stderr(), EnableMouseCapture)?; }
     loop {
         interaction.hits.clear();
+        interaction.visible.clear();
         session.terminal.draw(|frame| { let area = frame.area();
             let regions = Layout::default().direction(Direction::Vertical)
                 .constraints([Constraint::Fill(1), Constraint::Length(1)]).split(area);
             render(frame, regions[0], &document.root, Style::default(), &mut interaction, &mut 0);
-            let hint = if interaction.lengths.is_empty() { "Esc Exit".to_owned() } else {
-                format!("Focus {}/{} · {}", interaction.focus + 1, interaction.lengths.len(), interaction.activated.as_deref().unwrap_or("Tab / [ ] Switch · Enter Activate"))
+            if !interaction.visible.contains(&interaction.focus) {
+                if let Some(first) = interaction.visible.first() { interaction.focus = *first; }
+            }
+            let hint = if interaction.visible.is_empty() { "Esc Exit".to_owned() } else {
+                format!("Focus {}/{} · {}", interaction.visible.iter().position(|i| *i == interaction.focus).unwrap_or(0) + 1, interaction.visible.len(), interaction.activated.as_deref().unwrap_or("Tab / [ ] Switch · Enter Activate"))
             };
             frame.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::Cyan)), regions[1]); })?;
         let event = event::read()?;
@@ -379,6 +419,7 @@ mod tests {
         let mut state = Interaction::default();
         state.push(3, 0);
         state.push(2, 0);
+        state.visible = vec![0, 1];
         state.key(KeyCode::BackTab);
         assert_eq!(state.focus, 1);
         state.key(KeyCode::End);

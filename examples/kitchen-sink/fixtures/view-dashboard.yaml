@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "root": {
+    "type": "column",
+    "gap": 1,
+    "children": [
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "tabs",
+          "id": "route",
+          "titles": [
+            "Projects",
+            "Deployments",
+            "Settings"
+          ]
+        }
+      },
+      {
+        "size": {
+          "fill": 1
+        },
+        "node": {
+          "type": "view",
+          "source": "route",
+          "pages": [
+            {
+              "type": "panel",
+              "title": "Projects",
+              "border": "rounded",
+              "child": {
+                "type": "list",
+                "id": "projects",
+                "items": [
+                  "orb",
+                  "jardim",
+                  "shell",
+                  "rodlog"
+                ]
+              }
+            },
+            {
+              "type": "panel",
+              "title": "Deployments",
+              "border": "rounded",
+              "child": {
+                "type": "table",
+                "id": "deployments",
+                "headers": [
+                  "Service",
+                  "Status"
+                ],
+                "rows": [
+                  [
+                    "orb",
+                    "Ready"
+                  ],
+                  [
+                    "shell",
+                    "Building"
+                  ],
+                  [
+                    "jardim",
+                    "Pending"
+                  ]
+                ]
+              }
+            },
+            {
+              "type": "panel",
+              "title": "Settings",
+              "border": "rounded",
+              "child": {
+                "type": "list",
+                "id": "settings",
+                "items": [
+                  "Theme",
+                  "Mouse",
+                  "Keyboard"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "size": {
+          "fixed": 3
+        },
+        "node": {
+          "type": "panel",
+          "title": "Current page",
+          "child": {
+            "type": "details",
+            "source": "route"
+          }
+        }
+      }
+    ]
+  }
+}
