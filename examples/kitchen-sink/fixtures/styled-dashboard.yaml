@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "root": {
+    "type": "column",
+    "gap": 1,
+    "children": [
+      {
+        "size": {
+          "fixed": 5
+        },
+        "node": {
+          "type": "panel",
+          "title": "🦀 Workspace",
+          "border": "rounded",
+          "padding": 1,
+          "style": {
+            "fg": "#CBA6F7",
+            "bg": "#181825",
+            "bold": true
+          },
+          "child": {
+            "type": "text",
+            "text": "Engineering · Online",
+            "align": "center"
+          }
+        }
+      },
+      {
+        "size": {
+          "fill": 1
+        },
+        "node": {
+          "type": "row",
+          "gap": 1,
+          "children": [
+            {
+              "size": {
+                "percent": 35
+              },
+              "node": {
+                "type": "panel",
+                "title": "Projects",
+                "border": "double",
+                "padding": 1,
+                "style": {
+                  "fg": "#89B4FA"
+                },
+                "child": {
+                  "type": "text",
+                  "text": "› orb\n  shell\n  jardim\n  rodlog"
+                }
+              }
+            },
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "column",
+                "gap": 1,
+                "children": [
+                  {
+                    "size": {
+                      "fixed": 5
+                    },
+                    "node": {
+                      "type": "panel",
+                      "title": "Build",
+                      "border": "rounded",
+                      "padding": 1,
+                      "style": {
+                        "fg": "#A6E3A1"
+                      },
+                      "child": {
+                        "type": "text",
+                        "text": "✓ Passing",
+                        "align": "right"
+                      }
+                    }
+                  },
+                  {
+                    "size": {
+                      "fill": 1
+                    },
+                    "node": {
+                      "type": "panel",
+                      "title": "Logs",
+                      "border": "thick",
+                      "style": {
+                        "fg": "#CDD6F4"
+                      },
+                      "child": {
+                        "type": "text",
+                        "text": "✓ Dependencies\n✓ TypeScript\n◉ Bundling",
+                        "style": {
+                          "fg": "#F9E2AF"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "divider"
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "text",
+          "text": "Esc Exit",
+          "align": "center"
+        }
+      }
+    ]
+  }
+}

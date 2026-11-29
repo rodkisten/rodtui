@@ -1,0 +1,62 @@
+# JSON flow-style YAML, equivalent to the JSON fixture.
+{
+  "version": 1,
+  "name": "Deployment approval",
+  "start": "choose_env",
+  "max_steps": 20,
+  "variables": {
+    "environment": "staging",
+    "metadata": {
+      "owner": "platform",
+      "tags": [
+        "ci",
+        "deploy"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "choose_env",
+      "component": "choose",
+      "args": {
+        "items": [
+          "staging",
+          "production"
+        ],
+        "theme": "nord"
+      },
+      "save_as": "environment",
+      "next": "approval"
+    },
+    {
+      "id": "approval",
+      "component": "confirm",
+      "args": {},
+      "next": "secret",
+      "next_on_false": "cancel"
+    },
+    {
+      "id": "secret",
+      "component": "input",
+      "args": {},
+      "sensitive": true,
+      "save_as": "token",
+      "when": {
+        "path": "steps.approval.confirmed",
+        "equals": true
+      },
+      "next": "finish"
+    },
+    {
+      "id": "cancel",
+      "component": "confirm",
+      "args": {},
+      "next": "finish"
+    },
+    {
+      "id": "finish",
+      "component": "confirm",
+      "args": {}
+    }
+  ]
+}

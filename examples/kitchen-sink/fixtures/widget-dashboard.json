@@ -1,0 +1,218 @@
+{
+  "version": 1,
+  "root": {
+    "type": "column",
+    "gap": 1,
+    "children": [
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "tabs",
+          "titles": [
+            "Overview",
+            "Deployments",
+            "Logs"
+          ],
+          "selected": 0,
+          "style": {
+            "fg": "#CBA6F7"
+          }
+        }
+      },
+      {
+        "size": {
+          "fixed": 7
+        },
+        "node": {
+          "type": "row",
+          "gap": 1,
+          "children": [
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "panel",
+                "title": "Deployment",
+                "border": "rounded",
+                "child": {
+                  "type": "column",
+                  "children": [
+                    {
+                      "size": {
+                        "fixed": 1
+                      },
+                      "node": {
+                        "type": "progress",
+                        "percent": 72,
+                        "label": "Building · 72%",
+                        "style": {
+                          "fg": "#A6E3A1"
+                        }
+                      }
+                    },
+                    {
+                      "size": {
+                        "fixed": 1
+                      },
+                      "node": {
+                        "type": "status",
+                        "label": "Bundling",
+                        "state": "warning"
+                      }
+                    },
+                    {
+                      "size": {
+                        "fill": 1
+                      },
+                      "node": {
+                        "type": "list",
+                        "items": [
+                          "✓ Dependencies",
+                          "✓ TypeScript",
+                          "◉ Assets"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "panel",
+                "title": "Traffic",
+                "border": "rounded",
+                "child": {
+                  "type": "sparkline",
+                  "data": [
+                    2,
+                    8,
+                    5,
+                    12,
+                    7,
+                    19,
+                    14,
+                    23,
+                    18,
+                    30,
+                    22,
+                    34
+                  ],
+                  "style": {
+                    "fg": "#89B4FA"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "size": {
+          "fill": 1
+        },
+        "node": {
+          "type": "panel",
+          "title": "Services",
+          "border": "rounded",
+          "child": {
+            "type": "table",
+            "headers": [
+              "Service",
+              "State",
+              "Latency"
+            ],
+            "rows": [
+              [
+                "orb",
+                "Ready",
+                "12ms"
+              ],
+              [
+                "shell",
+                "Ready",
+                "8ms"
+              ],
+              [
+                "jardim",
+                "Build",
+                "34ms"
+              ],
+              [
+                "rodlog",
+                "Idle",
+                "0ms"
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "size": {
+          "fixed": 5
+        },
+        "node": {
+          "type": "column",
+          "children": [
+            {
+              "size": {
+                "fixed": 1
+              },
+              "node": {
+                "type": "status",
+                "label": "success",
+                "state": "success"
+              }
+            },
+            {
+              "size": {
+                "fixed": 1
+              },
+              "node": {
+                "type": "status",
+                "label": "warning",
+                "state": "warning"
+              }
+            },
+            {
+              "size": {
+                "fixed": 1
+              },
+              "node": {
+                "type": "status",
+                "label": "error",
+                "state": "error"
+              }
+            },
+            {
+              "size": {
+                "fixed": 1
+              },
+              "node": {
+                "type": "status",
+                "label": "info",
+                "state": "info"
+              }
+            },
+            {
+              "size": {
+                "fixed": 1
+              },
+              "node": {
+                "type": "status",
+                "label": "neutral",
+                "state": "neutral"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "actions": {
+    "open": {
+      "type": "modal",
+      "title": "About rodtui",
+      "text": "Native terminal UI. Press Enter or Escape to close."
+    },
+    "navigate": {
+      "type": "select",
+      "target": "route",
+      "index": 1
+    },
+    "notify": {
+      "type": "message",
+      "text": "✓ Action dispatched"
+    }
+  },
+  "root": {
+    "type": "column",
+    "gap": 1,
+    "children": [
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "tabs",
+          "id": "route",
+          "titles": [
+            "Home",
+            "Logs"
+          ]
+        }
+      },
+      {
+        "size": {
+          "fill": 1
+        },
+        "node": {
+          "type": "view",
+          "source": "route",
+          "pages": [
+            {
+              "type": "text",
+              "text": "Home dashboard"
+            },
+            {
+              "type": "text",
+              "text": "Build logs: ready"
+            }
+          ]
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "list",
+          "id": "open",
+          "items": [
+            "Open modal"
+          ]
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "list",
+          "id": "navigate",
+          "items": [
+            "Navigate to logs"
+          ]
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "list",
+          "id": "notify",
+          "items": [
+            "Show message"
+          ]
+        }
+      }
+    ]
+  }
+}

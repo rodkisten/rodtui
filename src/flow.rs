@@ -142,8 +142,7 @@ enum StepOutcome {
 /// Parse and execute a flow, or return a validated plan for `--dry-run`.
 pub fn run(args: &FlowArgs) -> io::Result<FlowExecution> {
     let bytes = catalog::read_source(&args.file)?;
-    let document: FlowDocument = serde_json::from_slice(&bytes)
-        .map_err(|error| invalid(format!("invalid flow JSON: {error}")))?;
+    let document: FlowDocument = crate::config::decode(&bytes, Some(&args.file))?;
     let graph = validate(&document)?;
     let max_steps = args.max_steps.unwrap_or(document.max_steps);
     if max_steps == 0 {
@@ -158,7 +157,7 @@ pub fn run(args: &FlowArgs) -> io::Result<FlowExecution> {
             exit_code: 0,
             report: FlowReport {
                 version: FLOW_VERSION,
-                name: document.name.clone(),
+                name: document.name,
                 status: FlowStatus::Planned,
                 exit_code: 0,
                 order,
@@ -346,7 +345,7 @@ fn execute_step(command: Commands) -> io::Result<StepOutcome> {
                 ChooseResult::NoMatch => {
                     Ok(StepOutcome::NoMatch(json!({ "status": "no_match" })))
                 }
-                ChooseResult::Cancelled => Ok(StepOutcome::Cancelled),
+                ChooseResult::Cancelled | ChooseResult::Back => Ok(StepOutcome::Cancelled),
             }
         }
         Commands::Confirm(args) => match form::confirm(&args)? {
@@ -368,6 +367,12 @@ fn execute_step(command: Commands) -> io::Result<StepOutcome> {
         }
         _ => Err(invalid("flow steps only support choose, confirm, and input")),
     }
+}
+
+/// Validate graph structure without executing steps or interpolating runtime values.
+pub(crate) fn validate_document(bytes: &[u8], file: Option<&std::path::Path>) -> io::Result<()> {
+    let document: FlowDocument = crate::config::decode(bytes, file)?;
+    validate(&document).map(|_| ())
 }
 
 fn validate(document: &FlowDocument) -> io::Result<HashMap<String, usize>> {

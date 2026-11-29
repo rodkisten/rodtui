@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "root": {
+    "type": "column",
+    "gap": 1,
+    "children": [
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "tabs",
+          "id": "page",
+          "titles": [
+            "Overview",
+            "Logs",
+            "Settings"
+          ]
+        }
+      },
+      {
+        "size": {
+          "fixed": 5
+        },
+        "node": {
+          "type": "panel",
+          "title": "Projects",
+          "border": "rounded",
+          "child": {
+            "type": "list",
+            "id": "project",
+            "items": [
+              "orb",
+              "jardim",
+              "shell"
+            ]
+          }
+        }
+      },
+      {
+        "size": {
+          "fixed": 6
+        },
+        "node": {
+          "type": "panel",
+          "title": "Services",
+          "child": {
+            "type": "table",
+            "id": "service",
+            "headers": [
+              "Name",
+              "State"
+            ],
+            "rows": [
+              [
+                "API",
+                "Ready"
+              ],
+              [
+                "Worker",
+                "Running"
+              ],
+              [
+                "DB",
+                "Idle"
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "size": {
+          "fill": 1
+        },
+        "node": {
+          "type": "panel",
+          "title": "Live selection",
+          "child": {
+            "type": "column",
+            "children": [
+              {
+                "size": {
+                  "fixed": 1
+                },
+                "node": {
+                  "type": "details",
+                  "source": "page"
+                }
+              },
+              {
+                "size": {
+                  "fixed": 1
+                },
+                "node": {
+                  "type": "details",
+                  "source": "project"
+                }
+              },
+              {
+                "size": {
+                  "fixed": 1
+                },
+                "node": {
+                  "type": "details",
+                  "source": "service"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

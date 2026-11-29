@@ -13,19 +13,17 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{
-        Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph, Scrollbar,
-        ScrollbarOrientation, ScrollbarState, Wrap,
-    },
+    widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
+use crate::registry::{ListLayout, PreviewPosition};
+use ratatui::widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap};
 
 use crate::{
     choice::{ChoiceOutcome, ChoiceState},
     registry::{
-        resolve_theme, AxisPosition, ChooseArgs, InstructionMode, ListLayout, PreviewPosition,
-        TextAlignment, ThemePalette,
+        resolve_theme, AxisPosition, ChooseArgs, InstructionMode, TextAlignment, ThemePalette,
     },
     terminal_session::TerminalSession,
 };
@@ -49,8 +47,10 @@ pub enum ChooseResult {
     Accepted(ChoiceOutcome),
     NoMatch,
     Cancelled,
+    Back,
 }
 
+/// Run the complete choose interaction or accept a unique filtered match directly.
 /// Caches shell preview outputs so navigating back and forth stays instantaneous.
 #[derive(Default)]
 struct PreviewCache {
@@ -103,7 +103,7 @@ fn shell_escape(input: &str) -> String {
     }
 }
 
-/// Run the complete choose interaction or accept a unique filtered match directly.
+
 pub fn choose(args: &ChooseArgs, state: ChoiceState) -> io::Result<ChooseResult> {
     if args.select_1 {
         return Ok(match state.visible_indices().len() {
@@ -120,18 +120,37 @@ pub fn choose(args: &ChooseArgs, state: ChoiceState) -> io::Result<ChooseResult>
 }
 
 /// Own the terminal event loop while the pure state handles all transitions.
-fn interactive_choose(args: &ChooseArgs, mut state: ChoiceState) -> io::Result<ChooseResult> {
+fn interactive_choose(args: &ChooseArgs, state: ChoiceState) -> io::Result<ChooseResult> {
+    // Piped stdin is already consumed before this point. Crossterm opens the
+    // controlling terminal on Unix, while stderr remains the rendering target.
     let terminal_width = size().map(|(width, _)| width).unwrap_or(80);
-    let mut geometry = Geometry::resolve(args, &state, terminal_width);
-    let theme = resolve_theme(args.theme, &args.style, &args.block);
+    let geometry = Geometry::resolve(args, &state, terminal_width);
     let mut session = TerminalSession::new(
         args.viewport.fullscreen,
         geometry.viewport_height,
         "interactive choose requires stderr connected to a terminal; use --select-1 for noninteractive selection",
     )?;
-    let mut list_state = ListState::default().with_selected(selected_cursor(&state));
-    let mut preview_cache = PreviewCache::default();
+    choose_in_session(args, state, &mut session)
+}
 
+/// Reuse an existing viewport across hierarchical menu transitions.
+pub(crate) fn choose_in_session(args: &ChooseArgs, state: ChoiceState, session: &mut TerminalSession) -> io::Result<ChooseResult> {
+    choose_with_navigation(args, state, session, None)
+}
+
+/// Menu navigation shares the chooser event loop without changing choose semantics.
+pub(crate) fn choose_with_navigation(
+    args: &ChooseArgs,
+    mut state: ChoiceState,
+    session: &mut TerminalSession,
+    menu: Option<&[MenuRow<'_>]>,
+) -> io::Result<ChooseResult> {
+    let terminal_width = size().map(|(width, _)| width).unwrap_or(80);
+    let mut geometry = Geometry::resolve(args, &state, terminal_width);
+    let theme = resolve_theme(args.theme, &args.style, &args.block);
+    let mut list_state = ListState::default().with_selected(selected_cursor(&state));
+
+    let mut preview_cache = PreviewCache::default();
     loop {
         let preview_text = args.preview.as_deref().and_then(|cmd| {
             let cursor = selected_cursor(&state)?;
@@ -139,17 +158,8 @@ fn interactive_choose(args: &ChooseArgs, mut state: ChoiceState) -> io::Result<C
             let item = state.items().get(original_index)?;
             Some(preview_cache.get_or_run(cmd, item).to_owned())
         });
-
         session.terminal.draw(|frame| {
-            render(
-                frame,
-                args,
-                &state,
-                geometry,
-                theme,
-                &mut list_state,
-                preview_text.as_deref(),
-            );
+            if menu.is_some() { render(frame, args, &state, geometry, theme, &mut list_state, menu); } else { render_choose(frame, args, &state, geometry, theme, &mut list_state, preview_text.as_deref()); }
         })?;
 
         match event::read()? {
@@ -160,6 +170,14 @@ fn interactive_choose(args: &ChooseArgs, mut state: ChoiceState) -> io::Result<C
                     KeyCode::Up | KeyCode::Char('p') if control => state.previous(),
                     KeyCode::Down => state.next(),
                     KeyCode::Up => state.previous(),
+                    KeyCode::Left if menu.is_some() => return Ok(ChooseResult::Back),
+                    KeyCode::Right if menu.is_some() => {
+                        if let Some(outcome) = state.accept().filter(|outcome| menu.is_none_or(|rows| !rows[outcome.selected[0].original_index].disabled)) {
+                            return Ok(ChooseResult::Accepted(outcome));
+                        }
+                    }
+                    KeyCode::Enter if menu.is_some() && state.visible_indices().is_empty() => {},
+                    KeyCode::Enter if menu.is_some() && state.accept().is_some_and(|outcome| menu.unwrap()[outcome.selected[0].original_index].disabled) => {},
                     KeyCode::Enter => {
                         return Ok(state
                             .accept()
@@ -207,6 +225,7 @@ fn selected_cursor(state: &ChoiceState) -> Option<usize> {
     (!state.visible_indices().is_empty()).then_some(state.cursor())
 }
 
+/// Resolved cell geometry, calculated before rendering to keep layout deterministic.
 #[derive(Debug, Clone, Copy)]
 struct Geometry {
     width: u16,
@@ -283,7 +302,238 @@ impl Geometry {
     }
 }
 
+/// Borrow presentation metadata independently of the searchable record.
+pub(crate) struct MenuRow<'a> {
+    pub label: &'a str,
+    pub icon: &'a str,
+    pub group: &'a str,
+    pub description: &'a str,
+    pub disabled: bool,
+    pub children: bool,
+    pub preview: Option<&'a str>,
+}
+
+/// Render the component from typed arguments without reading terminal events.
 fn render(
+    frame: &mut Frame<'_>,
+    args: &ChooseArgs,
+    state: &ChoiceState,
+    geometry: Geometry,
+    theme: ThemePalette,
+    list_state: &mut ListState,
+    menu: Option<&[MenuRow<'_>]>,
+) {
+    let area = frame.area();
+    frame.render_widget(
+        Block::default().style(Style::default().bg(theme.background)),
+        area,
+    );
+
+    let content_height = geometry.viewport_height.min(area.height);
+    let content = positioned_rect(
+        area,
+        geometry.width.min(area.width),
+        content_height,
+        args.viewport.position,
+        if args.viewport.fullscreen {
+            args.viewport.vertical_position
+        } else {
+            AxisPosition::Start
+        },
+    );
+    frame.render_widget(Clear, content);
+
+    let chunks = if geometry.instructions && content.height > 1 {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(1), Constraint::Length(1)])
+            .split(content)
+    } else {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(1), Constraint::Length(0)])
+            .split(content)
+    };
+
+    let borders = if args.block.border.ratatui().is_some() {
+        Borders::ALL
+    } else {
+        Borders::NONE
+    };
+    let status = if state.multi() {
+        format!(
+            "{}/{} · {} selected ",
+            state.visible_indices().len(),
+            state.items().len(),
+            state.selected_count()
+        )
+    } else if state.filter_enabled() {
+        format!("{}/{} ", state.visible_indices().len(), state.items().len())
+    } else {
+        String::new()
+    };
+    let mut block = Block::default()
+        .title(args.title.as_str())
+        .title_alignment(match args.block.title_alignment {
+            TextAlignment::Left => Alignment::Left,
+            TextAlignment::Center => Alignment::Center,
+            TextAlignment::Right => Alignment::Right,
+        })
+        .title_style(
+            Style::default()
+                .fg(theme.title)
+                .add_modifier(Modifier::BOLD),
+        )
+        .borders(borders)
+        .border_style(Style::default().fg(theme.border))
+        .padding(Padding::horizontal(args.block.padding))
+        .style(Style::default().fg(theme.foreground).bg(theme.background));
+    if !status.is_empty() {
+        block = block.title(Line::from(status).right_aligned());
+    }
+    if let Some(border_type) = args.block.border.ratatui() {
+        block = block.border_type(border_type);
+    }
+
+    let body = block.inner(chunks[0]);
+    frame.render_widget(block, chunks[0]);
+    let body_chunks = if state.filter_enabled() && body.height > 1 {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(1), Constraint::Min(1)])
+            .split(body)
+    } else {
+        Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(0), Constraint::Min(1)])
+            .split(body)
+    };
+
+    if state.filter_enabled() && body_chunks[0].height > 0 {
+        let query = if state.query().is_empty() {
+            Span::styled("type to filter…", Style::default().fg(theme.muted))
+        } else {
+            Span::styled(state.query(), Style::default().fg(theme.foreground))
+        };
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    "⌕ ",
+                    Style::default()
+                        .fg(theme.title)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                query,
+                Span::styled("▏", Style::default().fg(theme.selected_background)),
+            ]))
+            .style(Style::default().bg(theme.background)),
+            body_chunks[0],
+        );
+    }
+
+    // Split the available list area only when previews are enabled for this level.
+    let list_area = if let Some(rows) = menu.filter(|rows| rows.iter().any(|row| row.preview.is_some())) {
+        let available = body_chunks[1];
+        if available.height >= 5 && available.width >= 20 {
+            let wide = available.width >= 60;
+            let panels = Layout::default()
+                .direction(if wide { Direction::Horizontal } else { Direction::Vertical })
+                .constraints(if wide { [Constraint::Percentage(55), Constraint::Percentage(45)] }
+                    else { [Constraint::Min(2), Constraint::Length(4)] })
+                .split(available);
+            let current = state.visible_indices().get(state.cursor()).map(|index| &rows[*index]);
+            let preview = current.and_then(|row| row.preview.or_else(|| (!row.description.is_empty()).then_some(row.description))).unwrap_or("No matches");
+            // Preserve line breaks but sanitize terminal control characters.
+            let lines: Vec<_> = preview.lines().map(|line| Line::from(display_record(line))).collect();
+            frame.render_widget(
+                Paragraph::new(lines)
+                    .block(Block::default().title(" Details ").borders(Borders::ALL)
+                        .border_style(Style::default().fg(theme.border)))
+                    .style(Style::default().fg(theme.muted))
+                    .wrap(ratatui::widgets::Wrap { trim: false }),
+                panels[1],
+            );
+            panels[0]
+        } else { available }
+    } else { body_chunks[1] };
+
+    let rows = state.visible_indices().iter().map(|original_index| {
+        let selected = state.is_selected(*original_index);
+        let marker = if state.multi() {
+            if selected {
+                args.selected_prefix.as_str()
+            } else {
+                args.unselected_prefix.as_str()
+            }
+        } else {
+            ""
+        };
+        let marker_style = if selected {
+            Style::default()
+                .fg(theme.title)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.muted)
+        };
+        if let Some(rows) = menu {
+            let row = &rows[*original_index];
+            let muted = Style::default().fg(theme.muted);
+            let label_style = if row.disabled { muted.add_modifier(Modifier::DIM) } else { Style::default() };
+            return ListItem::new(Line::from(vec![
+                Span::styled(if row.group.is_empty() { String::new() } else { format!("{} · ", display_record(row.group)) }, muted),
+                Span::styled(if row.icon.is_empty() { String::new() } else { format!("{} ", display_record(row.icon)) }, Style::default().fg(theme.title)),
+                Span::styled(display_record(row.label), label_style),
+                Span::styled(if row.description.is_empty() { String::new() } else { format!("  {}", display_record(row.description)) }, muted),
+                Span::styled(if row.disabled { "  ⊘" } else if row.children { "  ›" } else { "" }, muted),
+            ]));
+        }
+        let item = ListItem::new(Line::from(vec![
+            Span::styled(marker, marker_style),
+            Span::raw(display_record(&state.items()[*original_index])),
+        ]));
+        if selected {
+            item.style(
+                Style::default()
+                    .fg(theme.title)
+                    .add_modifier(Modifier::BOLD),
+            )
+        } else {
+            item
+        }
+    });
+    let list = List::new(rows)
+        .highlight_symbol(args.prompt.as_str())
+        .highlight_spacing(args.style.highlight_spacing.into())
+        .highlight_style(
+            Style::default()
+                .fg(theme.selected_foreground)
+                .bg(theme.selected_background)
+                .add_modifier(Modifier::BOLD),
+        );
+    if state.visible_indices().is_empty() {
+        frame.render_widget(
+            Paragraph::new("No matches")
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(theme.muted).bg(theme.background)),
+            list_area,
+        );
+    } else {
+        frame.render_stateful_widget(list, list_area, list_state);
+    }
+
+    if geometry.instructions && chunks[1].height > 0 {
+        let instruction = instruction_text(args, state, content.width)
+            .expect("geometry reserves a row only when instruction text exists");
+        frame.render_widget(
+            Paragraph::new(instruction.as_ref())
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(theme.muted).bg(theme.background)),
+            chunks[1],
+        );
+    }
+}
+
+fn render_choose(
     frame: &mut Frame<'_>,
     args: &ChooseArgs,
     state: &ChoiceState,
@@ -623,6 +873,8 @@ fn highlight_indexed_spans(
     spans
 }
 
+
+/// Select instruction copy that fits the resolved component width.
 fn instruction_text<'a>(
     args: &'a ChooseArgs,
     state: &ChoiceState,
@@ -691,6 +943,7 @@ fn instruction_variants(state: &ChoiceState) -> (&'static str, &'static str, &'s
     }
 }
 
+/// Keep control characters in output records while rendering inert text in the TUI.
 fn display_record(value: &str) -> Cow<'_, str> {
     if !value.chars().any(char::is_control) {
         return Cow::Borrowed(value);
@@ -698,11 +951,12 @@ fn display_record(value: &str) -> Cow<'_, str> {
     Cow::Owned(
         value
             .chars()
-            .map(|ch| if ch.is_control() { '\u{FFFD}' } else { ch })
+            .map(|ch| if ch.is_control() { '�' } else { ch })
             .collect(),
     )
 }
 
+/// Position a rectangle without allocating a nested layout tree.
 fn positioned_rect(
     area: Rect,
     width: u16,
@@ -721,6 +975,7 @@ fn positioned_rect(
     .inner(Margin::new(0, 0))
 }
 
+/// Calculate the free space before an aligned child rectangle.
 fn aligned_offset(available: u16, requested: u16, position: AxisPosition) -> u16 {
     let free = available.saturating_sub(requested);
     match position {

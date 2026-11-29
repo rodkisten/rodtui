@@ -1,0 +1,79 @@
+[
+  {
+    "label": "GitHub",
+    "icon": "◈",
+    "group": "Development",
+    "description": "Repositories and CI",
+    "children": [
+      {
+        "label": "Pull requests",
+        "value": {
+          "kind": "pr",
+          "number": 42
+        },
+        "preview": "PR #42\nStatus: open\nChecks: 5/5"
+      },
+      {
+        "label": "Workflows",
+        "children": [
+          {
+            "label": "Deploy",
+            "value": "deploy"
+          },
+          {
+            "label": "Disabled production",
+            "disabled": true,
+            "value": "prod"
+          }
+        ]
+      }
+    ],
+    "preview": "GitHub workspace\nRepositories: 12\nCI: passing\nSelect to browse workflows"
+  },
+  {
+    "label": "Docker",
+    "icon": "▣",
+    "group": "Infrastructure",
+    "description": "Containers",
+    "value": 0,
+    "preview": "Containers: 8\nRunning: 6\nStopped: 2"
+  },
+  {
+    "label": "日本語 • café • 🦀",
+    "value": true
+  },
+  {
+    "label": "Duplicate",
+    "value": 1
+  },
+  {
+    "label": "Duplicate",
+    "value": 2
+  },
+  {
+    "label": "Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long ",
+    "description": "Long description",
+    "value": null
+  },
+  {
+    "label": "Multiline\nlabel",
+    "value": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "label": "Disabled",
+    "disabled": true,
+    "preview": "Unavailable: permission required"
+  },
+  {
+    "label": "All disabled children",
+    "children": [
+      {
+        "label": "Unavailable",
+        "disabled": true
+      }
+    ]
+  }
+]
