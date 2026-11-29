@@ -36,6 +36,15 @@ pub struct DataArgs {
     /// Reverse the sorted order.
     #[arg(long, requires = "sort")]
     descending: bool,
+    /// Output encoding (JSON array or one JSON value per line).
+    #[arg(long, value_enum, default_value = "json")]
+    output: Format,
+    /// Count the transformed records instead of returning them.
+    #[arg(long, conflicts_with = "group_by")]
+    count: bool,
+    /// Count records by a JSON Pointer after filtering and limiting.
+    #[arg(long, conflicts_with_all = ["select", "count"])]
+    group_by: Option<String>,
     /// Maximum number of output records.
     #[arg(long)]
     limit: Option<usize>,
@@ -147,8 +156,47 @@ pub fn run(args: &DataArgs) -> io::Result<Vec<u8>> {
         return Err(io::Error::other("input exceeds 16 MiB"));
     }
     let records = transform(decode(&source, args.input)?, args)?;
-    let mut bytes = serde_json::to_vec(&records).map_err(io::Error::other)?;
-    bytes.push(b'\n');
+    encode(summarize(records, args)?, args.output)
+}
+
+/// Aggregate the transformed records without coercing group keys to strings.
+fn summarize(records: Vec<Value>, args: &DataArgs) -> io::Result<Vec<Value>> {
+    if args.count {
+        return Ok(vec![serde_json::json!({ "count": records.len() })]);
+    }
+    let Some(path) = &args.group_by else {
+        return Ok(records);
+    };
+    // Canonical JSON keys give deterministic ordering and retain the original key type.
+    let mut groups = std::collections::BTreeMap::<String, (Value, usize)>::new();
+    for record in records {
+        let key = record.pointer(path).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, format!("missing group pointer: {path}"))
+        })?;
+        let encoded = serde_json::to_string(key).map_err(io::Error::other)?;
+        groups.entry(encoded).or_insert_with(|| (key.clone(), 0)).1 += 1;
+    }
+    Ok(groups
+        .into_values()
+        .map(|(key, count)| serde_json::json!({ "key": key, "count": count }))
+        .collect())
+}
+
+/// Serialize complete records without mixing diagnostic text into stdout.
+fn encode(records: Vec<Value>, format: Format) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    match format {
+        Format::Json => {
+            serde_json::to_writer(&mut bytes, &records).map_err(io::Error::other)?;
+            bytes.push(b'\n');
+        }
+        Format::Jsonl => {
+            for record in records {
+                serde_json::to_writer(&mut bytes, &record).map_err(io::Error::other)?;
+                bytes.push(b'\n');
+            }
+        }
+    }
     Ok(bytes)
 }
 
@@ -176,6 +224,9 @@ mod tests {
             equals: Some("true".into()),
             sort: None,
             descending: false,
+            output: Format::Json,
+            count: false,
+            group_by: None,
             limit: Some(1),
         };
         let records = decode(
@@ -184,5 +235,46 @@ mod tests {
         )
         .unwrap();
         assert_eq!(transform(records, &args).unwrap(), vec![serde_json::json!("b")]);
+    }
+
+    /// Exercise the public parser so flag defaults and conflicts are covered.
+    #[derive(clap::Parser)]
+    struct TestCli {
+        #[command(flatten)]
+        data: DataArgs,
+    }
+
+    #[test]
+    fn sorts_numbers_before_limiting() {
+        use clap::Parser;
+        let args = TestCli::parse_from([
+            "data", "--sort", "/cpu", "--descending", "--select", "/cpu", "--limit", "2",
+        ]).data;
+        let records = decode(r#"[{"cpu":2},{"cpu":10},{"cpu":5}]"#, Format::Json).unwrap();
+        assert_eq!(transform(records, &args).unwrap(), vec![serde_json::json!(10), serde_json::json!(5)]);
+    }
+
+    #[test]
+    fn groups_typed_keys() {
+        use clap::Parser;
+        let args = TestCli::parse_from(["data", "--group-by", "/state"]).data;
+        let records = decode(r#"[{"state":true},{"state":"true"},{"state":true}]"#, Format::Json).unwrap();
+        let groups = summarize(records, &args).unwrap();
+        assert_eq!(groups, vec![
+            serde_json::json!({"key":"true","count":1}),
+            serde_json::json!({"key":true,"count":2}),
+        ]);
+    }
+
+    #[test]
+    fn counts_empty_input() {
+        use clap::Parser;
+        let args = TestCli::parse_from(["data", "--count"]).data;
+        assert_eq!(summarize(vec![], &args).unwrap(), vec![serde_json::json!({"count":0})]);
+    }
+
+    #[test]
+    fn encodes_jsonl() {
+        assert_eq!(encode(vec![serde_json::json!(1), serde_json::json!(2)], Format::Jsonl).unwrap(), b"1\n2\n");
     }
 }

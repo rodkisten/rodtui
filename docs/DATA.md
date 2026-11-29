@@ -14,3 +14,7 @@ Use `--sort /cpu --descending` to order records before projection and limiting. 
 ```sh
 printf '%s\n' '[{"cpu":20},{"cpu":80}]' | rodtui data --sort /cpu --descending --select /cpu
 ```
+
+## Aggregation and output
+
+`--count` returns one record with the number of transformed records. `--group-by /state` returns typed key/count records, after filtering and limiting. Missing group keys are errors. `--output jsonl` emits one JSON value per line; output remains buffered.
