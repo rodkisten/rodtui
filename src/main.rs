@@ -17,13 +17,14 @@ mod flow;
 mod input;
 mod output;
 mod registry;
+mod table;
 mod terminal_backend;
 mod terminal_session;
 
 use catalog::{RegistryArgs, RunArgs, SchemaArgs};
 use clap::{Parser, Subcommand};
 use flow::FlowArgs;
-use registry::{ChooseArgs, ConfirmArgs, ConfirmOutput, InputArgs, InputOutput};
+use registry::{ChooseArgs, ConfirmArgs, ConfirmOutput, InputArgs, InputOutput, TableArgs};
 use std::io::{self, Write};
 
 /// Clap turns these Rust types into validated CLI arguments and generated help.
@@ -58,6 +59,8 @@ enum Commands {
     Flow(FlowArgs),
     /// Transform structured JSON or JSONL data without opening a terminal.
     Data(data::DataArgs),
+    /// Render and select structured table rows.
+    Table(TableArgs),
     /// Navigate a structured hierarchical menu.
     Menu(menu::MenuArgs),
     /// Render a declarative layout.
@@ -151,6 +154,33 @@ fn execute(command: Commands) -> io::Result<i32> {
                 form::FormResult::Cancelled => Ok(130),
             }
         }
+    Commands::Table(args) => {
+      let rows = table::collect_rows(&args)?;
+      if rows.is_empty() {
+        return Ok(1);
+      }
+      let state =
+        table::TableStateModel::new(rows, &args).map_err(|message| {
+          io::Error::new(io::ErrorKind::InvalidInput, message)
+        })?;
+      match table::table(&args, state)? {
+        table::TableResult::Accepted(outcome) => {
+          let stdout = io::stdout();
+          let mut writer = stdout.lock();
+          match table::write_outcome(&mut writer, &args, &outcome) {
+            Ok(()) => writer.flush()?,
+            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
+              return Ok(0)
+            }
+            Err(error) => return Err(error),
+          }
+          Ok(0)
+        }
+        table::TableResult::NoMatch => Ok(1),
+        table::TableResult::Cancelled => Ok(130),
+      }
+    }
+
         Commands::Registry(args) => {
             write_stdout(&catalog::registry_json(&args)?)?;
             Ok(0)
