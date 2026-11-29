@@ -37,7 +37,7 @@ fn distance(a: &str, b: &str) -> usize {
 }
 
 /// Serde supplies the valid field names in unknown-field diagnostics.
-fn smart_help(message: &str) -> String {
+fn correction(message: &str) -> Option<crate::diagnostic::Correction> {
     if let Some(rest) = message.split("unknown field `").nth(1) {
         if let Some((field, expected)) = rest.split_once('`') {
             let mut candidates = expected.split('`').skip(1).step_by(2)
@@ -45,12 +45,16 @@ fn smart_help(message: &str) -> String {
             candidates.sort_unstable();
             if let Some(&(score, name)) = candidates.first() {
                 if score <= 2 && candidates.get(1).is_none_or(|next| next.0 > score) {
-                    return format!("Did you mean `{name}`? Replace `{field}` with `{name}`.");
+                    return Some(crate::diagnostic::Correction { before: safe(field), after: safe(name) });
                 }
             }
         }
     }
-    suggestion(message).to_owned()
+    None
+}
+
+fn smart_help(message: &str) -> String {
+    correction(message).map_or_else(|| suggestion(message).to_owned(), |fix| format!("Did you mean `{}`? Replace `{}` with `{}`.", fix.after, fix.before, fix.after))
 }
 
 /// Capture a bounded excerpt around the parser's reported position.
@@ -80,7 +84,7 @@ fn diagnostic(format: &str, message: &str, bytes: &[u8], path: Option<&Path>, lo
         file: path.map_or_else(|| "<stdin>".to_owned(), |p| safe(&p.display().to_string())),
         line: location.map(|(line, _)| line),
         column: location.map(|(_, column)| column),
-        excerpt, caret, cause: safe(message), help: smart_help(message),
+        excerpt, caret, cause: safe(message), help: smart_help(message), correction: correction(message),
     })
 }
 
