@@ -1,7 +1,7 @@
 //! Recursive declarative layout backed by Ratatui's constraint solver.
 use clap::Args;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind, MouseButton, EnableMouseCapture, DisableMouseCapture};
-use ratatui::{Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Color, Style, Modifier}, layout::Alignment, widgets::{Block, Borders, BorderType, Padding, Paragraph, Wrap, Gauge, Sparkline, List, ListItem, ListState, Table, TableState, Row, Tabs}};
+use ratatui::{Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Color, Style, Modifier}, layout::Alignment, widgets::{Block, Borders, BorderType, Padding, Paragraph, Wrap, Gauge, Sparkline, List, ListItem, ListState, Table, TableState, Row, Tabs, Clear}};
 use serde::Deserialize;
 use std::{io, path::PathBuf};
 
@@ -23,7 +23,22 @@ pub struct LayoutArgs {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Document { version: u32, root: Node }
+struct Document {
+    version: u32,
+    root: Node,
+    #[serde(default)]
+    actions: std::collections::BTreeMap<String, Action>,
+}
+
+/// Actions are data, never executable shell commands.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum Action {
+    Modal { title: String, text: String },
+    Select { target: String, index: usize },
+    Message { text: String },
+}
+
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -153,6 +168,7 @@ struct Interaction {
     offsets: Vec<usize>,
     hits: Vec<Hit>,
     visible: Vec<usize>,
+    modal: Option<(String, String)>,
 }
 
 /// A hit region is rebuilt from the actual rendered viewport each frame.
@@ -258,6 +274,29 @@ impl Interaction {
         let len = self.visible.len();
         let position = self.visible.iter().position(|index| *index == self.focus).unwrap_or(0);
         self.focus = self.visible[if backwards { (position + len - 1) % len } else { (position + 1) % len }];
+    }
+    /// Resolve an action by the focused widget's stable identifier.
+    fn activate(&mut self, actions: &std::collections::BTreeMap<String, Action>) {
+        self.key(KeyCode::Enter);
+        let Some(action) = self.ids.iter().find(|(_, index)| **index == self.focus)
+            .and_then(|(id, _)| actions.get(id)) else { return; };
+        match action {
+            Action::Modal { title, text } => self.modal = Some((title.clone(), text.clone())),
+            Action::Select { target, index } => {
+                if let Some(target) = self.ids.get(target) { self.selections[*target] = *index; }
+            }
+            Action::Message { text } => self.activated = Some(text.clone()),
+        }
+    }
+    fn validate_actions(&self, actions: &std::collections::BTreeMap<String, Action>) -> io::Result<()> {
+        for (source, action) in actions {
+            if !self.ids.contains_key(source) { return Err(io::Error::other(format!("unknown action source {source:?}"))); }
+            if let Action::Select { target, index } = action {
+                let target = self.ids.get(target).ok_or_else(|| io::Error::other("unknown action target"))?;
+                if *index >= self.lengths[*target] { return Err(io::Error::other("action selection index out of range")); }
+            }
+        }
+        Ok(())
     }
     fn key(&mut self, key: KeyCode) {
         let count = self.lengths.len();
@@ -378,6 +417,7 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     let mut interaction = Interaction::default();
     interaction.collect(&document.root)?;
     interaction.validate_sources(&document.root)?;
+    interaction.validate_actions(&document.actions)?;
     if args.dry_run { return Ok(0); }
     let height = args.height.max(1).min(crossterm::terminal::size()?.1.max(1));
     let mut session = crate::terminal_session::TerminalSession::new(!args.inline, height, "layout requires a terminal")?;
@@ -397,15 +437,27 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
             let hint = if interaction.visible.is_empty() { "Esc Exit".to_owned() } else {
                 format!("Focus {}/{} · {}", interaction.visible.iter().position(|i| *i == interaction.focus).unwrap_or(0) + 1, interaction.visible.len(), interaction.activated.as_deref().unwrap_or("Tab / [ ] Switch · Enter Activate"))
             };
-            frame.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::Cyan)), regions[1]); })?;
+            frame.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::Cyan)), regions[1]);
+            if let Some((title, text)) = &interaction.modal {
+                let width = area.width.min(64);
+                let height = area.height.min(12);
+                let popup = Rect::new(area.x + (area.width - width) / 2, area.y + (area.height - height) / 2, width, height);
+                frame.render_widget(Clear, popup);
+                frame.render_widget(Paragraph::new(text.as_str()).wrap(Wrap { trim: false }).block(Block::default().title(title.as_str()).title_bottom(" Enter / Esc Close ").borders(Borders::ALL).border_type(BorderType::Rounded).padding(Padding::uniform(1)).style(Style::default().bg(Color::Black).fg(Color::White))), popup);
+            }
+        })?;
         let event = event::read()?;
-        if let Event::Mouse(mouse) = event { interaction.mouse(mouse); }
+        if let Event::Mouse(mouse) = event { if interaction.modal.is_none() { interaction.mouse(mouse); } }
         if let Event::Key(key) = event {
             if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
-                if key.code == KeyCode::Esc || key.code == KeyCode::Char('q') { return Ok(0); }
                 if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) { return Ok(130); }
+                if interaction.modal.is_some() {
+                    if matches!(key.code, KeyCode::Esc | KeyCode::Enter) { interaction.modal = None; }
+                    continue;
+                }
+                if key.code == KeyCode::Esc || key.code == KeyCode::Char('q') { return Ok(0); }
                 let code = if key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::SHIFT) { KeyCode::BackTab } else { key.code };
-                interaction.key(code);
+                if code == KeyCode::Enter { interaction.activate(&document.actions); } else { interaction.key(code); }
             }
         }
     }
@@ -427,6 +479,21 @@ mod tests {
         assert_eq!(state.selections, vec![0, 1]);
         state.key(KeyCode::Tab);
         assert_eq!(state.focus, 0);
+    }
+
+    #[test]
+    fn dispatches_validated_actions() {
+        let mut state = Interaction::default();
+        state.register(&Some("open".into()), vec!["Open".into()], 0).unwrap();
+        state.register(&Some("route".into()), vec!["One".into(), "Two".into()], 0).unwrap();
+        let mut actions = std::collections::BTreeMap::new();
+        actions.insert("open".into(), Action::Select { target: "route".into(), index: 1 });
+        state.validate_actions(&actions).unwrap();
+        state.activate(&actions);
+        assert_eq!(state.selections[1], 1);
+        actions.insert("open".into(), Action::Modal { title: "Hello".into(), text: "World".into() });
+        state.activate(&actions);
+        assert_eq!(state.modal.as_ref().unwrap().0, "Hello");
     }
 
     #[test]
