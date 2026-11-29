@@ -110,7 +110,7 @@ pub(crate) fn choose_with_navigation(
                     KeyCode::Up => state.previous(),
                     KeyCode::Left if menu.is_some() => return Ok(ChooseResult::Back),
                     KeyCode::Right if menu.is_some() => {
-                        if let Some(outcome) = state.accept().filter(|outcome| menu.map_or(true, |rows| !rows[outcome.selected[0].original_index].disabled)) {
+                        if let Some(outcome) = state.accept().filter(|outcome| menu.is_none_or(|rows| !rows[outcome.selected[0].original_index].disabled)) {
                             return Ok(ChooseResult::Accepted(outcome));
                         }
                     }
