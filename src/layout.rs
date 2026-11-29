@@ -296,7 +296,7 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
             frame.render_stateful_widget(List::new(items).style(style.apply(inherited)).highlight_style(highlight).highlight_symbol("› "), area, &mut state);
             if selected.is_some() { interaction.offsets[index] = state.offset(); interaction.hits.push(Hit { index, area, offset: state.offset(), header: 0, row_heights: heights }); }
         }
-        Node::Table { headers, rows, style } => {
+        Node::Table { headers, rows, style, .. } => {
             let widths = vec![Constraint::Fill(1); headers.len()];
             let header = Row::new(headers.iter().map(String::as_str)).style(Style::default().add_modifier(Modifier::BOLD));
             let (selected, highlight) = interaction.selection(cursor, rows.len());
@@ -307,7 +307,7 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
             frame.render_stateful_widget(Table::new(rows, widths).header(header).style(style.apply(inherited)).row_highlight_style(highlight).highlight_symbol("› "), area, &mut state);
             if selected.is_some() { interaction.offsets[index] = state.offset(); interaction.hits.push(Hit { index, area, offset: state.offset(), header: 1, row_heights: heights }); }
         }
-        Node::Tabs { titles, selected, style } => {
+        Node::Tabs { titles, selected, style, .. } => {
             let (active, highlight) = interaction.selection(cursor, titles.len());
             frame.render_widget(Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>()).select(active.unwrap_or(*selected)).style(style.apply(inherited)).highlight_style(highlight), area);
         }
