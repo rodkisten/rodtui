@@ -61,6 +61,8 @@ enum Commands {
     Menu(menu::MenuArgs),
     /// Validate configuration without opening a terminal.
     Validate(config_cli::ValidateArgs),
+    /// Check configuration using the shared validators.
+    Check(config_cli::ValidateArgs),
     /// Convert between JSON and YAML.
     Convert(config_cli::ConvertArgs),
     /// Format a configuration document without modifying its source.
@@ -165,8 +167,8 @@ fn execute(command: Commands) -> io::Result<i32> {
                 execute(command)
             }
         }
-        Commands::Validate(args) => { write_stdout(&config_cli::validate(&args)?)?; Ok(0) }
-        Commands::Fmt(args) => { write_stdout(&config_cli::format_document(&args)?)?; Ok(0) }
+        Commands::Validate(args) | Commands::Check(args) => { write_stdout(&config_cli::validate(&args)?)?; Ok(0) }
+        Commands::Fmt(args) => { let (bytes, status) = config_cli::format_document(&args)?; write_stdout(&bytes)?; Ok(status) }
         Commands::Convert(args) => { write_stdout(&config_cli::convert(&args)?)?; Ok(0) }
         Commands::Explain(args) => { write_stdout(&config_cli::explain(&args)?)?; Ok(0) }
         Commands::Menu(args) => match menu::run(&args)? {

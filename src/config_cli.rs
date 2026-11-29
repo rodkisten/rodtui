@@ -35,6 +35,9 @@ pub struct FmtArgs {
     /// Explicit output format; otherwise infer from the file extension.
     #[arg(long, value_enum)]
     to: Option<Format>,
+    /// Check canonical formatting without changing the file.
+    #[arg(long)]
+    check: bool,
 }
 
 #[derive(Debug, Args)]
@@ -93,18 +96,23 @@ fn semantic_error(error: io::Error, file: Option<&Path>, code: &'static str, tit
 pub fn convert(args: &ConvertArgs) -> io::Result<Vec<u8>> {
     let file = args.file.as_deref();
     let value: Value = crate::config::decode(&read(file)?, file)?;
-    match args.to {
+    render(&value, args.to)
+}
+
+/// Serialize the shared value using a deterministic output format.
+fn render(value: &Value, format: Format) -> io::Result<Vec<u8>> {
+    match format {
         Format::Json => {
-            let mut bytes = serde_json::to_vec_pretty(&value).map_err(io::Error::other)?;
+            let mut bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
             bytes.push(b'\n');
             Ok(bytes)
         }
-        Format::Yaml => serde_yaml_ng::to_string(&value).map(String::into_bytes).map_err(io::Error::other),
+        Format::Yaml => serde_yaml_ng::to_string(value).map(String::into_bytes).map_err(io::Error::other),
     }
 }
 
 /// Format JSON-compatible data without overwriting the original document.
-pub fn format_document(args: &FmtArgs) -> io::Result<Vec<u8>> {
+pub fn format_document(args: &FmtArgs) -> io::Result<(Vec<u8>, i32)> {
     let format = args.to.or_else(|| {
         let extension = args.file.as_ref()?.extension()?.to_str()?.to_ascii_lowercase();
         match extension.as_str() {
@@ -113,7 +121,17 @@ pub fn format_document(args: &FmtArgs) -> io::Result<Vec<u8>> {
             _ => None,
         }
     }).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Specify --to json or --to yaml when the file format is unknown"))?;
-    convert(&ConvertArgs { file: args.file.clone(), to: format })
+    // Read once so checking stdin and files uses the same immutable snapshot.
+    let file = args.file.as_deref();
+    let original = read(file)?;
+    let value: Value = crate::config::decode(&original, file)?;
+    let formatted = render(&value, format)?;
+    if args.check {
+        let equal = original == formatted;
+        Ok((Vec::new(), if equal { 0 } else { 1 }))
+    } else {
+        Ok((formatted, 0))
+    }
 }
 
 /// Embed documentation at compile time so explain also works offline.
