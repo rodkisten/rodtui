@@ -4,6 +4,7 @@
 //! Future milestones will move its reusable logic into the public SDK.
 
 mod catalog;
+mod menu;
 mod data;
 mod choice;
 mod choose;
@@ -53,6 +54,8 @@ enum Commands {
     Flow(FlowArgs),
     /// Transform structured JSON or JSONL data without opening a terminal.
     Data(data::DataArgs),
+    /// Navigate a structured hierarchical menu.
+    Menu(menu::MenuArgs),
 }
 
 fn main() {
@@ -151,6 +154,16 @@ fn execute(command: Commands) -> io::Result<i32> {
                 execute(command)
             }
         }
+        Commands::Menu(args) => match menu::run(&args)? {
+            menu::MenuResult::Selected(value) => {
+                let mut bytes = serde_json::to_vec(&value).map_err(io::Error::other)?;
+                bytes.push(b'\n');
+                write_stdout(&bytes)?;
+                Ok(0)
+            }
+            menu::MenuResult::Empty => Ok(1),
+            menu::MenuResult::Cancelled => Ok(130),
+        },
         Commands::Data(args) => {
             write_stdout(&data::run(&args)?)?;
             Ok(0)

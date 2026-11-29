@@ -1,0 +1,123 @@
+//! Hierarchical menus reuse the existing fuzzy chooser and terminal lifecycle.
+
+use clap::{Args, Parser};
+use serde::Deserialize;
+use serde_json::Value;
+use std::io::{self, Read};
+
+#[derive(Debug, Args)]
+pub struct MenuArgs {
+    /// JSON menu file; omit to read the document from stdin.
+    #[arg(long)]
+    file: Option<std::path::PathBuf>,
+    #[arg(long, default_value = "Menu")]
+    title: String,
+    #[arg(long, default_value = "rod")]
+    theme: crate::registry::ThemePreset,
+}
+
+/// Owned nodes keep the document alive while navigation borrows its children.
+#[derive(Debug, Deserialize)]
+struct Item {
+    label: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    icon: String,
+    #[serde(default)]
+    group: String,
+    #[serde(default)]
+    disabled: bool,
+    #[serde(default)]
+    value: Value,
+    #[serde(default)]
+    children: Vec<Item>,
+}
+
+pub enum MenuResult {
+    Selected(Value),
+    Empty,
+    Cancelled,
+}
+
+/// A display label is never used as identity; original indices resolve selections.
+fn display(item: &Item) -> String {
+    let raw = format!("{} {} {} {} {}", item.group, item.icon, item.label,
+        item.description, if item.children.is_empty() { "" } else { "›" });
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Resolve a path of child indices without cloning the tree.
+fn level<'a>(root: &'a [Item], path: &[usize]) -> &'a [Item] {
+    path.iter().fold(root, |items, index| items[*index].children.as_slice())
+}
+
+pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
+    let reader: Box<dyn Read> = match &args.file {
+        Some(path) => Box::new(std::fs::File::open(path)?),
+        None => Box::new(io::stdin()),
+    };
+    let mut source = String::new();
+    reader.take(16 * 1024 * 1024 + 1).read_to_string(&mut source)?;
+    if source.len() > 16 * 1024 * 1024 {
+        return Err(io::Error::other("menu exceeds 16 MiB"));
+    }
+    let root: Vec<Item> = serde_json::from_str(&source).map_err(io::Error::other)?;
+    let mut path = Vec::new();
+    let mut titles = vec![args.title.clone()];
+    loop {
+        let items = level(&root, &path);
+        // Disabled nodes are excluded until the renderer supports disabled rows.
+        let enabled: Vec<_> = items.iter().enumerate().filter(|(_, item)| !item.disabled).collect();
+        let mut labels: Vec<_> = enabled.iter().map(|(_, item)| display(item)).collect();
+        if !path.is_empty() {
+            labels.insert(0, "‹ Back".into());
+        }
+        if labels.is_empty() {
+            return Ok(MenuResult::Empty);
+        }
+        let title = titles.join(" / ");
+        let cli = crate::Cli::try_parse_from(["rodtui", "choose", "--filter", "--no-stdin", "--title", &title])
+            .map_err(io::Error::other)?;
+        let crate::Commands::Choose(mut choose_args) = cli.command else {
+            return Err(io::Error::other("invalid chooser configuration"));
+        };
+        choose_args.theme = args.theme;
+        let state = crate::choice::ChoiceState::new(labels, &choose_args).map_err(io::Error::other)?;
+        match crate::choose::choose(&choose_args, state)? {
+            crate::choose::ChooseResult::Cancelled => return Ok(MenuResult::Cancelled),
+            crate::choose::ChooseResult::NoMatch => return Ok(MenuResult::Empty),
+            crate::choose::ChooseResult::Accepted(outcome) => {
+                let index = outcome.selected[0].original_index;
+                if !path.is_empty() && index == 0 {
+                    path.pop();
+                    titles.pop();
+                    continue;
+                }
+                let (original, item) = enabled[index - usize::from(!path.is_empty())];
+                if item.children.is_empty() {
+                    return Ok(MenuResult::Selected(item.value.clone()));
+                }
+                path.push(original);
+                titles.push(item.label.clone());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_nested_nodes() {
+        let root: Vec<Item> = serde_json::from_str(r#"[{"label":"Build","children":[{"label":"Test","value":42}]}]"#).unwrap();
+        assert_eq!(level(&root, &[0])[0].value, serde_json::json!(42));
+    }
+
+    #[test]
+    fn display_includes_metadata() {
+        let item: Item = serde_json::from_str(r#"{"label":"Build","icon":"⚙","group":"CI","description":"Compile"}"#).unwrap();
+        assert_eq!(display(&item), "CI ⚙ Build Compile");
+    }
+}
