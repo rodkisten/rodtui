@@ -163,8 +163,8 @@ impl Interaction {
         let count = self.lengths.len();
         if count == 0 { return; }
         match key {
-            KeyCode::Tab => self.focus = (self.focus + 1) % count,
-            KeyCode::BackTab => self.focus = (self.focus + count - 1) % count,
+            KeyCode::Tab | KeyCode::Char(']') => self.focus = (self.focus + 1) % count,
+            KeyCode::BackTab | KeyCode::Char('[') => self.focus = (self.focus + count - 1) % count,
             KeyCode::Up | KeyCode::Left => self.selections[self.focus] = self.selections[self.focus].saturating_sub(1),
             KeyCode::Down | KeyCode::Right => self.selections[self.focus] = self.selections[self.focus].saturating_add(1).min(self.lengths[self.focus] - 1),
             KeyCode::Home => self.selections[self.focus] = 0,
@@ -258,12 +258,20 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     let mut interaction = Interaction::default();
     interaction.collect(&document.root);
     loop {
-        session.terminal.draw(|frame| { let area = frame.area(); render(frame, area, &document.root, Style::default(), &interaction, &mut 0); })?;
+        session.terminal.draw(|frame| { let area = frame.area();
+            let regions = Layout::default().direction(Direction::Vertical)
+                .constraints([Constraint::Fill(1), Constraint::Length(1)]).split(area);
+            render(frame, regions[0], &document.root, Style::default(), &interaction, &mut 0);
+            let hint = if interaction.lengths.is_empty() { "Esc Exit".to_owned() } else {
+                format!("Focus {}/{} · Tab / [ ] Switch · Arrows Select", interaction.focus + 1, interaction.lengths.len())
+            };
+            frame.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::Cyan)), regions[1]); })?;
         if let Event::Key(key) = event::read()? {
-            if key.kind == KeyEventKind::Press {
+            if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
                 if key.code == KeyCode::Esc || key.code == KeyCode::Char('q') { return Ok(0); }
                 if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) { return Ok(130); }
-                interaction.key(key.code);
+                let code = if key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::SHIFT) { KeyCode::BackTab } else { key.code };
+                interaction.key(code);
             }
         }
     }

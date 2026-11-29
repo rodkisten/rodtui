@@ -1,3 +1,3 @@
 # Interactive layout
 
-Tab and Shift+Tab cycle through nonempty lists, tables and tabs in document order. Arrow keys change the focused selection; Home/End jump to the boundaries. Escape/q exits and Ctrl+C cancels. Selection is runtime-only; no activation actions or stdout result yet. Try both widget-dashboard fixtures. Ratatui stateful list/table widgets keep selected rows visible.
+Tab or ] advances focus; Shift+Tab or [ moves backward. The footer displays the current focus index and total. Arrow keys select, Home/End jump, Esc/q exits. Ctrl+C cancels. Selection is runtime-only. Lists, tables and tabs are focusable when nonempty.
