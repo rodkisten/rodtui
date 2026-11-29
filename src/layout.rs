@@ -1,7 +1,7 @@
 //! Recursive declarative layout backed by Ratatui's constraint solver.
 use clap::Args;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use ratatui::{Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Color, Style, Modifier}, layout::Alignment, widgets::{Block, Borders, BorderType, Padding, Paragraph, Wrap, Gauge, Sparkline, List, ListItem, Table, Row, Tabs}};
+use ratatui::{Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Color, Style, Modifier}, layout::Alignment, widgets::{Block, Borders, BorderType, Padding, Paragraph, Wrap, Gauge, Sparkline, List, ListItem, ListState, Table, TableState, Row, Tabs}};
 use serde::Deserialize;
 use std::{io, path::PathBuf};
 
@@ -134,16 +134,63 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// Runtime selections are separate from the immutable document. Preorder indices
+/// remain stable on resize because traversal does not depend on geometry.
+#[derive(Debug, Default)]
+struct Interaction {
+    focus: usize,
+    selections: Vec<usize>,
+    lengths: Vec<usize>,
+}
+
+impl Interaction {
+    fn collect(&mut self, node: &Node) {
+        match node {
+            Node::Row { children, .. } | Node::Column { children, .. } => {
+                for child in children { self.collect(&child.node); }
+            }
+            Node::Panel { child, .. } => self.collect(child),
+            Node::List { items, .. } => self.push(items.len(), 0),
+            Node::Table { rows, .. } => self.push(rows.len(), 0),
+            Node::Tabs { titles, selected, .. } => self.push(titles.len(), *selected),
+            _ => {}
+        }
+    }
+    fn push(&mut self, len: usize, selected: usize) {
+        if len > 0 { self.lengths.push(len); self.selections.push(selected); }
+    }
+    fn key(&mut self, key: KeyCode) {
+        let count = self.lengths.len();
+        if count == 0 { return; }
+        match key {
+            KeyCode::Tab => self.focus = (self.focus + 1) % count,
+            KeyCode::BackTab => self.focus = (self.focus + count - 1) % count,
+            KeyCode::Up | KeyCode::Left => self.selections[self.focus] = self.selections[self.focus].saturating_sub(1),
+            KeyCode::Down | KeyCode::Right => self.selections[self.focus] = self.selections[self.focus].saturating_add(1).min(self.lengths[self.focus] - 1),
+            KeyCode::Home => self.selections[self.focus] = 0,
+            KeyCode::End => self.selections[self.focus] = self.lengths[self.focus] - 1,
+            _ => {}
+        }
+    }
+    fn selection(&self, cursor: &mut usize, len: usize) -> (Option<usize>, Style) {
+        if len == 0 { return (None, Style::default()); }
+        let index = *cursor;
+        *cursor += 1;
+        let highlight = if index == self.focus { Style::default().fg(Color::Cyan).add_modifier(Modifier::REVERSED) } else { Style::default().add_modifier(Modifier::UNDERLINED) };
+        (self.selections.get(index).copied(), highlight)
+    }
+}
+
 /// Ratatui recalculates constraints on each frame, including terminal resize.
-fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style) {
-    if area.width == 0 || area.height == 0 { return; }
+fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, interaction: &Interaction, cursor: &mut usize) {
+    // Visit even zero-sized regions so focus indices remain stable on resize.
     match node {
         Node::Row { children, gap } | Node::Column { children, gap } => {
             if children.is_empty() { return; }
             let direction = if matches!(node, Node::Row { .. }) { Direction::Horizontal } else { Direction::Vertical };
             let regions = Layout::default().direction(direction)
                 .spacing(*gap).constraints(children.iter().map(|child| child.size.constraint()).collect::<Vec<_>>()).split(area);
-            for (child, region) in children.iter().zip(regions.iter()) { render(frame, *region, &child.node, inherited); }
+            for (child, region) in children.iter().zip(regions.iter()) { render(frame, *region, &child.node, inherited, interaction, cursor); }
         }
         Node::Panel { title, child, padding, border, style } => {
             let paint = style.apply(inherited);
@@ -152,7 +199,7 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style) {
             let block = Block::default().title(title.as_str()).borders(borders).border_type(border_type).padding(Padding::uniform(*padding)).style(paint);
             let inner = block.inner(area);
             frame.render_widget(block, area);
-            render(frame, inner, child, paint);
+            render(frame, inner, child, paint, interaction, cursor);
         }
         Node::Text { text, align, style } => {
             let alignment = match align { Align::Left => Alignment::Left, Align::Center => Alignment::Center, Align::Right => Alignment::Right };
@@ -169,16 +216,21 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style) {
         Node::List { items, style } => {
             // Borrow strings from the document rather than cloning the entire list.
             let items = items.iter().map(|item| ListItem::new(item.as_str())).collect::<Vec<_>>();
-            frame.render_widget(List::new(items).style(style.apply(inherited)), area);
+            let (selected, highlight) = interaction.selection(cursor, items.len());
+            let mut state = ListState::default().with_selected(selected);
+            frame.render_stateful_widget(List::new(items).style(style.apply(inherited)).highlight_style(highlight).highlight_symbol("› "), area, &mut state);
         }
         Node::Table { headers, rows, style } => {
             let widths = vec![Constraint::Fill(1); headers.len()];
             let header = Row::new(headers.iter().map(String::as_str)).style(Style::default().add_modifier(Modifier::BOLD));
+            let (selected, highlight) = interaction.selection(cursor, rows.len());
+            let mut state = TableState::default().with_selected(selected);
             let rows = rows.iter().map(|row| Row::new(row.iter().map(String::as_str)));
-            frame.render_widget(Table::new(rows, widths).header(header).style(style.apply(inherited)), area);
+            frame.render_stateful_widget(Table::new(rows, widths).header(header).style(style.apply(inherited)).row_highlight_style(highlight).highlight_symbol("› "), area, &mut state);
         }
         Node::Tabs { titles, selected, style } => {
-            frame.render_widget(Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>()).select(*selected).style(style.apply(inherited)).highlight_style(Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)), area);
+            let (active, highlight) = interaction.selection(cursor, titles.len());
+            frame.render_widget(Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>()).select(active.unwrap_or(*selected)).style(style.apply(inherited)).highlight_style(highlight), area);
         }
         Node::Status { label, state } => {
             let (symbol, color) = match state {
@@ -203,12 +255,15 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     let height = args.height.max(1).min(crossterm::terminal::size()?.1.max(1));
     let mut session = crate::terminal_session::TerminalSession::new(!args.inline, height, "layout requires a terminal")?;
     session.terminal.hide_cursor()?;
+    let mut interaction = Interaction::default();
+    interaction.collect(&document.root);
     loop {
-        session.terminal.draw(|frame| { let area = frame.area(); render(frame, area, &document.root, Style::default()); })?;
+        session.terminal.draw(|frame| { let area = frame.area(); render(frame, area, &document.root, Style::default(), &interaction, &mut 0); })?;
         if let Event::Key(key) = event::read()? {
             if key.kind == KeyEventKind::Press {
                 if key.code == KeyCode::Esc || key.code == KeyCode::Char('q') { return Ok(0); }
                 if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) { return Ok(130); }
+                interaction.key(key.code);
             }
         }
     }
@@ -217,6 +272,20 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn focus_wraps_and_selection_is_bounded() {
+        let mut state = Interaction::default();
+        state.push(3, 0);
+        state.push(2, 0);
+        state.key(KeyCode::BackTab);
+        assert_eq!(state.focus, 1);
+        state.key(KeyCode::End);
+        state.key(KeyCode::Down);
+        assert_eq!(state.selections, vec![0, 1]);
+        state.key(KeyCode::Tab);
+        assert_eq!(state.focus, 0);
+    }
+
     #[test]
     fn rejects_invalid_percent() {
         let node: Node = serde_json::from_str(r#"{"type":"row","children":[{"size":{"percent":101},"node":{"type":"spacer"}}]}"#).unwrap();
