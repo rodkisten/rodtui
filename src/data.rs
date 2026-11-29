@@ -209,7 +209,7 @@ fn query_records(records: Vec<Value>, query: &str) -> io::Result<Vec<Value>> {
         .map_err(|_| io::Error::other("jaq query compilation failed"))?;
     // Bridge through JSON bytes to preserve the public serde_json contract.
     let encoded = serde_json::to_vec(&Value::Array(records)).map_err(io::Error::other)?;
-    let input = read::parse_single(&encoded.as_slice()).map_err(|_| io::Error::other("jaq input parsing failed"))?;
+    let input = read::parse_single(encoded.as_slice()).map_err(|_| io::Error::other("jaq input parsing failed"))?;
     let ctx = Ctx::<data::JustLut<Val>>::new(&filter.lut, Vars::new([]));
     let mut result = Vec::new();
     // An array input makes map, sort_by and group_by available for every format.
