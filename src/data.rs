@@ -30,6 +30,12 @@ pub struct DataArgs {
     /// JSON value to compare against, for example '"OPEN"' or true.
     #[arg(long, requires = "filter")]
     equals: Option<String>,
+    /// Sort records by a JSON Pointer before projection.
+    #[arg(long)]
+    sort: Option<String>,
+    /// Reverse the sorted order.
+    #[arg(long, requires = "sort")]
+    descending: bool,
     /// Maximum number of output records.
     #[arg(long)]
     limit: Option<usize>,
@@ -52,7 +58,7 @@ fn decode(source: &str, format: Format) -> io::Result<Vec<Value>> {
 }
 
 /// Filter before projection, preserving original order and JSON types.
-fn transform(records: Vec<Value>, args: &DataArgs) -> io::Result<Vec<Value>> {
+fn transform(mut records: Vec<Value>, args: &DataArgs) -> io::Result<Vec<Value>> {
     // Parse the comparison once rather than allocating a value for every row.
     let expected = args
         .equals
@@ -60,6 +66,17 @@ fn transform(records: Vec<Value>, args: &DataArgs) -> io::Result<Vec<Value>> {
         .map(serde_json::from_str::<Value>)
         .transpose()
         .map_err(io::Error::other)?;
+    // Stable sorting preserves input order when keys compare equally.
+    if let Some(path) = &args.sort {
+        records.sort_by(|left, right| {
+            let order = compare(left.pointer(path), right.pointer(path));
+            if args.descending {
+                order.reverse()
+            } else {
+                order
+            }
+        });
+    }
     let mut result = Vec::new();
     for record in records {
         if result.len() >= args.limit.unwrap_or(usize::MAX) {
@@ -80,6 +97,40 @@ fn transform(records: Vec<Value>, args: &DataArgs) -> io::Result<Vec<Value>> {
         result.push(value);
     }
     Ok(result)
+}
+
+/// Compare scalar keys by type and value, with missing keys first.
+/// Composite values use their serialized representation for deterministic ordering.
+fn compare(left: Option<&Value>, right: Option<&Value>) -> std::cmp::Ordering {
+    fn rank(value: Option<&Value>) -> u8 {
+        match value {
+            None => 0,
+            Some(Value::Null) => 1,
+            Some(Value::Bool(_)) => 2,
+            Some(Value::Number(_)) => 3,
+            Some(Value::String(_)) => 4,
+            Some(Value::Array(_)) => 5,
+            Some(Value::Object(_)) => 6,
+        }
+    }
+    rank(left).cmp(&rank(right)).then_with(|| match (left, right) {
+        (Some(Value::Number(a)), Some(Value::Number(b))) => {
+            // Preserve integer precision whenever both values share an integer representation.
+            if let (Some(a), Some(b)) = (a.as_i64(), b.as_i64()) {
+                a.cmp(&b)
+            } else if let (Some(a), Some(b)) = (a.as_u64(), b.as_u64()) {
+                a.cmp(&b)
+            } else {
+                a.as_f64()
+                    .unwrap_or_default()
+                    .total_cmp(&b.as_f64().unwrap_or_default())
+            }
+        }
+        (Some(Value::String(a)), Some(Value::String(b))) => a.cmp(b),
+        (Some(Value::Bool(a)), Some(Value::Bool(b))) => a.cmp(b),
+        (Some(a), Some(b)) => a.to_string().cmp(&b.to_string()),
+        _ => std::cmp::Ordering::Equal,
+    })
 }
 
 /// Read, transform and serialize records as a JSON array for shell pipelines.
@@ -123,6 +174,8 @@ mod tests {
             select: Some("/name".into()),
             filter: Some("/active".into()),
             equals: Some("true".into()),
+            sort: None,
+            descending: false,
             limit: Some(1),
         };
         let records = decode(
