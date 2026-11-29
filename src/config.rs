@@ -80,6 +80,7 @@ fn diagnostic(format: &str, message: &str, bytes: &[u8], path: Option<&Path>, lo
     }
     io::Error::new(io::ErrorKind::InvalidData, crate::diagnostic::Diagnostic {
         code: if format == "JSON" { "CFG001" } else { "CFG002" },
+        documentation: crate::diagnostic::documentation(if format == "JSON" { "CFG001" } else { "CFG002" }),
         title: format!("Invalid {format} configuration"),
         file: path.map_or_else(|| "<stdin>".to_owned(), |p| safe(&p.display().to_string())),
         line: location.map(|(line, _)| line),

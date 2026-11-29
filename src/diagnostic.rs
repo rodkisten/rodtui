@@ -6,6 +6,7 @@ use std::{fmt, io::{self, IsTerminal}};
 #[derive(Debug, Serialize)]
 pub struct Diagnostic {
     pub code: &'static str,
+    pub documentation: &'static str,
     pub title: String,
     pub file: String,
     pub line: Option<usize>,
@@ -86,21 +87,57 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
+/// Stable links point to existing documentation, not an assumed website.
+pub fn documentation(code: &str) -> &'static str {
+    match code {
+        "CFG001" => "https://github.com/rodkisten/rodtui/blob/feat/native-data-baseline/docs/errors/CFG001.md",
+        "CFG002" => "https://github.com/rodkisten/rodtui/blob/feat/native-data-baseline/docs/errors/CFG002.md",
+        _ => "https://github.com/rodkisten/rodtui",
+    }
+}
+
+/// Lightweight lexical highlighting, intentionally tolerant of malformed input.
+fn highlight(source: &str, color: bool) -> String {
+    if !color { return source.to_owned(); }
+    let mut out = String::new();
+    let mut quote = None;
+    let mut escaped = false;
+    for ch in source.chars() {
+        let style = if let Some(delimiter) = quote {
+            if ch == delimiter && !escaped { quote = None; }
+            escaped = ch == '\\' && !escaped;
+            "38;2;195;232;141"
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            escaped = false;
+            "38;2;195;232;141"
+        } else if "{}[]:,".contains(ch) { "38;2;137;221;255" }
+        else if ch.is_ascii_digit() { "38;2;247;140;108" }
+        else { "38;2;238;255;255" };
+        out.push_str(&format!("\x1b[{style}m{ch}\x1b[0m"));
+    }
+    out
+}
+
 impl Diagnostic {
     /// ANSI styling is optional and never embedded in serialized fields.
     fn pretty(&self, color: bool) -> String {
         let paint = |value: &str, ansi: &str| if color { format!("\x1b[{ansi}m{value}\x1b[0m") } else { value.to_owned() };
-        let mut out = format!("\n  {}\n", paint(&format!("✖ [{}] {}", self.code, self.title), "1;31"));
+        let code = format!("[{}]", self.code);
+        let code = if color && std::env::var_os("RODTUI_HYPERLINKS").is_some_and(|v| v == "1") {
+            format!("\x1b]8;;{}\x1b\\{}\x1b]8;;\x1b\\", self.documentation, paint(&code, "4;36"))
+        } else { paint(&code, "1;31") };
+        let mut out = format!("\n  {} {code} {}\n", paint("✖", "1;31"), paint(&self.title, "1;31"));
         let location = match (self.line, self.column) {
             (Some(line), Some(column)) => format!("{}:{line}:{column}", self.file),
             _ => self.file.clone(),
         };
         out.push_str(&format!("  ┌─ {}\n  │\n", paint(&location, "36")));
         if let (Some(line), Some(excerpt), Some(caret)) = (self.line, &self.excerpt, self.caret) {
-            out.push_str(&format!("  │ {line:>4} │ {excerpt}\n  │      │ {}{}\n  │\n", " ".repeat(caret), paint("^", "1;31")));
+            out.push_str(&format!("  │ {line:>4} │ {}\n  │      │ {}{}\n  │\n", highlight(excerpt, color), " ".repeat(caret), paint("^", "1;31")));
         }
         let width = crossterm::terminal::size().map_or(80, |(w, _)| usize::from(w)).max(16);
-        for (label, value, ansi) in [("Cause", &self.cause, "1;36"), ("Help", &self.help, "1;33")] {
+        for (label, value, ansi) in [("◉ Cause", &self.cause, "1;36"), ("◆ Help", &self.help, "1;33")] {
             out.push_str(&format!("  ├─ {}\n", paint(label, ansi)));
             for line in wrap(value, width.saturating_sub(6)) {
                 out.push_str(&format!("  │   {line}\n"));
