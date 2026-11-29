@@ -105,10 +105,15 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
             return Err(io::Error::other("invalid chooser configuration"));
         };
         choose_args.theme = args.theme;
+        choose_args.instruction = Some("↑↓ move · ← back · →/↵ select · Esc cancel".into());
         choose_args.viewport.fullscreen = args.fullscreen;
         choose_args.viewport.vertical_position = crate::registry::AxisPosition::Start;
         let state = crate::choice::ChoiceState::new(labels, &choose_args).map_err(io::Error::other)?;
-        match crate::choose::choose_in_session(&choose_args, state, &mut session)? {
+        match crate::choose::choose_with_navigation(&choose_args, state, &mut session, true)? {
+            crate::choose::ChooseResult::Back => {
+                if path.pop().is_some() { titles.pop(); }
+                continue;
+            }
             crate::choose::ChooseResult::Cancelled => return Ok(MenuResult::Cancelled),
             crate::choose::ChooseResult::NoMatch => return Ok(MenuResult::Empty),
             crate::choose::ChooseResult::Accepted(outcome) => {

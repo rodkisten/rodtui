@@ -45,6 +45,7 @@ pub enum ChooseResult {
     Accepted(ChoiceOutcome),
     NoMatch,
     Cancelled,
+    Back,
 }
 
 /// Run the complete choose interaction or accept a unique filtered match directly.
@@ -78,7 +79,17 @@ fn interactive_choose(args: &ChooseArgs, state: ChoiceState) -> io::Result<Choos
 }
 
 /// Reuse an existing viewport across hierarchical menu transitions.
-pub(crate) fn choose_in_session(args: &ChooseArgs, mut state: ChoiceState, session: &mut TerminalSession) -> io::Result<ChooseResult> {
+pub(crate) fn choose_in_session(args: &ChooseArgs, state: ChoiceState, session: &mut TerminalSession) -> io::Result<ChooseResult> {
+    choose_with_navigation(args, state, session, false)
+}
+
+/// Menu navigation shares the chooser event loop without changing choose semantics.
+pub(crate) fn choose_with_navigation(
+    args: &ChooseArgs,
+    mut state: ChoiceState,
+    session: &mut TerminalSession,
+    menu: bool,
+) -> io::Result<ChooseResult> {
     let terminal_width = size().map(|(width, _)| width).unwrap_or(80);
     let mut geometry = Geometry::resolve(args, &state, terminal_width);
     let theme = resolve_theme(args.theme, &args.style, &args.block);
@@ -97,6 +108,13 @@ pub(crate) fn choose_in_session(args: &ChooseArgs, mut state: ChoiceState, sessi
                     KeyCode::Up | KeyCode::Char('p') if control => state.previous(),
                     KeyCode::Down => state.next(),
                     KeyCode::Up => state.previous(),
+                    KeyCode::Left if menu => return Ok(ChooseResult::Back),
+                    KeyCode::Right if menu => {
+                        if let Some(outcome) = state.accept() {
+                            return Ok(ChooseResult::Accepted(outcome));
+                        }
+                    }
+                    KeyCode::Enter if menu && state.visible_indices().is_empty() => {},
                     KeyCode::Enter => {
                         return Ok(state
                             .accept()

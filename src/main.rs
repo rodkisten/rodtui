@@ -100,7 +100,7 @@ fn execute(command: Commands) -> io::Result<i32> {
                     Ok(0)
                 }
                 choose::ChooseResult::NoMatch => Ok(1),
-                choose::ChooseResult::Cancelled => Ok(130),
+                choose::ChooseResult::Cancelled | choose::ChooseResult::Back => Ok(130),
             }
         }
         Commands::Confirm(args) => match form::confirm(&args)? {

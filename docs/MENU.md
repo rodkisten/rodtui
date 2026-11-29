@@ -7,3 +7,5 @@ Navigation reuses one compact inline viewport by default, sized for the largest 
 ```json
 [{"label":"Build","children":[{"label":"Test","value":"test"}]}]
 ```
+
+Use Left to return to the parent and Right or Enter to select. At the root, Left resets the current search. Enter with no matches keeps the menu open. Test with `bash examples/kitchen-sink/run.sh menu`: search for a nonexistent label, press Enter, clear the search, enter GitHub / Workflows and return using Left.
