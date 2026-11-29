@@ -57,7 +57,7 @@ fn level<'a>(root: &'a [Item], path: &[usize]) -> &'a [Item] {
 
 /// Compute the largest visible level without allocating a second tree.
 fn menu_height(items: &[Item], nested: bool) -> u16 {
-    let rows = items.iter().filter(|item| !item.disabled).count() + usize::from(nested);
+    let rows = items.len() + usize::from(nested);
     let own = rows.clamp(1, 10) as u16 + 4;
     items.iter().filter(|item| !item.disabled && !item.children.is_empty())
         .fold(own, |height, item| height.max(menu_height(&item.children, true)))
@@ -74,7 +74,7 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
         return Err(io::Error::other("menu exceeds 16 MiB"));
     }
     let root: Vec<Item> = serde_json::from_str(&source).map_err(io::Error::other)?;
-    if root.iter().all(|item| item.disabled) {
+    if root.is_empty() {
         return Ok(MenuResult::Empty);
     }
     // Reserve enough rows for the largest level, including search, border and help.
@@ -89,11 +89,20 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
     let mut titles = vec![args.title.clone()];
     loop {
         let items = level(&root, &path);
-        // Disabled nodes are excluded until the renderer supports disabled rows.
-        let enabled: Vec<_> = items.iter().enumerate().filter(|(_, item)| !item.disabled).collect();
+        // Preserve original indices, including disabled rows, for stable identity.
+        let enabled: Vec<_> = items.iter().enumerate().collect();
         let mut labels: Vec<_> = enabled.iter().map(|(_, item)| display(item)).collect();
+        let mut rows: Vec<_> = items.iter().map(|item| crate::choose::MenuRow {
+            label: &item.label, icon: &item.icon, group: &item.group,
+            description: &item.description, disabled: item.disabled,
+            children: !item.children.is_empty(),
+        }).collect();
         if !path.is_empty() {
             labels.insert(0, "‹ Back".into());
+            rows.insert(0, crate::choose::MenuRow {
+                label: "‹ Back", icon: "", group: "", description: "",
+                disabled: false, children: false,
+            });
         }
         if labels.is_empty() {
             return Ok(MenuResult::Empty);
@@ -109,7 +118,7 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
         choose_args.viewport.fullscreen = args.fullscreen;
         choose_args.viewport.vertical_position = crate::registry::AxisPosition::Start;
         let state = crate::choice::ChoiceState::new(labels, &choose_args).map_err(io::Error::other)?;
-        match crate::choose::choose_with_navigation(&choose_args, state, &mut session, true)? {
+        match crate::choose::choose_with_navigation(&choose_args, state, &mut session, Some(&rows))? {
             crate::choose::ChooseResult::Back => {
                 if path.pop().is_some() { titles.pop(); }
                 continue;
@@ -124,6 +133,7 @@ pub fn run(args: &MenuArgs) -> io::Result<MenuResult> {
                     continue;
                 }
                 let (original, item) = enabled[index - usize::from(!path.is_empty())];
+                if item.disabled { continue; }
                 if item.children.is_empty() {
                     return Ok(MenuResult::Selected(item.value.clone()));
                 }

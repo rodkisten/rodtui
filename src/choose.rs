@@ -80,7 +80,7 @@ fn interactive_choose(args: &ChooseArgs, state: ChoiceState) -> io::Result<Choos
 
 /// Reuse an existing viewport across hierarchical menu transitions.
 pub(crate) fn choose_in_session(args: &ChooseArgs, state: ChoiceState, session: &mut TerminalSession) -> io::Result<ChooseResult> {
-    choose_with_navigation(args, state, session, false)
+    choose_with_navigation(args, state, session, None)
 }
 
 /// Menu navigation shares the chooser event loop without changing choose semantics.
@@ -88,7 +88,7 @@ pub(crate) fn choose_with_navigation(
     args: &ChooseArgs,
     mut state: ChoiceState,
     session: &mut TerminalSession,
-    menu: bool,
+    menu: Option<&[MenuRow<'_>]>,
 ) -> io::Result<ChooseResult> {
     let terminal_width = size().map(|(width, _)| width).unwrap_or(80);
     let mut geometry = Geometry::resolve(args, &state, terminal_width);
@@ -97,7 +97,7 @@ pub(crate) fn choose_with_navigation(
 
     loop {
         session.terminal.draw(|frame| {
-            render(frame, args, &state, geometry, theme, &mut list_state);
+            render(frame, args, &state, geometry, theme, &mut list_state, menu);
         })?;
 
         match event::read()? {
@@ -108,13 +108,14 @@ pub(crate) fn choose_with_navigation(
                     KeyCode::Up | KeyCode::Char('p') if control => state.previous(),
                     KeyCode::Down => state.next(),
                     KeyCode::Up => state.previous(),
-                    KeyCode::Left if menu => return Ok(ChooseResult::Back),
-                    KeyCode::Right if menu => {
-                        if let Some(outcome) = state.accept() {
+                    KeyCode::Left if menu.is_some() => return Ok(ChooseResult::Back),
+                    KeyCode::Right if menu.is_some() => {
+                        if let Some(outcome) = state.accept().filter(|outcome| menu.map_or(true, |rows| !rows[outcome.selected[0].original_index].disabled)) {
                             return Ok(ChooseResult::Accepted(outcome));
                         }
                     }
-                    KeyCode::Enter if menu && state.visible_indices().is_empty() => {},
+                    KeyCode::Enter if menu.is_some() && state.visible_indices().is_empty() => {},
+                    KeyCode::Enter if menu.is_some() && state.accept().is_some_and(|outcome| menu.unwrap()[outcome.selected[0].original_index].disabled) => {},
                     KeyCode::Enter => {
                         return Ok(state
                             .accept()
@@ -227,6 +228,16 @@ impl Geometry {
     }
 }
 
+/// Borrow presentation metadata independently of the searchable record.
+pub(crate) struct MenuRow<'a> {
+    pub label: &'a str,
+    pub icon: &'a str,
+    pub group: &'a str,
+    pub description: &'a str,
+    pub disabled: bool,
+    pub children: bool,
+}
+
 /// Render the component from typed arguments without reading terminal events.
 fn render(
     frame: &mut Frame<'_>,
@@ -235,6 +246,7 @@ fn render(
     geometry: Geometry,
     theme: ThemePalette,
     list_state: &mut ListState,
+    menu: Option<&[MenuRow<'_>]>,
 ) {
     let area = frame.area();
     frame.render_widget(
@@ -362,6 +374,18 @@ fn render(
         } else {
             Style::default().fg(theme.muted)
         };
+        if let Some(rows) = menu {
+            let row = &rows[*original_index];
+            let muted = Style::default().fg(theme.muted);
+            let label_style = if row.disabled { muted.add_modifier(Modifier::DIM) } else { Style::default() };
+            return ListItem::new(Line::from(vec![
+                Span::styled(if row.group.is_empty() { String::new() } else { format!("{} · ", display_record(row.group)) }, muted),
+                Span::styled(if row.icon.is_empty() { String::new() } else { format!("{} ", display_record(row.icon)) }, Style::default().fg(theme.title)),
+                Span::styled(display_record(row.label), label_style),
+                Span::styled(if row.description.is_empty() { String::new() } else { format!("  {}", display_record(row.description)) }, muted),
+                Span::styled(if row.disabled { "  ⊘" } else if row.children { "  ›" } else { "" }, muted),
+            ]));
+        }
         let item = ListItem::new(Line::from(vec![
             Span::styled(marker, marker_style),
             Span::raw(display_record(&state.items()[*original_index])),

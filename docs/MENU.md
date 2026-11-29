@@ -9,3 +9,5 @@ Navigation reuses one compact inline viewport by default, sized for the largest 
 ```
 
 Use Left to return to the parent and Right or Enter to select. At the root, Left resets the current search. Enter with no matches keeps the menu open. Test with `bash examples/kitchen-sink/run.sh menu`: search for a nonexistent label, press Enter, clear the search, enter GitHub / Workflows and return using Left.
+
+Menu rows now render group, icon, label, description and state as separate styled spans. Disabled rows remain searchable and visible but cannot be accepted. Test the existing kitchen sink fixture by attempting Enter and Right on Disabled and on Unavailable inside All disabled children. Escape or Left remains available.
