@@ -151,6 +151,9 @@ pub fn run(args: &FlowArgs) -> io::Result<FlowExecution> {
     }
 
     if args.dry_run {
+        // Borrow the complete document before moving its owned fields into the report.
+        // Computing the order first avoids cloning the name or variables.
+        let order = plan_order(&document, &graph);
         return Ok(FlowExecution {
             exit_code: 0,
             report: FlowReport {
@@ -158,7 +161,7 @@ pub fn run(args: &FlowArgs) -> io::Result<FlowExecution> {
                 name: document.name,
                 status: FlowStatus::Planned,
                 exit_code: 0,
-                order: plan_order(&document, &graph),
+                order,
                 variables: document.variables,
                 steps: Map::new(),
             },
