@@ -473,7 +473,7 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
             interaction.modal_buttons.clear();
             if let Some((title, text)) = &interaction.modal {
                 // Keep a margin on narrow terminals and size the dialog to its text.
-                let width = area.width.saturating_sub(4).max(1).min(54).min(area.width);
+                let width = area.width.saturating_sub(4).clamp(1, 54).min(area.width);
                 let content_width = usize::from(width.saturating_sub(4).max(1));
                 let lines = text.lines().map(|line| unicode_width::UnicodeWidthStr::width(line).max(1).div_ceil(content_width)).sum::<usize>();
                 let height = u16::try_from(lines.saturating_add(6)).unwrap_or(u16::MAX).min(area.height);
