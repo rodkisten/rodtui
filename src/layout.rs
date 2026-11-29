@@ -1,6 +1,6 @@
 //! Recursive declarative layout backed by Ratatui's constraint solver.
 use clap::Args;
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEvent, MouseEventKind, MouseButton, EnableMouseCapture, DisableMouseCapture};
 use ratatui::{Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Color, Style, Modifier}, layout::Alignment, widgets::{Block, Borders, BorderType, Padding, Paragraph, Wrap, Gauge, Sparkline, List, ListItem, ListState, Table, TableState, Row, Tabs}};
 use serde::Deserialize;
 use std::{io, path::PathBuf};
@@ -16,6 +16,9 @@ pub struct LayoutArgs {
     inline: bool,
     #[arg(long, default_value_t = 20)]
     height: u16,
+    /// Enable terminal mouse reporting in fullscreen mode.
+    #[arg(long)]
+    mouse: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,9 +148,41 @@ struct Interaction {
     ids: std::collections::BTreeMap<String, usize>,
     values: Vec<Vec<String>>,
     activated: Option<String>,
+    offsets: Vec<usize>,
+    hits: Vec<Hit>,
+}
+
+/// A hit region is rebuilt from the actual rendered viewport each frame.
+#[derive(Debug)]
+struct Hit {
+    index: usize,
+    area: Rect,
+    offset: usize,
+    header: u16,
+    row_heights: Vec<usize>,
 }
 
 impl Interaction {
+    fn mouse(&mut self, event: MouseEvent) {
+        let Some(hit) = self.hits.iter().find(|hit| {
+            event.column >= hit.area.x && event.column < hit.area.right()
+                && event.row >= hit.area.y && event.row < hit.area.bottom()
+        }) else { return; };
+        self.focus = hit.index;
+        match event.kind {
+            MouseEventKind::ScrollUp => self.key(KeyCode::Up),
+            MouseEventKind::ScrollDown => self.key(KeyCode::Down),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let Some(mut row) = event.row.checked_sub(hit.area.y.saturating_add(hit.header)).map(usize::from) else { return; };
+                for (index, height) in hit.row_heights.iter().enumerate().skip(hit.offset) {
+                    if row < *height { self.selections[self.focus] = index; break; }
+                    row -= height;
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn collect(&mut self, node: &Node) -> io::Result<()> {
         match node {
             Node::Row { children, .. } | Node::Column { children, .. } => {
@@ -194,7 +229,7 @@ impl Interaction {
         Ok(())
     }
     fn push(&mut self, len: usize, selected: usize) {
-        if len > 0 { self.lengths.push(len); self.selections.push(selected); }
+        if len > 0 { self.lengths.push(len); self.selections.push(selected); self.offsets.push(0); }
     }
     fn key(&mut self, key: KeyCode) {
         let count = self.lengths.len();
@@ -220,7 +255,7 @@ impl Interaction {
 }
 
 /// Ratatui recalculates constraints on each frame, including terminal resize.
-fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, interaction: &Interaction, cursor: &mut usize) {
+fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, interaction: &mut Interaction, cursor: &mut usize) {
     // Visit even zero-sized regions so focus indices remain stable on resize.
     match node {
         Node::Row { children, gap } | Node::Column { children, gap } => {
@@ -253,18 +288,24 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
         }
         Node::List { items, style, .. } => {
             // Borrow strings from the document rather than cloning the entire list.
+            let heights = items.iter().map(|item| item.lines().count().max(1)).collect::<Vec<_>>();
             let items = items.iter().map(|item| ListItem::new(item.as_str())).collect::<Vec<_>>();
+            let index = *cursor;
             let (selected, highlight) = interaction.selection(cursor, items.len());
-            let mut state = ListState::default().with_selected(selected);
+            let mut state = ListState::default().with_selected(selected).with_offset(interaction.offsets.get(index).copied().unwrap_or(0));
             frame.render_stateful_widget(List::new(items).style(style.apply(inherited)).highlight_style(highlight).highlight_symbol("› "), area, &mut state);
+            if selected.is_some() { interaction.offsets[index] = state.offset(); interaction.hits.push(Hit { index, area, offset: state.offset(), header: 0, row_heights: heights }); }
         }
         Node::Table { headers, rows, style } => {
             let widths = vec![Constraint::Fill(1); headers.len()];
             let header = Row::new(headers.iter().map(String::as_str)).style(Style::default().add_modifier(Modifier::BOLD));
             let (selected, highlight) = interaction.selection(cursor, rows.len());
-            let mut state = TableState::default().with_selected(selected);
+            let index = (*cursor).saturating_sub(1);
+            let heights = vec![1; rows.len()];
+            let mut state = TableState::default().with_selected(selected).with_offset(interaction.offsets.get(index).copied().unwrap_or(0));
             let rows = rows.iter().map(|row| Row::new(row.iter().map(String::as_str)));
             frame.render_stateful_widget(Table::new(rows, widths).header(header).style(style.apply(inherited)).row_highlight_style(highlight).highlight_symbol("› "), area, &mut state);
+            if selected.is_some() { interaction.offsets[index] = state.offset(); interaction.hits.push(Hit { index, area, offset: state.offset(), header: 1, row_heights: heights }); }
         }
         Node::Tabs { titles, selected, style } => {
             let (active, highlight) = interaction.selection(cursor, titles.len());
@@ -285,6 +326,14 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
     }
 }
 
+/// Mouse reporting must be disabled even when rendering or input fails.
+struct MouseGuard(bool);
+impl Drop for MouseGuard {
+    fn drop(&mut self) {
+        if self.0 { let _ = crossterm::execute!(io::stderr(), DisableMouseCapture); }
+    }
+}
+
 pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     let bytes = crate::catalog::read_source(&args.file)?;
     let document: Document = crate::config::decode(&bytes, Some(&args.file))?;
@@ -297,16 +346,21 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     let height = args.height.max(1).min(crossterm::terminal::size()?.1.max(1));
     let mut session = crate::terminal_session::TerminalSession::new(!args.inline, height, "layout requires a terminal")?;
     session.terminal.hide_cursor()?;
+    let mouse_guard = MouseGuard(args.mouse && !args.inline);
+    if mouse_guard.0 { crossterm::execute!(io::stderr(), EnableMouseCapture)?; }
     loop {
+        interaction.hits.clear();
         session.terminal.draw(|frame| { let area = frame.area();
             let regions = Layout::default().direction(Direction::Vertical)
                 .constraints([Constraint::Fill(1), Constraint::Length(1)]).split(area);
-            render(frame, regions[0], &document.root, Style::default(), &interaction, &mut 0);
+            render(frame, regions[0], &document.root, Style::default(), &mut interaction, &mut 0);
             let hint = if interaction.lengths.is_empty() { "Esc Exit".to_owned() } else {
                 format!("Focus {}/{} · {}", interaction.focus + 1, interaction.lengths.len(), interaction.activated.as_deref().unwrap_or("Tab / [ ] Switch · Enter Activate"))
             };
             frame.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::Cyan)), regions[1]); })?;
-        if let Event::Key(key) = event::read()? {
+        let event = event::read()?;
+        if let Event::Mouse(mouse) = event { interaction.mouse(mouse); }
+        if let Event::Key(key) = event {
             if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
                 if key.code == KeyCode::Esc || key.code == KeyCode::Char('q') { return Ok(0); }
                 if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) { return Ok(130); }
