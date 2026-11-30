@@ -42,3 +42,8 @@ Base: `main` (`c583415`)
 - Added typed conditional actions to IR and translation of global/local set, toggle, show, hide, emit and conditional action maps.
 - Legacy modal/confirmation dispatcher remains explicitly unsupported by migration. IR event execution is a separate pending Interaction Engine task.
 - Added round-trip regression coverage and executable composition migration kitchen sink. Compilation and execution pending CI/local verification.
+
+### 2026-11-30 · Responsive layout and static rendering
+- User screenshots verified CLI pipes, static rendering and JSON/YAML stdin export.
+- Corrected wide-glyph continuation serialization, intrinsic horizontal chrome, stable split sizing for hidden children, terminal-width default for file rendering, monochrome gauges and bounded static allocations.
+- Added regression tests and responsive CLI kitchen sink. Compilation and manual verification pending.

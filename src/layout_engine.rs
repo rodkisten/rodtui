@@ -233,6 +233,10 @@ pub fn render_static(
 ) -> io::Result<String> {
     let w = width.max(1);
     let h = height.max(1);
+    // Bound allocations before creating the in-memory terminal buffer.
+    if u32::from(w) * u32::from(h) > 1_000_000 {
+        return Err(io::Error::other("static viewport exceeds one million cells"));
+    }
     let backend = TestBackend::new(w, h);
     let Ok(mut terminal) = Terminal::new(backend);
     let mut rt = UiRuntimeState::from_document(doc);
@@ -264,7 +268,14 @@ pub fn buffer_to_string(buffer: &Buffer, ansi: bool) -> String {
         let mut line = String::new();
         let mut prev_style = Style::default();
         let mut styled = false;
+        // Wide glyphs occupy multiple terminal cells. Ratatui stores the glyph
+        // in its leading cell; emitting continuation cells adds unwanted columns.
+        let mut skip = 0usize;
         for x in area.left()..area.right() {
+            if skip > 0 {
+                skip -= 1;
+                continue;
+            }
             let cell = &buffer[(x, y)];
             if ansi && cell.style() != prev_style {
                 if styled {
@@ -280,6 +291,7 @@ pub fn buffer_to_string(buffer: &Buffer, ansi: bool) -> String {
                 prev_style = cell.style();
             }
             line.push_str(cell.symbol());
+            skip = UnicodeWidthStr::width(cell.symbol()).saturating_sub(1);
         }
         if ansi && styled {
             line.push_str("\x1b[0m");
@@ -378,8 +390,8 @@ pub fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
         wrap: None,
         theme: ThemeName::Default.palette(),
     });
-    let (pt, _, pb, _) = resolved.padding.edges();
-    let (mt, _, mb, _) = resolved.margin.edges();
+    let (pt, pr, pb, pl) = resolved.padding.edges();
+    let (mt, mr, mb, ml) = resolved.margin.edges();
     let border_rows = if resolved.border != BorderStyleKind::None {
         u16::from(resolved.borders.intersects(Borders::TOP))
             + u16::from(resolved.borders.intersects(Borders::BOTTOM))
@@ -391,7 +403,12 @@ pub fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
         .saturating_add(mt)
         .saturating_add(mb)
         .saturating_add(border_rows);
-    let inner_w = width.saturating_sub(4).max(1);
+    // Measure actual horizontal chrome instead of assuming a fixed four cells.
+    let border_cols = if resolved.border != BorderStyleKind::None {
+        u16::from(resolved.borders.intersects(Borders::LEFT))
+            + u16::from(resolved.borders.intersects(Borders::RIGHT))
+    } else { 0 };
+    let inner_w = width.saturating_sub(pl.saturating_add(pr).saturating_add(ml).saturating_add(mr).saturating_add(border_cols)).max(1);
 
     let content_h = match node.kind.as_str() {
         "text" => {
@@ -796,8 +813,8 @@ pub fn render_component(
             }
             frame.render_widget(p, inner);
         }
-        "gauge" => render_gauge(frame, inner, node, &resolved, rt),
-        "line_gauge" => render_line_gauge(frame, inner, node, &resolved, rt),
+        "gauge" => render_gauge(frame, inner, node, &resolved, rt, support),
+        "line_gauge" => render_line_gauge(frame, inner, node, &resolved, rt, support),
         "sparkline" => render_sparkline(frame, inner, node, &resolved, rt),
         "bar_chart" => render_bar_chart(frame, inner, node, &resolved),
         "chart" => render_chart(frame, inner, node, &resolved),
@@ -992,15 +1009,15 @@ fn render_linear(
         area.height
     };
     let mut constraints = Vec::new();
-    let mut visible_idx = 0usize;
-    for (child, &show) in node.children.iter().zip(&visible) {
+    // Explicit split sizes belong to original child indices, not visible positions.
+    for (child_idx, (child, &show)) in node.children.iter().zip(&visible).enumerate() {
         if !show {
             continue;
         }
         let explicit =
             node.layout
                 .sizes
-                .get(visible_idx)
+                .get(child_idx)
                 .or(if direction == Direction::Horizontal {
                     child.layout.width.as_ref()
                 } else {
@@ -1014,7 +1031,6 @@ fn render_linear(
             None => Constraint::Fill(1),
         };
         constraints.push(constraint);
-        visible_idx += 1;
     }
     if constraints.is_empty() {
         for child in &node.children {
@@ -1163,9 +1179,16 @@ fn render_gauge(
     node: &ComponentSpec,
     resolved: &ResolvedStyle,
     rt: &UiRuntimeState,
+    support: ColorSupport,
 ) {
     let pct = resolve_gauge_percent(node, rt);
-    let label = resolve_prop_text(node, "label", rt).unwrap_or_else(|| format!("{pct}%"));
+    let label = resolve_prop_text(node, "label", rt)
+        .filter(|label| !label.is_empty())
+        .map_or_else(|| format!("{pct}%"), |label| format!("{label} · {pct}%"));
+    if matches!(support, ColorSupport::NoColor) {
+        render_plain_gauge(frame, area, pct, &label);
+        return;
+    }
     let gauge_style = if resolved.style.fg.is_some() {
         resolved.style
     } else {
@@ -1186,10 +1209,17 @@ fn render_line_gauge(
     node: &ComponentSpec,
     resolved: &ResolvedStyle,
     rt: &UiRuntimeState,
+    support: ColorSupport,
 ) {
     let pct = resolve_gauge_percent(node, rt);
     let ratio = f64::from(pct) / 100.0;
-    let label = resolve_prop_text(node, "label", rt).unwrap_or_else(|| format!("{pct}%"));
+    let label = resolve_prop_text(node, "label", rt)
+        .filter(|label| !label.is_empty())
+        .map_or_else(|| format!("{pct}%"), |label| format!("{label} · {pct}%"));
+    if matches!(support, ColorSupport::NoColor) {
+        render_plain_gauge(frame, area, pct, &label);
+        return;
+    }
     let line_style = if resolved.style.fg.is_some() {
         resolved.style
     } else {
@@ -1202,6 +1232,19 @@ fn render_line_gauge(
             .filled_style(line_style),
         area,
     );
+}
+
+/// Use visible glyphs rather than background colors in monochrome snapshots.
+fn render_plain_gauge(frame: &mut Frame<'_>, area: Rect, pct: u16, label: &str) {
+    let width = usize::from(area.width);
+    let percent = format!("{pct}%");
+    let label = if UnicodeWidthStr::width(label) + 4 <= width { label } else { &percent };
+    let remaining = width.saturating_sub(UnicodeWidthStr::width(label) + 1);
+    let text = if remaining >= 2 {
+        let filled = remaining * usize::from(pct) / 100;
+        format!("{}{} {label}", "█".repeat(filled), "░".repeat(remaining - filled))
+    } else { truncate_to_width(label, width) };
+    frame.render_widget(Paragraph::new(text), area);
 }
 
 fn resolve_gauge_percent(node: &ComponentSpec, rt: &UiRuntimeState) -> u16 {
@@ -2103,6 +2146,36 @@ mod tests {
     use super::*;
     use crate::ir::LayoutProps;
     use crate::style::StyleProps;
+
+    #[test]
+    fn unicode_snapshot_respects_terminal_width() {
+        let node = ComponentSpec::new("text").with_prop("content", Value::from("🦀 界 hello"));
+        let mut root = ComponentSpec::new("column").with_child(node);
+        root.style.border = Some(BorderStyleKind::Rounded);
+        let doc = AppDocument::from_component(root);
+        let out = render_static(&doc, 20, 4, false, ColorSupport::NoColor).unwrap();
+        assert!(out.contains("🦀"));
+        assert!(out.lines().all(|line| UnicodeWidthStr::width(line) <= 20));
+    }
+
+    #[test]
+    fn monochrome_gauges_show_label_and_percentage() {
+        for kind in ["gauge", "line_gauge"] {
+            for pct in [0, 50, 100] {
+                let node = ComponentSpec::new(kind).with_prop("value", Value::from(pct)).with_prop("label", Value::from("Build"));
+                let doc = AppDocument::from_component(node);
+                let out = render_static(&doc, 32, 1, false, ColorSupport::NoColor).unwrap();
+                assert!(out.contains(&format!("Build · {pct}%")));
+                assert!(UnicodeWidthStr::width(out.as_str()) <= 32);
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_excessive_static_viewport() {
+        let doc = AppDocument::from_component(ComponentSpec::new("text"));
+        assert!(render_static(&doc, 2000, 2000, false, ColorSupport::NoColor).is_err());
+    }
 
     #[test]
     fn renders_nested_composition_deterministically_at_multiple_sizes() {

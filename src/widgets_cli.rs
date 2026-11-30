@@ -1054,7 +1054,7 @@ pub fn run_render_file(args: &RenderFileArgs) -> io::Result<i32> {
         return Ok(0);
     }
     if args.static_render {
-        let width = args.width.unwrap_or(80);
+        let width = args.width.unwrap_or_else(|| crossterm::terminal::size().map(|(w, _)| w).unwrap_or(80));
         let height = args
             .height
             .unwrap_or_else(|| layout_engine::intrinsic_height(&doc.root, width));
