@@ -273,3 +273,7 @@ Never silently execute arbitrary shell commands from untrusted YAML/JSON. Action
 ---
 
 **🦀 Small claws. Serious terminal power.**
+
+## CLI-first composition
+
+Compose layouts without a configuration file. See [CLI-first contract](docs/CLI-FIRST.md) for flags, examples and parity requirements.

@@ -7,7 +7,30 @@ use std::{io, path::PathBuf};
 
 #[derive(Debug, Args)]
 pub struct LayoutArgs {
-    file: PathBuf,
+    /// JSON/YAML document path, or '-' for stdin.
+    #[arg(required_unless_present = "widget", conflicts_with = "widget")]
+    file: Option<PathBuf>,
+    /// Append a child as a JSON object (repeatable).
+    #[arg(long, value_name = "JSON", requires = "widget", action = clap::ArgAction::Append)]
+    child: Vec<String>,
+    /// Append a widget as SIZE:JSON (repeatable).
+    #[arg(long, value_name = "SIZE:JSON", action = clap::ArgAction::Append)]
+    widget: Vec<String>,
+    /// Root container direction.
+    #[arg(long, default_value = "column", value_parser = ["row", "column"])]
+    direction: String,
+    /// Root gap in terminal cells.
+    #[arg(long, default_value_t = 0)]
+    gap: u16,
+    /// Initial state as KEY=JSON (repeatable).
+    #[arg(long = "state", value_name = "KEY=JSON")]
+    initial_state: Vec<String>,
+    /// Global event binding as JSON (repeatable).
+    #[arg(long = "on", value_name = "JSON")]
+    event_bindings: Vec<String>,
+    /// Print the generated document instead of opening a terminal.
+    #[arg(long)]
+    print_config: bool,
     /// Validate the tree without opening a terminal.
     #[arg(long)]
     dry_run: bool,
@@ -521,9 +544,46 @@ impl Drop for MouseGuard {
     }
 }
 
+/// Assemble a document from shell arguments before entering the shared runtime.
+/// JSON fragments preserve every widget property without duplicating the schema in Clap.
+fn compose(args: &LayoutArgs) -> io::Result<serde_json::Value> {
+    use serde_json::{Value, json};
+    let parse = |input: &str| serde_json::from_str::<Value>(input).map_err(io::Error::other);
+    let mut children = Vec::new();
+    for widget in &args.widget {
+        let (size, node) = widget.split_once(':').ok_or_else(|| io::Error::other("--widget expects SIZE:JSON, e.g. 3:{\"type\":\"text\",\"text\":\"Hello\"}"))?;
+        let constraint = if let Some(n) = size.strip_suffix('%') {
+            json!({"percent": n.parse::<u16>().map_err(io::Error::other)?})
+        } else if let Some(n) = size.strip_suffix('*') {
+            json!({"fill": if n.is_empty() { 1 } else { n.parse::<u16>().map_err(io::Error::other)? }})
+        } else {
+            json!({"fixed": size.parse::<u16>().map_err(io::Error::other)?})
+        };
+        children.push(json!({"size": constraint, "node": parse(node)?}));
+    }
+    for child in &args.child { children.push(parse(child)?); }
+    let mut state = serde_json::Map::new();
+    for entry in &args.initial_state {
+        let (key, value) = entry.split_once('=').ok_or_else(|| io::Error::other("--state expects KEY=JSON"))?;
+        if key.is_empty() { return Err(io::Error::other("--state key cannot be empty")); }
+        state.insert(key.into(), parse(value)?);
+    }
+    let bindings = args.event_bindings.iter().map(|value| parse(value)).collect::<io::Result<Vec<_>>>()?;
+    Ok(json!({"version":1,"state":state,"bindings":bindings,"root":{"type":args.direction,"gap":args.gap,"children":children}}))
+}
+
 pub fn run(args: &LayoutArgs) -> io::Result<i32> {
-    let bytes = crate::catalog::read_source(&args.file)?;
-    let document: Document = crate::config::decode(&bytes, Some(&args.file))?;
+    let generated = if args.file.is_none() { Some(compose(args)?) } else { None };
+    let document: Document = if let Some(value) = &generated {
+        serde_json::from_value(value.clone()).map_err(io::Error::other)?
+    } else {
+        let file = args.file.as_ref().ok_or_else(|| io::Error::other("missing layout file"))?;
+        if !args.initial_state.is_empty() || !args.event_bindings.is_empty() || !args.child.is_empty() || args.print_config {
+            return Err(io::Error::other("composition flags require --widget rather than a layout file"));
+        }
+        let bytes = crate::catalog::read_source(file)?;
+        crate::config::decode(&bytes, Some(file))?
+    };
     if document.version != 1 { return Err(io::Error::other("unsupported layout version; expected 1")); }
     validate(&document.root, 0)?;
     let mut interaction = Interaction::default();
@@ -534,6 +594,10 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     collect_bindings(&document.root, &mut bindings)?;
     let mut runtime_state = document.state.clone();
     crate::runtime::dispatch(&mut runtime_state, &bindings, "app.start", "runtime", serde_json::Value::Null)?;
+    if args.print_config {
+        println!("{}", serde_json::to_string_pretty(&generated).map_err(io::Error::other)?);
+        return Ok(0);
+    }
     if args.dry_run { return Ok(0); }
     let height = args.height.max(1).min(crossterm::terminal::size()?.1.max(1));
     let mut session = crate::terminal_session::TerminalSession::new(!args.inline, height, "layout requires a terminal")?;
