@@ -22,6 +22,10 @@ const MAX_STREAM_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Parse an NDJSON stream of [`ComponentSpec`] lines with line-numbered errors.
 pub fn parse_ndjson(bytes: &[u8]) -> io::Result<Vec<ComponentSpec>> {
+    // Enforce the same bound for SDK callers as for CLI readers.
+    if bytes.len() as u64 > MAX_STREAM_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "component stream exceeds 16 MiB limit"));
+    }
     let text = std::str::from_utf8(bytes).map_err(|err| {
         io::Error::new(
             io::ErrorKind::InvalidData,
@@ -149,6 +153,18 @@ fn is_legacy_layout_shape(raw: &Value) -> bool {
 
 /// Convert legacy `rodtui layout` JSON/YAML into the unified [`AppDocument`].
 pub fn convert_legacy_layout(raw: &Value) -> io::Result<AppDocument> {
+    // Legacy actions use a different schema. Reject unsupported migration rather
+    // than silently dropping behavior from a working interactive document.
+    for field in ["bindings", "actions"] {
+        if raw.get(field).is_some_and(|value| match value {
+            Value::Array(items) => !items.is_empty(),
+            Value::Object(items) => !items.is_empty(),
+            Value::Null => false,
+            _ => true,
+        }) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("legacy {field} cannot yet be migrated; use rodtui layout for this document")));
+        }
+    }
     let version = raw
         .get("version")
         .and_then(Value::as_u64)
@@ -174,6 +190,9 @@ fn convert_legacy_node(val: &Value) -> io::Result<ComponentSpec> {
     let obj = val.as_object().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidData, "layout node must be an object")
     })?;
+    if obj.get("on").is_some_and(|value| value.as_object().is_none_or(|map| !map.is_empty())) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "legacy local event handlers cannot yet be migrated; use rodtui layout"));
+    }
     let kind = obj
         .get("type")
         .and_then(Value::as_str)
@@ -274,6 +293,20 @@ mod tests {
         let doc = decode_app_document(yaml, None).unwrap();
         assert_eq!(doc.root.kind, "column");
         assert_eq!(doc.root.children.len(), 1);
+    }
+
+    #[test]
+    fn rejects_lossy_legacy_event_migration() {
+        let json = br#"{"version":1,"bindings":[{"on":"app.start","actions":[]}],"root":{"type":"row","children":[{"size":{"fixed":1},"node":{"type":"text","text":"Hi"}}]}}"#;
+        assert!(decode_app_document(json, None).unwrap_err().to_string().contains("legacy bindings"));
+    }
+
+    #[test]
+    fn normalized_document_round_trip_preserves_state() {
+        let json = br#"{"version":1,"state":{"ready":true},"root":{"type":"text","props":{"content":"Hi"}}}"#;
+        let doc = decode_app_document(json, None).unwrap();
+        let encoded = serde_json::to_vec(&doc).unwrap();
+        assert_eq!(decode_app_document(&encoded, None).unwrap(), doc);
     }
 
     #[test]

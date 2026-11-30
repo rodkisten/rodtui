@@ -500,8 +500,11 @@ pub struct RenderFileArgs {
     #[arg(long)]
     pub ansi: bool,
     /// Emit compact single-line JSON of the root component instead of rendering.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "emit_document")]
     pub emit: bool,
+    /// Emit the entire normalized application, preserving state and event metadata.
+    #[arg(long, conflicts_with_all = ["emit", "static_render"])]
+    pub emit_document: bool,
     /// Viewport mode: inline, fixed:N, fullscreen, or auto.
     #[arg(long, default_value = "auto")]
     pub viewport: String,
@@ -1037,6 +1040,13 @@ pub fn run_render_file(args: &RenderFileArgs) -> io::Result<i32> {
     };
     let bytes = composition::read_bounded(path)?;
     let doc = composition::decode_app_document(&bytes, path)?;
+    // A component stream and an application envelope have different contracts.
+    // Borrow the document for serialization so no state or event metadata is lost.
+    if args.emit_document {
+        let line = serde_json::to_string(&doc).map_err(io::Error::other)?;
+        write_stdout(format!("{line}\n").as_bytes())?;
+        return Ok(0);
+    }
     if args.emit {
         let mut line = doc.root.to_ndjson_line().map_err(invalid)?;
         line.push('\n');

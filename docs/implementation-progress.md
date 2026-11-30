@@ -30,3 +30,10 @@ Base: `main` (`c583415`)
 - Inspecionados todos os módulos em `src/`, testes em `tests/`, workflows em `.github/workflows/` e exemplos em `examples/`.
 - Verificado que `cargo test --workspace`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo fmt --all -- --check` e os 3 scripts PTY (`choose_pty.py`, `forms_pty.py`, `flow_pty.py`) passam no baseline.
 - Documentado o estado atual em [current-state.md](architecture/current-state.md) e o escopo adiado em [future.md](roadmap/future.md).
+
+### 2026-11-30 · Composition checkpoint: lossless application export
+- Existing IR, widget CLI and NDJSON engine inspected on branch head `0f1e5d8`.
+- Added `render --emit-document` for complete normalized application export; root-only `--emit` remains compatible with component pipes.
+- Enforced the 16 MiB NDJSON limit for direct SDK calls and rejected unsupported legacy event migration rather than silently losing handlers.
+- Added regression tests for state round-trip and legacy binding rejection. Remote runner rejected the baseline request with HTTP 400; new tests not executed here.
+- Next: finish legacy event conversion, verify composition contracts and complete the layout engine checklist before advancing to interaction and effects.

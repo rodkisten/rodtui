@@ -29,3 +29,7 @@ Todo componente e container expõe a mesma interface de composição:
 - Nenhum `eval` de shell é utilizado.
 - Cada linha NDJSON é validada ao entrar no container pai, reportando o número exato da linha e o caminho do componente inválido em caso de erro.
 - Streams acima de 16 MiB são rejeitados de forma determinística.
+
+## Application export
+
+`rodtui render app.yaml --emit-document` emits the entire normalized application as one JSON line, preserving state, computed expressions, sources and event metadata. `--emit` remains root-only for NDJSON component pipelines. Legacy documents with event handlers that cannot yet be translated are rejected with a migration hint; use the legacy `layout` command until conversion is implemented.
