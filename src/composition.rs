@@ -24,7 +24,10 @@ const MAX_STREAM_BYTES: u64 = 16 * 1024 * 1024;
 pub fn parse_ndjson(bytes: &[u8]) -> io::Result<Vec<ComponentSpec>> {
     // Enforce the same bound for SDK callers as for CLI readers.
     if bytes.len() as u64 > MAX_STREAM_BYTES {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "component stream exceeds 16 MiB limit"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "component stream exceeds 16 MiB limit",
+        ));
     }
     let text = std::str::from_utf8(bytes).map_err(|err| {
         io::Error::new(
@@ -154,8 +157,13 @@ fn is_legacy_layout_shape(raw: &Value) -> bool {
 /// Convert legacy `rodtui layout` JSON/YAML into the unified [`AppDocument`].
 pub fn convert_legacy_layout(raw: &Value) -> io::Result<AppDocument> {
     // The old modal/confirmation dispatcher is not equivalent to IR events.
-    if raw.get("actions").is_some_and(|value| !value.is_null() && value.as_object().is_none_or(|map| !map.is_empty())) {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "legacy actions cannot yet be migrated; use rodtui layout"));
+    if raw.get("actions").is_some_and(|value| {
+        !value.is_null() && value.as_object().is_none_or(|map| !map.is_empty())
+    }) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "legacy actions cannot yet be migrated; use rodtui layout",
+        ));
     }
     let version = raw
         .get("version")
@@ -176,13 +184,25 @@ pub fn convert_legacy_layout(raw: &Value) -> io::Result<AppDocument> {
         doc.state = state.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     }
     if let Some(bindings) = raw.get("bindings") {
-        let bindings = bindings.as_array().ok_or_else(|| io::Error::other("legacy bindings must be an array"))?;
+        let bindings = bindings
+            .as_array()
+            .ok_or_else(|| io::Error::other("legacy bindings must be an array"))?;
         for binding in bindings {
-            let on = binding.get("on").and_then(Value::as_str).ok_or_else(|| io::Error::other("legacy binding missing event name"))?;
-            let actions = legacy_actions(binding.get("actions").ok_or_else(|| io::Error::other("legacy binding missing actions"))?)?;
+            let on = binding
+                .get("on")
+                .and_then(Value::as_str)
+                .ok_or_else(|| io::Error::other("legacy binding missing event name"))?;
+            let actions = legacy_actions(
+                binding
+                    .get("actions")
+                    .ok_or_else(|| io::Error::other("legacy binding missing actions"))?,
+            )?;
             doc.events.push(EventBindingSpec {
                 on: on.to_owned(),
-                source: binding.get("source").and_then(Value::as_str).map(str::to_owned),
+                source: binding
+                    .get("source")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
                 actions,
             });
         }
@@ -193,7 +213,9 @@ pub fn convert_legacy_layout(raw: &Value) -> io::Result<AppDocument> {
 /// Translate legacy single-key action maps into explicitly tagged IR actions.
 /// Recursion follows the owned JSON tree; no action is executed during migration.
 fn legacy_actions(value: &Value) -> io::Result<Vec<ActionSpec>> {
-    let actions = value.as_array().ok_or_else(|| io::Error::other("legacy actions must be an array"))?;
+    let actions = value
+        .as_array()
+        .ok_or_else(|| io::Error::other("legacy actions must be an array"))?;
     actions.iter().map(|action| {
         let map = action.as_object().filter(|map| map.len() == 1).ok_or_else(|| io::Error::other("legacy action must contain exactly one key"))?;
         let (kind, payload) = map.iter().next().ok_or_else(|| io::Error::other("empty legacy action"))?;
@@ -227,7 +249,9 @@ fn convert_legacy_node(val: &Value) -> io::Result<ComponentSpec> {
         spec.id = Some(id.to_owned());
     }
     if let Some(on) = obj.get("on") {
-        let handlers = on.as_object().ok_or_else(|| io::Error::other("legacy on must be an object"))?;
+        let handlers = on
+            .as_object()
+            .ok_or_else(|| io::Error::other("legacy on must be an object"))?;
         for (name, actions) in handlers {
             spec.events.insert(name.clone(), legacy_actions(actions)?);
         }
