@@ -335,7 +335,7 @@ pub fn table(args: &TableArgs, mut state: TableStateModel) -> io::Result<TableRe
 
     loop {
         session.terminal.draw(|frame| {
-            render_table(frame, args, &state, geometry, theme, &mut table_state);
+            render_table(frame, args, &state, &geometry, theme, &mut table_state);
         })?;
 
         match event::read()? {
@@ -526,7 +526,7 @@ fn render_table(
     frame: &mut Frame<'_>,
     args: &TableArgs,
     state: &TableStateModel,
-    geometry: TableGeometry,
+    geometry: &TableGeometry,
     theme: ThemePalette,
     table_state: &mut TableState,
 ) {
