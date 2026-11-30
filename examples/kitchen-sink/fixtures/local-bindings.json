@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "state": {
+    "status": "Select a project",
+    "progress": 0
+  },
+  "root": {
+    "type": "column",
+    "children": [
+      {
+        "size": {
+          "fixed": 2
+        },
+        "node": {
+          "type": "text",
+          "text": "Waiting",
+          "bind": "$state.status"
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "progress",
+          "bind": "$state.progress"
+        }
+      },
+      {
+        "size": {
+          "fill": 1
+        },
+        "node": {
+          "type": "list",
+          "id": "projects",
+          "items": [
+            "Orb",
+            "Jardim"
+          ],
+          "on": {
+            "change": [
+              {
+                "set": {
+                  "status": "Selection changed",
+                  "progress": 50
+                }
+              }
+            ],
+            "activate": [
+              {
+                "set": {
+                  "status": "Activated",
+                  "progress": 100
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "size": {
+          "fixed": 3
+        },
+        "node": {
+          "type": "button",
+          "id": "reset",
+          "label": "Reset",
+          "on": {
+            "activate": [
+              {
+                "set": {
+                  "status": "Reset",
+                  "progress": 0
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

@@ -112,13 +112,13 @@ enum Node {
     Text { text: String, #[serde(default)] bind: Option<String>, #[serde(default)] align: Align, #[serde(default)] style: Paint },
     Progress { #[serde(default)] percent: u16, #[serde(default)] bind: Option<String>, label: Option<String>, #[serde(default)] style: Paint },
     Sparkline { data: Vec<u64>, #[serde(default)] style: Paint },
-    List { items: Vec<String>, id: Option<String>, #[serde(default)] style: Paint },
-    Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] style: Paint },
-    Tabs { titles: Vec<String>, id: Option<String>, #[serde(default)] selected: usize, #[serde(default)] style: Paint },
+    List { items: Vec<String>, id: Option<String>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
+    Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
+    Tabs { titles: Vec<String>, id: Option<String>, #[serde(default)] selected: usize, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
     Status { label: String, state: StatusKind },
     Details { source: String, #[serde(default)] style: Paint },
     View { source: String, pages: Vec<Node> },
-    Button { id: String, label: String, #[serde(default)] variant: ButtonVariant, #[serde(default)] disabled: bool, #[serde(default)] style: Paint },
+    Button { id: String, label: String, #[serde(default)] variant: ButtonVariant, #[serde(default)] disabled: bool, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
     Spacer,
     Divider,
 }
@@ -132,6 +132,35 @@ enum ButtonVariant { Primary, #[default] Secondary, Outline, Ghost, Destructive 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum StatusKind { Success, Warning, Error, Info, Neutral }
+
+// Normalize local handlers into the same ordered dispatcher used by global bindings.
+fn collect_bindings(node: &Node, bindings: &mut Vec<crate::runtime::Binding>) -> io::Result<()> {
+    let local = match node {
+        Node::Row { children, .. } | Node::Column { children, .. } => {
+            for child in children { collect_bindings(&child.node, bindings)?; }
+            None
+        }
+        Node::Panel { child, .. } => { collect_bindings(child, bindings)?; None }
+        Node::View { pages, .. } => {
+            for page in pages { collect_bindings(page, bindings)?; }
+            None
+        }
+        Node::List { id, on, .. } | Node::Table { id, on, .. } | Node::Tabs { id, on, .. } => Some((id.as_deref(), on)),
+        Node::Button { id, on, .. } => Some((Some(id.as_str()), on)),
+        _ => None,
+    };
+    if let Some((id, on)) = local {
+        if on.is_empty() { return Ok(()); }
+        let id = id.filter(|id| !id.trim().is_empty()).ok_or_else(|| io::Error::other("widget with local bindings requires an id"))?;
+        for (event, actions) in on {
+            if !matches!(event.as_str(), "focus" | "blur" | "change" | "activate") {
+                return Err(io::Error::other(format!("unknown local event {event:?}; use focus, blur, change or activate")));
+            }
+            bindings.push(crate::runtime::Binding { on: format!("widget.{event}"), source: Some(id.into()), actions: actions.clone() });
+        }
+    }
+    Ok(())
+}
 
 fn validate(node: &Node, depth: usize) -> io::Result<()> {
     if depth > 32 { return Err(io::Error::other("layout nesting exceeds 32 levels")); }
@@ -468,8 +497,10 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     interaction.collect(&document.root)?;
     interaction.validate_sources(&document.root)?;
     interaction.validate_actions(&document.actions)?;
+    let mut bindings = document.bindings.clone();
+    collect_bindings(&document.root, &mut bindings)?;
     let mut runtime_state = document.state.clone();
-    crate::runtime::dispatch(&mut runtime_state, &document.bindings, "app.start", "runtime", serde_json::Value::Null)?;
+    crate::runtime::dispatch(&mut runtime_state, &bindings, "app.start", "runtime", serde_json::Value::Null)?;
     if args.dry_run { return Ok(0); }
     let height = args.height.max(1).min(crossterm::terminal::size()?.1.max(1));
     let mut session = crate::terminal_session::TerminalSession::new(!args.inline, height, "layout requires a terminal")?;
@@ -490,7 +521,7 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
             let hint = if interaction.visible.is_empty() { "Esc Exit".to_owned() } else {
                 format!("Focus {}/{} · {}", interaction.visible.iter().position(|i| *i == interaction.focus).unwrap_or(0) + 1, interaction.visible.len(), interaction.activated.as_deref().unwrap_or("Tab / [ ] Switch · Enter Activate"))
             };
-            let hint = if document.bindings.is_empty() { hint } else { format!("{hint} · {} state keys", runtime_state.len()) };
+            let hint = if bindings.is_empty() { hint } else { format!("{hint} · {} state keys", runtime_state.len()) };
             frame.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::Cyan)), regions[1]);
             interaction.modal_buttons.clear();
             if let Some((title, text)) = &interaction.modal {
@@ -564,16 +595,16 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
         // Stable widget IDs route terminal interactions to the shared runtime.
         for (id, index) in &interaction.ids {
             if *index == previous_focus && previous_focus != interaction.focus {
-                crate::runtime::dispatch(&mut runtime_state, &document.bindings, "widget.blur", id, serde_json::json!(interaction.selections[*index]))?;
+                crate::runtime::dispatch(&mut runtime_state, &bindings, "widget.blur", id, serde_json::json!(interaction.selections[*index]))?;
             }
             if *index == interaction.focus && activated {
-                crate::runtime::dispatch(&mut runtime_state, &document.bindings, "widget.activate", id, serde_json::json!(interaction.selections[*index]))?;
+                crate::runtime::dispatch(&mut runtime_state, &bindings, "widget.activate", id, serde_json::json!(interaction.selections[*index]))?;
             }
             if *index == interaction.focus && previous_focus != interaction.focus {
-                crate::runtime::dispatch(&mut runtime_state, &document.bindings, "widget.focus", id, serde_json::json!(interaction.selections[*index]))?;
+                crate::runtime::dispatch(&mut runtime_state, &bindings, "widget.focus", id, serde_json::json!(interaction.selections[*index]))?;
             }
             if previous_selections.get(*index) != interaction.selections.get(*index) {
-                crate::runtime::dispatch(&mut runtime_state, &document.bindings, "widget.change", id, serde_json::json!(interaction.selections[*index]))?;
+                crate::runtime::dispatch(&mut runtime_state, &bindings, "widget.change", id, serde_json::json!(interaction.selections[*index]))?;
             }
         }
 
@@ -617,5 +648,25 @@ mod tests {
     fn rejects_invalid_percent() {
         let node: Node = serde_json::from_str(r#"{"type":"row","children":[{"size":{"percent":101},"node":{"type":"spacer"}}]}"#).unwrap();
         assert!(validate(&node, 0).is_err());
+    }
+}
+
+#[cfg(test)]
+mod local_binding_tests {
+    use super::*;
+
+    #[test]
+    fn local_handlers_work_in_both_formats() {
+        let json: Document = serde_json::from_str(include_str!("../examples/kitchen-sink/fixtures/local-bindings.json")).unwrap();
+        let yaml: Document = serde_yaml_ng::from_str(include_str!("../examples/kitchen-sink/fixtures/local-bindings.yaml")).unwrap();
+        for document in [json, yaml] {
+            let mut bindings = document.bindings;
+            collect_bindings(&document.root, &mut bindings).unwrap();
+            let mut state = document.state;
+            crate::runtime::dispatch(&mut state, &bindings, "widget.activate", "projects", serde_json::Value::Null).unwrap();
+            assert_eq!(state["progress"], 100);
+            crate::runtime::dispatch(&mut state, &bindings, "widget.activate", "reset", serde_json::Value::Null).unwrap();
+            assert_eq!(state["progress"], 0);
+        }
     }
 }

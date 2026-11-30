@@ -38,7 +38,7 @@ pub(crate) struct Condition {
 }
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Binding { on: String, source: Option<String>, actions: Vec<Action> }
+pub(crate) struct Binding { pub(crate) on: String, pub(crate) source: Option<String>, pub(crate) actions: Vec<Action> }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Scenario {
