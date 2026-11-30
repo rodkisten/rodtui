@@ -17,6 +17,7 @@ mod flow;
 mod input;
 mod output;
 mod registry;
+mod runtime;
 mod table;
 mod terminal_backend;
 mod terminal_session;
@@ -75,6 +76,8 @@ enum Commands {
     Fmt(config_cli::FmtArgs),
     /// Explain a documented diagnostic code.
     Explain(config_cli::ExplainArgs),
+    /// Evaluate event bindings without a terminal.
+    Events(runtime::EventArgs),
 }
 
 fn main() {
@@ -100,6 +103,7 @@ fn run() -> io::Result<i32> {
 /// Execute an already parsed command, including declarative commands resolved at runtime.
 fn execute(command: Commands) -> io::Result<i32> {
     match command {
+        Commands::Events(args) => runtime::run(&args),
         Commands::Choose(args) => {
             let items = input::collect_items(&args)?;
             if items.is_empty() {
