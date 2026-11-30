@@ -19,8 +19,7 @@ use crate::{
     choice::ChoiceState,
     choose::{self, ChooseResult},
     form::{self, FormResult},
-    input,
-    Commands,
+    input, Commands,
 };
 
 const FLOW_VERSION: u32 = 1;
@@ -194,11 +193,7 @@ fn execute(
     let mut report_variables = document.variables.clone();
     let mut report_steps = Map::new();
     let mut order = Vec::new();
-    let mut cursor = document
-        .start
-        .as_ref()
-        .map(|id| graph[id])
-        .unwrap_or(0);
+    let mut cursor = document.start.as_ref().map(|id| graph[id]).unwrap_or(0);
 
     for _ in 0..max_steps {
         let step = &document.steps[cursor];
@@ -218,12 +213,7 @@ fn execute(
                     continue;
                 }
                 None => {
-                    return completed(
-                        document,
-                        order,
-                        report_variables,
-                        report_steps,
-                    );
+                    return completed(document, order, report_variables, report_steps);
                 }
             }
         }
@@ -342,9 +332,7 @@ fn execute_step(command: Commands) -> io::Result<StepOutcome> {
                         "selected": selected
                     })))
                 }
-                ChooseResult::NoMatch => {
-                    Ok(StepOutcome::NoMatch(json!({ "status": "no_match" })))
-                }
+                ChooseResult::NoMatch => Ok(StepOutcome::NoMatch(json!({ "status": "no_match" }))),
                 ChooseResult::Cancelled | ChooseResult::Back => Ok(StepOutcome::Cancelled),
             }
         }
@@ -365,7 +353,9 @@ fn execute_step(command: Commands) -> io::Result<StepOutcome> {
                 FormResult::Cancelled => Ok(StepOutcome::Cancelled),
             }
         }
-        _ => Err(invalid("flow steps only support choose, confirm, and input")),
+        _ => Err(invalid(
+            "flow steps only support choose, confirm, and input",
+        )),
     }
 }
 
@@ -392,10 +382,9 @@ fn validate(document: &FlowDocument) -> io::Result<HashMap<String, usize>> {
     let mut graph = HashMap::new();
     for (index, step) in document.steps.iter().enumerate() {
         if step.id.is_empty()
-            || !step
-                .id
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+            || !step.id.chars().all(|character| {
+                character.is_ascii_alphanumeric() || matches!(character, '_' | '-')
+            })
         {
             return Err(invalid(format!(
                 "flow step id {:?} must use ASCII letters, numbers, _ or -",
@@ -421,11 +410,7 @@ fn validate(document: &FlowDocument) -> io::Result<HashMap<String, usize>> {
             require_target(&format!("step {:?} next", step.id), target, &graph)?;
         }
         if let Some(target) = &step.next_on_false {
-            require_target(
-                &format!("step {:?} next_on_false", step.id),
-                target,
-                &graph,
-            )?;
+            require_target(&format!("step {:?} next_on_false", step.id), target, &graph)?;
         }
         if step.next_on_false.is_some() && step.component != "confirm" {
             return Err(invalid(format!(
@@ -481,7 +466,11 @@ fn condition_matches(condition: &Condition, context: &FlowContext) -> bool {
             && condition.equals.is_none()
             && condition.not_equals.is_none();
     };
-    if condition.equals.as_ref().is_some_and(|expected| value != expected) {
+    if condition
+        .equals
+        .as_ref()
+        .is_some_and(|expected| value != expected)
+    {
         return false;
     }
     if condition
@@ -508,7 +497,10 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-fn interpolate_map(args: &Map<String, Value>, context: &FlowContext) -> io::Result<Map<String, Value>> {
+fn interpolate_map(
+    args: &Map<String, Value>,
+    context: &FlowContext,
+) -> io::Result<Map<String, Value>> {
     args.iter()
         .map(|(key, value)| Ok((key.clone(), interpolate(value, context)?)))
         .collect()
@@ -543,9 +535,9 @@ fn interpolate_string(template: &str, context: &FlowContext) -> io::Result<Value
     while let Some(start) = remainder.find("${") {
         rendered.push_str(&remainder[..start]);
         let placeholder = &remainder[start + 2..];
-        let end = placeholder.find('}').ok_or_else(|| {
-            invalid(format!("unterminated flow interpolation in {template:?}"))
-        })?;
+        let end = placeholder
+            .find('}')
+            .ok_or_else(|| invalid(format!("unterminated flow interpolation in {template:?}")))?;
         let path = &placeholder[..end];
         let value = lookup(context, path)
             .ok_or_else(|| invalid(format!("unknown flow interpolation ${{{path}}}")))?;
@@ -581,7 +573,10 @@ fn lookup<'a>(context: &'a FlowContext, path: &str) -> Option<&'a Value> {
     let mut value = match root {
         "variables" => parts.next().and_then(|key| context.variables.get(key))?,
         "steps" => parts.next().and_then(|key| context.steps.get(key))?,
-        key => context.variables.get(key).or_else(|| context.steps.get(key))?,
+        key => context
+            .variables
+            .get(key)
+            .or_else(|| context.steps.get(key))?,
     };
     for part in parts {
         value = match value {
@@ -607,14 +602,7 @@ fn completed(
     variables: Map<String, Value>,
     steps: Map<String, Value>,
 ) -> io::Result<FlowExecution> {
-    terminal_report(
-        document,
-        FlowStatus::Completed,
-        0,
-        order,
-        variables,
-        steps,
-    )
+    terminal_report(document, FlowStatus::Completed, 0, order, variables, steps)
 }
 
 fn terminal_report(
@@ -642,11 +630,7 @@ fn terminal_report(
 fn plan_order(document: &FlowDocument, graph: &HashMap<String, usize>) -> Vec<String> {
     let mut order = Vec::new();
     let mut seen = HashSet::new();
-    let mut cursor = document
-        .start
-        .as_ref()
-        .map(|id| graph[id])
-        .unwrap_or(0);
+    let mut cursor = document.start.as_ref().map(|id| graph[id]).unwrap_or(0);
     while seen.insert(cursor) {
         let step = &document.steps[cursor];
         order.push(step.id.clone());

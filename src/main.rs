@@ -4,17 +4,17 @@
 //! Future milestones will move its reusable logic into the public SDK.
 
 mod catalog;
-mod config;
-mod config_cli;
-mod diagnostic;
-mod menu;
-mod layout;
-mod data;
 mod choice;
 mod choose;
-mod form;
+mod config;
+mod config_cli;
+mod data;
+mod diagnostic;
 mod flow;
+mod form;
 mod input;
+mod layout;
+mod menu;
 mod output;
 mod registry;
 mod runtime;
@@ -158,32 +158,28 @@ fn execute(command: Commands) -> io::Result<i32> {
                 form::FormResult::Cancelled => Ok(130),
             }
         }
-    Commands::Table(args) => {
-      let rows = table::collect_rows(&args)?;
-      if rows.is_empty() {
-        return Ok(1);
-      }
-      let state =
-        table::TableStateModel::new(rows, &args).map_err(|message| {
-          io::Error::new(io::ErrorKind::InvalidInput, message)
-        })?;
-      match table::table(&args, state)? {
-        table::TableResult::Accepted(outcome) => {
-          let stdout = io::stdout();
-          let mut writer = stdout.lock();
-          match table::write_outcome(&mut writer, &args, &outcome) {
-            Ok(()) => writer.flush()?,
-            Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {
-              return Ok(0)
+        Commands::Table(args) => {
+            let rows = table::collect_rows(&args)?;
+            if rows.is_empty() {
+                return Ok(1);
             }
-            Err(error) => return Err(error),
-          }
-          Ok(0)
+            let state = table::TableStateModel::new(rows, &args)
+                .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+            match table::table(&args, state)? {
+                table::TableResult::Accepted(outcome) => {
+                    let stdout = io::stdout();
+                    let mut writer = stdout.lock();
+                    match table::write_outcome(&mut writer, &args, &outcome) {
+                        Ok(()) => writer.flush()?,
+                        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(0),
+                        Err(error) => return Err(error),
+                    }
+                    Ok(0)
+                }
+                table::TableResult::NoMatch => Ok(1),
+                table::TableResult::Cancelled => Ok(130),
+            }
         }
-        table::TableResult::NoMatch => Ok(1),
-        table::TableResult::Cancelled => Ok(130),
-      }
-    }
 
         Commands::Registry(args) => {
             write_stdout(&catalog::registry_json(&args)?)?;
@@ -204,10 +200,23 @@ fn execute(command: Commands) -> io::Result<i32> {
                 execute(command)
             }
         }
-        Commands::Validate(args) | Commands::Check(args) => { write_stdout(&config_cli::validate(&args)?)?; Ok(0) }
-        Commands::Fmt(args) => { let (bytes, status) = config_cli::format_document(&args)?; write_stdout(&bytes)?; Ok(status) }
-        Commands::Convert(args) => { write_stdout(&config_cli::convert(&args)?)?; Ok(0) }
-        Commands::Explain(args) => { write_stdout(&config_cli::explain(&args)?)?; Ok(0) }
+        Commands::Validate(args) | Commands::Check(args) => {
+            write_stdout(&config_cli::validate(&args)?)?;
+            Ok(0)
+        }
+        Commands::Fmt(args) => {
+            let (bytes, status) = config_cli::format_document(&args)?;
+            write_stdout(&bytes)?;
+            Ok(status)
+        }
+        Commands::Convert(args) => {
+            write_stdout(&config_cli::convert(&args)?)?;
+            Ok(0)
+        }
+        Commands::Explain(args) => {
+            write_stdout(&config_cli::explain(&args)?)?;
+            Ok(0)
+        }
         Commands::Layout(args) => layout::run(&args),
         Commands::Menu(args) => match menu::run(&args)? {
             menu::MenuResult::Selected(value) => {

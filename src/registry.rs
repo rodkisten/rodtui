@@ -393,8 +393,6 @@ pub enum TableOutput {
     Index,
 }
 
-
-
 /// Terminal viewport behavior. Inline mode is deliberately the default.
 #[derive(Debug, Clone, Args)]
 pub struct ViewportArgs {

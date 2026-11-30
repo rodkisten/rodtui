@@ -429,7 +429,10 @@ pub fn write_outcome<W: Write>(
             let payload = if args.multi {
                 serde_json::Value::Array(records)
             } else {
-                records.into_iter().next().unwrap_or(serde_json::Value::Null)
+                records
+                    .into_iter()
+                    .next()
+                    .unwrap_or(serde_json::Value::Null)
             };
             writeln!(writer, "{}", serde_json::to_string(&payload)?)?;
         }
@@ -515,7 +518,11 @@ impl TableGeometry {
 
         Self {
             width,
-            height: args.viewport.height.unwrap_or(natural_height).max(minimum_height),
+            height: args
+                .viewport
+                .height
+                .unwrap_or(natural_height)
+                .max(minimum_height),
             col_widths,
             instructions,
         }

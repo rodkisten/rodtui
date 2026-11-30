@@ -1,0 +1,32 @@
+# Progresso de Implementação: Declarative Terminal UI Framework
+
+Branch: `feat/declarative-tui-framework`  
+Base: `main` (`c583415`)
+
+## Checklist Geral
+
+- [x] Auditoria inicial do repositório (`docs/architecture/current-state.md`)
+- [x] Documentação do roadmap futuro (`docs/roadmap/future.md`)
+- [x] Baseline de formatação (`cargo fmt`) e lockfile (`Cargo.lock`) alinhados ao CI
+- [ ] Representação intermediária unificada (IR declarativa + JSON/YAML + validação)
+- [ ] Composition Engine (`--emit`, `--render`, `--static`, NDJSON via stdin/pipes)
+- [ ] Layout Engine (`row`, `column`, `block`, `center`, `grid`, `stack`, `split`, `spacer`, constraints)
+- [ ] Sistema de estilos compartilhado, tokens semânticos, temas e utility classes
+- [ ] Cobertura completa dos widgets nativos do Ratatui 0.30.2 (CLI + YAML + JSON + `--emit` + testes)
+- [ ] Evolução do Fuzzy Finder (`choose`/`menu`) e compatibilidade documentada (`fzf.md`, `gum.md`)
+- [ ] Preview Engine reutilizável (cancelamento, timeout, limites, debounce, scroll, wrap)
+- [ ] Interaction Engine unificado (eventos, ações, `--bind`, focus manager)
+- [ ] State Engine unificado (store, bindings, computed via `jaq`, renderização condicional)
+- [ ] Data Sources declarativos reutilizáveis (`static`, `stdin`, `file`, `command`, `state` + `jaq`)
+- [ ] Componentes compostos sobre primitivas públicas + slots básicos
+- [ ] Terminal capabilities (`terminal capabilities --json`, `--viewport`, fallback de cores)
+- [ ] Developer Experience (`components`, `describe`, `schema`, `validate`, `examples`, `kitchen-sink`, `render`, `init`, completions)
+- [ ] Kitchen Sink interativo e exemplos executáveis (`examples/composition/`)
+- [ ] Validação completa, documentação final e atualização da PR
+
+## Registro de Checkpoints
+
+### 2026-11-30 · Auditoria inicial e baseline
+- Inspecionados todos os módulos em `src/`, testes em `tests/`, workflows em `.github/workflows/` e exemplos em `examples/`.
+- Verificado que `cargo test --workspace`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo fmt --all -- --check` e os 3 scripts PTY (`choose_pty.py`, `forms_pty.py`, `flow_pty.py`) passam no baseline.
+- Documentado o estado atual em [current-state.md](architecture/current-state.md) e o escopo adiado em [future.md](roadmap/future.md).

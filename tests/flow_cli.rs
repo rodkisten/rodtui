@@ -67,7 +67,10 @@ fn flow_shares_values_interpolates_and_preserves_component_results() {
     );
     let report = report(&output);
     assert_eq!(report["status"], "completed");
-    assert_eq!(report["order"], serde_json::json!(["release", "action", "approval"]));
+    assert_eq!(
+        report["order"],
+        serde_json::json!(["release", "action", "approval"])
+    );
     assert_eq!(report["variables"]["release"]["value"], "v1.2.3");
     assert_eq!(report["steps"]["action"]["value"], "Deploy");
     assert_eq!(report["steps"]["approval"]["confirmed"], true);
@@ -101,7 +104,10 @@ fn negative_confirmation_can_branch_instead_of_rejecting_the_flow() {
     let output = run(&["flow", "-"], document);
     assert!(output.status.success());
     let report = report(&output);
-    assert_eq!(report["order"], serde_json::json!(["approval", "reason", "done"]));
+    assert_eq!(
+        report["order"],
+        serde_json::json!(["approval", "reason", "done"])
+    );
     assert_eq!(report["steps"]["approval"]["confirmed"], false);
 }
 
@@ -176,7 +182,10 @@ fn dry_run_validates_graph_and_transition_limit_stops_cycles() {
     let dry = run(&["flow", "--dry-run", "-"], plan.clone());
     assert!(dry.status.success());
     assert_eq!(report(&dry)["status"], "planned");
-    assert_eq!(report(&dry)["order"], serde_json::json!(["first", "second"]));
+    assert_eq!(
+        report(&dry)["order"],
+        serde_json::json!(["first", "second"])
+    );
 
     let cycled = serde_json::json!({
         "version": 1,
