@@ -1,0 +1,2201 @@
+//! Unified declarative layout solver and Ratatui widget renderer.
+//!
+//! Renders any [`AppDocument`] or [`ComponentSpec`] into a Ratatui [`Frame`],
+//! supporting both deterministic static output (`TestBackend` snapshots and
+//! `--static` pipelines) and interactive terminal sessions (`TerminalSession`).
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io,
+};
+
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use ratatui::{
+    backend::TestBackend,
+    buffer::Buffer,
+    layout::{Alignment, Constraint, Direction, Flex, Layout, Rect},
+    style::{Color, Modifier, Style},
+    symbols::Marker,
+    text::{Line, Span},
+    widgets::{
+        calendar::{CalendarEventStore, Monthly},
+        canvas::{Canvas, Circle, Line as CanvasLine, Map, MapResolution, Points, Rectangle},
+        Axis, Bar, BarChart, Block, Borders, Chart, Clear, Dataset, Fill, Gauge, GraphType,
+        LegendPosition, LineGauge, List, ListItem, ListState, Paragraph, Row, Scrollbar,
+        ScrollbarOrientation, ScrollbarState, Sparkline, Table, TableState, Tabs, Wrap,
+    },
+    Frame, Terminal,
+};
+use serde_json::Value;
+use unicode_width::UnicodeWidthStr;
+
+use crate::{
+    ir::{
+        AppDocument, ComponentSpec, LayoutDirection, OverflowMode, SizeConstraint, VisibilitySpec,
+    },
+    style::{resolve_color, BorderStyleKind, ColorSupport, ResolvedStyle, ThemeName},
+    terminal_session::TerminalSession,
+};
+
+/// Viewport sizing mode for rendering a declarative UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ViewportMode {
+    #[default]
+    Auto,
+    Inline,
+    Fixed(u16),
+    Fullscreen,
+}
+
+impl ViewportMode {
+    /// Parse `--viewport` values: `inline`, `fullscreen`, `auto`, or `fixed:N`.
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let s = raw.trim().to_ascii_lowercase();
+        if s == "auto" {
+            return Ok(Self::Auto);
+        }
+        if s == "inline" {
+            return Ok(Self::Inline);
+        }
+        if s == "fullscreen" {
+            return Ok(Self::Fullscreen);
+        }
+        if let Some(n) = s.strip_prefix("fixed:") {
+            let h = n
+                .trim()
+                .parse::<u16>()
+                .map_err(|_| format!("invalid fixed viewport height in {raw:?}"))?;
+            return Ok(Self::Fixed(h.max(1)));
+        }
+        Err(format!(
+            "unknown viewport mode {raw:?}; expected inline, fixed:N, fullscreen, or auto"
+        ))
+    }
+}
+
+/// Interactive runtime state kept separate from the immutable [`AppDocument`].
+#[derive(Debug, Default)]
+pub struct UiRuntimeState {
+    pub state: BTreeMap<String, Value>,
+    pub computed: BTreeMap<String, Value>,
+    pub focus: usize,
+    pub selections: Vec<usize>,
+    pub multi_selected: Vec<BTreeSet<usize>>,
+    pub lengths: Vec<usize>,
+    pub visible_focus_ids: Vec<usize>,
+    pub id_to_focus: BTreeMap<String, usize>,
+    pub widget_values: Vec<Vec<String>>,
+    pub scroll_offsets: Vec<usize>,
+    pub status_message: Option<String>,
+}
+
+impl UiRuntimeState {
+    pub fn from_document(doc: &AppDocument) -> Self {
+        let mut rt = Self {
+            state: doc.state.clone(),
+            ..Default::default()
+        };
+        rt.collect_focusables(&doc.root);
+        rt
+    }
+
+    fn collect_focusables(&mut self, node: &ComponentSpec) {
+        if is_focusable_kind(&node.kind) {
+            let idx = self.lengths.len();
+            let items = focusable_items(node);
+            let len = items.len().max(1);
+            let initial = node
+                .props
+                .get("selected")
+                .and_then(Value::as_u64)
+                .map(|v| (v as usize).min(len.saturating_sub(1)))
+                .unwrap_or(0);
+            if let Some(id) = &node.id {
+                self.id_to_focus.insert(id.clone(), idx);
+            }
+            self.lengths.push(len);
+            self.selections.push(initial);
+            self.multi_selected.push(BTreeSet::new());
+            self.widget_values.push(items);
+            self.scroll_offsets.push(0);
+        }
+        for slot in node.slots.values() {
+            self.collect_focusables(slot);
+        }
+        for child in &node.children {
+            self.collect_focusables(child);
+        }
+    }
+
+    fn count_focusables(node: &ComponentSpec) -> usize {
+        let own = usize::from(is_focusable_kind(&node.kind));
+        let slots: usize = node.slots.values().map(|s| Self::count_focusables(s)).sum();
+        let children: usize = node.children.iter().map(Self::count_focusables).sum();
+        own + slots + children
+    }
+
+    pub fn cycle_focus(&mut self, backwards: bool) {
+        if self.visible_focus_ids.is_empty() {
+            return;
+        }
+        let len = self.visible_focus_ids.len();
+        let pos = self
+            .visible_focus_ids
+            .iter()
+            .position(|idx| *idx == self.focus)
+            .unwrap_or(0);
+        self.focus = self.visible_focus_ids[if backwards {
+            (pos + len - 1) % len
+        } else {
+            (pos + 1) % len
+        }];
+    }
+
+    pub fn move_selection(&mut self, delta: isize) {
+        if self.lengths.is_empty() || self.focus >= self.lengths.len() {
+            return;
+        }
+        let len = self.lengths[self.focus];
+        if len == 0 {
+            return;
+        }
+        let current = self.selections[self.focus] as isize;
+        let next = (current + delta).clamp(0, (len - 1) as isize) as usize;
+        self.selections[self.focus] = next;
+    }
+
+    pub fn toggle_current_multi(&mut self) {
+        if self.focus >= self.selections.len() {
+            return;
+        }
+        let sel = self.selections[self.focus];
+        let set = &mut self.multi_selected[self.focus];
+        if !set.remove(&sel) {
+            set.insert(sel);
+        }
+    }
+}
+
+fn is_focusable_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "list" | "table" | "tabs" | "select" | "multi_select" | "checkbox" | "radio" | "button"
+    )
+}
+
+fn focusable_items(node: &ComponentSpec) -> Vec<String> {
+    match node.kind.as_str() {
+        "list" | "select" | "multi_select" | "radio" => node
+            .props
+            .get("items")
+            .or_else(|| node.props.get("options"))
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().map(value_to_string).collect())
+            .unwrap_or_default(),
+        "table" => node
+            .props
+            .get("rows")
+            .and_then(Value::as_array)
+            .map(|rows| {
+                rows.iter()
+                    .map(|r| {
+                        r.as_array()
+                            .map(|cells| {
+                                cells
+                                    .iter()
+                                    .map(value_to_string)
+                                    .collect::<Vec<_>>()
+                                    .join(" · ")
+                            })
+                            .unwrap_or_else(|| value_to_string(r))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        "tabs" => node
+            .props
+            .get("titles")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().map(value_to_string).collect())
+            .unwrap_or_default(),
+        "checkbox" | "button" => vec![prop_str(node, "label").unwrap_or_default()],
+        _ => Vec::new(),
+    }
+}
+
+/// Render an [`AppDocument`] deterministically into a plain or ANSI string via `TestBackend`.
+pub fn render_static(
+    doc: &AppDocument,
+    width: u16,
+    height: u16,
+    ansi: bool,
+    support: ColorSupport,
+) -> io::Result<String> {
+    let w = width.max(1);
+    let h = height.max(1);
+    let backend = TestBackend::new(w, h);
+    let Ok(mut terminal) = Terminal::new(backend);
+    let mut rt = UiRuntimeState::from_document(doc);
+    let base_theme = doc.theme.unwrap_or_default();
+
+    let Ok(_) = terminal.draw(|frame| {
+        rt.visible_focus_ids.clear();
+        let mut cursor = 0;
+        render_component(
+            frame,
+            frame.area(),
+            &doc.root,
+            Style::default(),
+            base_theme,
+            support,
+            &mut rt,
+            &mut cursor,
+        );
+    });
+
+    Ok(buffer_to_string(terminal.backend().buffer(), ansi))
+}
+
+/// Convert a Ratatui [`Buffer`] to a deterministic line-delimited string.
+pub fn buffer_to_string(buffer: &Buffer, ansi: bool) -> String {
+    let area = buffer.area();
+    let mut lines = Vec::with_capacity(usize::from(area.height));
+    for y in area.top()..area.bottom() {
+        let mut line = String::new();
+        let mut prev_style = Style::default();
+        let mut styled = false;
+        for x in area.left()..area.right() {
+            let cell = &buffer[(x, y)];
+            if ansi && cell.style() != prev_style {
+                if styled {
+                    line.push_str("\x1b[0m");
+                }
+                let seq = style_to_ansi(cell.style());
+                if !seq.is_empty() {
+                    line.push_str(&seq);
+                    styled = true;
+                } else {
+                    styled = false;
+                }
+                prev_style = cell.style();
+            }
+            line.push_str(cell.symbol());
+        }
+        if ansi && styled {
+            line.push_str("\x1b[0m");
+            lines.push(line);
+        } else {
+            lines.push(line.trim_end().to_owned());
+        }
+    }
+    lines.join("\n")
+}
+
+fn style_to_ansi(style: Style) -> String {
+    let mut codes = Vec::new();
+    if style.add_modifier.contains(Modifier::BOLD) {
+        codes.push("1".to_owned());
+    }
+    if style.add_modifier.contains(Modifier::DIM) {
+        codes.push("2".to_owned());
+    }
+    if style.add_modifier.contains(Modifier::ITALIC) {
+        codes.push("3".to_owned());
+    }
+    if style.add_modifier.contains(Modifier::UNDERLINED) {
+        codes.push("4".to_owned());
+    }
+    if style.add_modifier.contains(Modifier::REVERSED) {
+        codes.push("7".to_owned());
+    }
+    if let Some(fg) = style.fg {
+        if let Some(code) = color_to_sgr(fg, true) {
+            codes.push(code);
+        }
+    }
+    if let Some(bg) = style.bg {
+        if let Some(code) = color_to_sgr(bg, false) {
+            codes.push(code);
+        }
+    }
+    if codes.is_empty() {
+        String::new()
+    } else {
+        format!("\x1b[{}m", codes.join(";"))
+    }
+}
+
+fn color_to_sgr(color: Color, fg: bool) -> Option<String> {
+    let base = if fg { 30 } else { 40 };
+    let bright = if fg { 90 } else { 100 };
+    match color {
+        Color::Reset => None,
+        Color::Black => Some(base.to_string()),
+        Color::Red => Some((base + 1).to_string()),
+        Color::Green => Some((base + 2).to_string()),
+        Color::Yellow => Some((base + 3).to_string()),
+        Color::Blue => Some((base + 4).to_string()),
+        Color::Magenta => Some((base + 5).to_string()),
+        Color::Cyan => Some((base + 6).to_string()),
+        Color::Gray => Some((base + 7).to_string()),
+        Color::DarkGray => Some(bright.to_string()),
+        Color::LightRed => Some((bright + 1).to_string()),
+        Color::LightGreen => Some((bright + 2).to_string()),
+        Color::LightYellow => Some((bright + 3).to_string()),
+        Color::LightBlue => Some((bright + 4).to_string()),
+        Color::LightMagenta => Some((bright + 5).to_string()),
+        Color::LightCyan => Some((bright + 6).to_string()),
+        Color::White => Some((bright + 7).to_string()),
+        Color::Indexed(i) => Some(format!("{};5;{i}", if fg { 38 } else { 48 })),
+        Color::Rgb(r, g, b) => Some(format!("{};2;{r};{g};{b}", if fg { 38 } else { 48 })),
+    }
+}
+
+/// Compute a conservative intrinsic height in terminal rows for inline viewports.
+pub fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
+    if let Some(SizeConstraint::Fixed(h)) = node.layout.height {
+        return h.max(1);
+    }
+    let resolved = ResolvedStyle::resolve(
+        &node.style,
+        Style::default(),
+        ThemeName::Default,
+        ColorSupport::TrueColor,
+    )
+    .unwrap_or_else(|_| ResolvedStyle {
+        style: Style::default(),
+        border: BorderStyleKind::None,
+        borders: Borders::NONE,
+        border_style: Style::default(),
+        border_title: None,
+        title_align: Alignment::Left,
+        padding: Default::default(),
+        margin: Default::default(),
+        align: Alignment::Left,
+        gap_override: None,
+        full_width: false,
+        full_height: false,
+        wrap: None,
+        theme: ThemeName::Default.palette(),
+    });
+    let (pt, _, pb, _) = resolved.padding.edges();
+    let (mt, _, mb, _) = resolved.margin.edges();
+    let border_rows = if resolved.border != BorderStyleKind::None {
+        u16::from(resolved.borders.intersects(Borders::TOP))
+            + u16::from(resolved.borders.intersects(Borders::BOTTOM))
+    } else {
+        0
+    };
+    let chrome = pt
+        .saturating_add(pb)
+        .saturating_add(mt)
+        .saturating_add(mb)
+        .saturating_add(border_rows);
+    let inner_w = width.saturating_sub(4).max(1);
+
+    let content_h = match node.kind.as_str() {
+        "text" => {
+            let text = prop_str(node, "content")
+                .or_else(|| prop_str(node, "text"))
+                .unwrap_or_default();
+            if text.is_empty() {
+                1
+            } else {
+                text.lines()
+                    .map(|l| (UnicodeWidthStr::width(l).max(1)).div_ceil(usize::from(inner_w)))
+                    .sum::<usize>()
+                    .max(1) as u16
+            }
+        }
+        "gauge" | "line_gauge" | "separator" | "badge" | "status" | "spinner" | "button"
+        | "checkbox" | "tabs" | "statusbar" | "keybindings" | "input" => 1,
+        "alert" => {
+            let msg = prop_str(node, "message").unwrap_or_default();
+            if prop_str(node, "title").is_some() && !msg.is_empty() {
+                2
+            } else {
+                1
+            }
+        }
+        "radio" | "select" | "multi_select" | "list" => {
+            let len = node
+                .props
+                .get("items")
+                .or_else(|| node.props.get("options"))
+                .and_then(Value::as_array)
+                .map(|a| a.len())
+                .unwrap_or(1);
+            (len as u16).clamp(1, 10)
+        }
+        "table" => {
+            let rows = node
+                .props
+                .get("rows")
+                .and_then(Value::as_array)
+                .map(|a| a.len())
+                .unwrap_or(1);
+            (rows as u16).saturating_add(2).clamp(3, 12)
+        }
+        "sparkline" => 3,
+        "bar_chart" | "chart" | "canvas" => 10,
+        "calendar" => 9,
+        "column" | "block" => {
+            let gap = resolved.gap_override.or(node.layout.gap).unwrap_or(0);
+            let sum: u16 = node
+                .children
+                .iter()
+                .map(|c| intrinsic_height(c, inner_w))
+                .fold(0u16, |acc, h| acc.saturating_add(h));
+            let gaps = gap.saturating_mul(node.children.len().saturating_sub(1) as u16);
+            sum.saturating_add(gaps).max(1)
+        }
+        "row" | "split" | "center" | "stack" => node
+            .children
+            .iter()
+            .map(|c| intrinsic_height(c, inner_w))
+            .max()
+            .unwrap_or(1),
+        "grid" => {
+            let cols = node.layout.columns.unwrap_or(2).max(1) as usize;
+            let rows = node.children.len().div_ceil(cols).max(1);
+            let max_child = node
+                .children
+                .iter()
+                .map(|c| intrinsic_height(c, inner_w))
+                .max()
+                .unwrap_or(1);
+            max_child.saturating_mul(rows as u16)
+        }
+        _ => 3,
+    };
+
+    let mut total = content_h.saturating_add(chrome);
+    if let Some(min_h) = node.layout.min_height {
+        total = total.max(min_h);
+    }
+    if let Some(max_h) = node.layout.max_height {
+        total = total.min(max_h);
+    }
+    total.max(1)
+}
+
+/// Run an [`AppDocument`] interactively in a terminal viewport (inline, fixed, fullscreen, or auto).
+pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<i32> {
+    let (term_w, term_h) = crossterm::terminal::size().unwrap_or((80, 24));
+    let (fullscreen, inline_h) = match viewport {
+        ViewportMode::Fullscreen => (true, term_h),
+        ViewportMode::Fixed(h) => (false, h.min(term_h.max(1))),
+        ViewportMode::Inline | ViewportMode::Auto => {
+            let natural = intrinsic_height(&doc.root, term_w);
+            (false, natural.min(term_h.max(1)))
+        }
+    };
+
+    let mut session = TerminalSession::new(
+        fullscreen,
+        inline_h,
+        "interactive rendering requires a controlling terminal; pass --static to render to stdout",
+    )?;
+    let support = ColorSupport::detect();
+    let base_theme = doc.theme.unwrap_or_default();
+    let mut rt = UiRuntimeState::from_document(doc);
+
+    loop {
+        session.terminal.draw(|frame| {
+            rt.visible_focus_ids.clear();
+            let mut cursor = 0;
+            render_component(
+                frame,
+                frame.area(),
+                &doc.root,
+                Style::default(),
+                base_theme,
+                support,
+                &mut rt,
+                &mut cursor,
+            );
+            if !rt.visible_focus_ids.contains(&rt.focus) {
+                if let Some(&first) = rt.visible_focus_ids.first() {
+                    rt.focus = first;
+                }
+            }
+        })?;
+
+        match event::read()? {
+            Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
+                if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                    return Ok(130);
+                }
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => return Ok(0),
+                    KeyCode::Tab => rt.cycle_focus(key.modifiers.contains(KeyModifiers::SHIFT)),
+                    KeyCode::BackTab => rt.cycle_focus(true),
+                    KeyCode::Up | KeyCode::Left | KeyCode::Char('k') => rt.move_selection(-1),
+                    KeyCode::Down | KeyCode::Right | KeyCode::Char('j') => rt.move_selection(1),
+                    KeyCode::Char(' ') => rt.toggle_current_multi(),
+                    KeyCode::Enter => return Ok(0),
+                    _ => {}
+                }
+            }
+            Event::Resize(_, _) => {}
+            _ => {}
+        }
+    }
+}
+
+/// Apply margin and min/max clamping safely without underflow or out-of-bounds rects.
+fn apply_box_constraints(area: Rect, node: &ComponentSpec, style: &ResolvedStyle) -> Rect {
+    if area.width == 0 || area.height == 0 {
+        return Rect::ZERO;
+    }
+    let margin = node.layout.margin.unwrap_or(style.margin);
+    let (mt, mr, mb, ml) = margin.edges();
+    let x = area.x.saturating_add(ml);
+    let y = area.y.saturating_add(mt);
+    let mut w = area.width.saturating_sub(ml.saturating_add(mr));
+    let mut h = area.height.saturating_sub(mt.saturating_add(mb));
+    if let Some(min_w) = node.layout.min_width {
+        w = w.max(min_w).min(area.width);
+    }
+    if let Some(max_w) = node.layout.max_width {
+        w = w.min(max_w);
+    }
+    if let Some(min_h) = node.layout.min_height {
+        h = h.max(min_h).min(area.height);
+    }
+    if let Some(max_h) = node.layout.max_height {
+        h = h.min(max_h);
+    }
+    if w == 0 || h == 0 || x >= area.right() || y >= area.bottom() {
+        return Rect::ZERO;
+    }
+    Rect::new(x, y, w.min(area.right() - x), h.min(area.bottom() - y))
+}
+
+fn is_visible(node: &ComponentSpec, rt: &UiRuntimeState) -> bool {
+    if let Some(when_expr) = &node.layout.when {
+        if !eval_truthy(when_expr, rt) {
+            return false;
+        }
+    }
+    match &node.layout.visible {
+        None => true,
+        Some(VisibilitySpec::Literal(v)) => *v,
+        Some(VisibilitySpec::Expression(expr)) => eval_truthy(expr, rt),
+    }
+}
+
+fn eval_truthy(expr: &str, rt: &UiRuntimeState) -> bool {
+    let trimmed = expr.trim();
+    if let Some(neg) = trimmed.strip_prefix('!') {
+        return !eval_truthy(neg, rt);
+    }
+    match resolve_state_ref(trimmed, rt) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Null) | None => false,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
+        Some(Value::String(s)) => !s.is_empty() && s != "false",
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+    }
+}
+
+/// Resolve `$state.path` or `$computed.path` references without cloning.
+pub fn resolve_state_ref<'a>(reference: &str, rt: &'a UiRuntimeState) -> Option<&'a Value> {
+    if let Some(path) = reference.strip_prefix("$state.") {
+        return lookup_dot_map(&rt.state, path);
+    }
+    if let Some(path) = reference.strip_prefix("$computed.") {
+        return lookup_dot_map(&rt.computed, path);
+    }
+    None
+}
+
+fn lookup_dot_map<'a>(root: &'a BTreeMap<String, Value>, path: &str) -> Option<&'a Value> {
+    let mut parts = path.split('.');
+    let mut current = root.get(parts.next()?)?;
+    for seg in parts {
+        current = if current.is_array() {
+            current.get(seg.parse::<usize>().ok()?)?
+        } else {
+            current.get(seg)?
+        };
+    }
+    Some(current)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_component(
+    frame: &mut Frame<'_>,
+    raw_area: Rect,
+    node: &ComponentSpec,
+    inherited: Style,
+    base_theme: ThemeName,
+    support: ColorSupport,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
+    if !is_visible(node, rt) {
+        *cursor += UiRuntimeState::count_focusables(node);
+        return;
+    }
+    let resolved = match ResolvedStyle::resolve(&node.style, inherited, base_theme, support) {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    let area = apply_box_constraints(raw_area, node, &resolved);
+    if area.width == 0 || area.height == 0 {
+        *cursor += UiRuntimeState::count_focusables(node);
+        return;
+    }
+
+    // Wrap with Block chrome when border or padding is requested on any non-block component,
+    // or when the component itself is `block`.
+    let has_chrome = node.kind == "block"
+        || resolved.border != BorderStyleKind::None
+        || resolved.padding.edges() != (0, 0, 0, 0);
+
+    let inner = if has_chrome && node.kind != "clear" && node.kind != "fill" {
+        let mut block = Block::default()
+            .style(resolved.style)
+            .padding(resolved.padding.to_padding());
+        if let Some(border_type) = resolved.border.to_ratatui() {
+            block = block
+                .borders(resolved.borders)
+                .border_type(border_type)
+                .border_style(resolved.border_style);
+        }
+        if let Some(title) = &resolved.border_title {
+            block = block.title(Line::from(title.as_str()).alignment(resolved.title_align));
+        } else if let Some(title) = prop_str(node, "title") {
+            if node.kind == "block" {
+                block = block.title(Line::from(title).alignment(resolved.title_align));
+            }
+        }
+        let inner_area = block.inner(area);
+        frame.render_widget(block, area);
+        inner_area
+    } else {
+        area
+    };
+
+    if inner.width == 0 || inner.height == 0 {
+        *cursor += UiRuntimeState::count_focusables(node);
+        return;
+    }
+
+    match node.kind.as_str() {
+        "row" | "column" | "block" | "split" => {
+            let dir = if node.kind == "row" {
+                Direction::Horizontal
+            } else if node.kind == "split" {
+                node.layout
+                    .direction
+                    .map(Into::into)
+                    .unwrap_or(Direction::Horizontal)
+            } else {
+                node.layout
+                    .direction
+                    .map(Into::into)
+                    .unwrap_or(Direction::Vertical)
+            };
+            render_linear(
+                frame,
+                inner,
+                node,
+                dir,
+                resolved.style,
+                resolved.gap_override.or(node.layout.gap).unwrap_or(0),
+                base_theme,
+                support,
+                rt,
+                cursor,
+            );
+        }
+        "center" => render_center(
+            frame,
+            inner,
+            node,
+            resolved.style,
+            base_theme,
+            support,
+            rt,
+            cursor,
+        ),
+        "grid" => render_grid(
+            frame,
+            inner,
+            node,
+            resolved.style,
+            resolved.gap_override.or(node.layout.gap).unwrap_or(0),
+            base_theme,
+            support,
+            rt,
+            cursor,
+        ),
+        "stack" => {
+            for child in &node.children {
+                render_component(
+                    frame,
+                    inner,
+                    child,
+                    resolved.style,
+                    base_theme,
+                    support,
+                    rt,
+                    cursor,
+                );
+            }
+        }
+        "spacer" => {}
+        "clear" => frame.render_widget(Clear, inner),
+        "fill" => {
+            let symbol = prop_str(node, "symbol").unwrap_or_else(|| " ".into());
+            frame.render_widget(Fill::new(symbol).style(resolved.style), inner);
+        }
+        "separator" => {
+            let vertical = matches!(node.layout.direction, Some(LayoutDirection::Column));
+            let glyph = prop_str(node, "symbol").unwrap_or_else(|| {
+                if vertical {
+                    "│".into()
+                } else {
+                    "─".into()
+                }
+            });
+            if vertical {
+                let rows: Vec<Line> = (0..inner.height)
+                    .map(|_| Line::from(glyph.as_str()))
+                    .collect();
+                frame.render_widget(Paragraph::new(rows).style(resolved.style), inner);
+            } else {
+                let text = glyph.repeat(usize::from(inner.width));
+                frame.render_widget(Paragraph::new(text).style(resolved.style), inner);
+            }
+        }
+        "text" => {
+            let content = resolve_prop_text(node, "content", rt)
+                .or_else(|| resolve_prop_text(node, "text", rt))
+                .unwrap_or_default();
+            let wrap_enabled = resolved
+                .wrap
+                .or_else(|| node.props.get("wrap").and_then(Value::as_bool))
+                .unwrap_or(!matches!(
+                    node.layout.overflow,
+                    Some(OverflowMode::Clip | OverflowMode::Ellipsis)
+                ));
+            let rendered_text = if matches!(node.layout.overflow, Some(OverflowMode::Ellipsis)) {
+                truncate_to_width(&content, usize::from(inner.width))
+            } else {
+                content
+            };
+            let mut p = Paragraph::new(rendered_text)
+                .style(resolved.style)
+                .alignment(resolved.align);
+            if wrap_enabled {
+                p = p.wrap(Wrap { trim: false });
+            }
+            frame.render_widget(p, inner);
+        }
+        "gauge" => render_gauge(frame, inner, node, &resolved, rt),
+        "line_gauge" => render_line_gauge(frame, inner, node, &resolved, rt),
+        "sparkline" => render_sparkline(frame, inner, node, &resolved, rt),
+        "bar_chart" => render_bar_chart(frame, inner, node, &resolved),
+        "chart" => render_chart(frame, inner, node, &resolved),
+        "calendar" => render_calendar(frame, inner, node, &resolved),
+        "canvas" => render_canvas(frame, inner, node, &resolved),
+        "scrollbar" => render_scrollbar(frame, inner, node, &resolved),
+        "list" | "select" | "multi_select" => {
+            render_list(frame, inner, node, &resolved, rt, cursor)
+        }
+        "table" => render_table(frame, inner, node, &resolved, rt, cursor),
+        "tabs" => render_tabs(frame, inner, node, &resolved, rt, cursor),
+        "badge" => {
+            let text = resolve_prop_text(node, "text", rt)
+                .or_else(|| resolve_prop_text(node, "label", rt))
+                .unwrap_or_default();
+            let fg = resolved.style.fg.unwrap_or(resolved.theme.primary);
+            let badge_style = Style::default()
+                .fg(Color::Black)
+                .bg(fg)
+                .add_modifier(Modifier::BOLD);
+            frame.render_widget(
+                Paragraph::new(format!(" {text} ")).style(badge_style),
+                inner,
+            );
+        }
+        "status" => {
+            let label = resolve_prop_text(node, "label", rt).unwrap_or_default();
+            let kind = prop_str(node, "state").unwrap_or_else(|| "info".into());
+            let (sym, color) = match kind.as_str() {
+                "success" => ("✓", resolved.theme.success),
+                "warning" => ("◉", resolved.theme.warning),
+                "error" | "destructive" => ("✖", resolved.theme.destructive),
+                "muted" | "neutral" => ("○", resolved.theme.muted),
+                _ => ("●", resolved.theme.info),
+            };
+            frame.render_widget(
+                Paragraph::new(format!("{sym} {label}")).style(resolved.style.fg(color)),
+                inner,
+            );
+        }
+        "alert" => {
+            let title = resolve_prop_text(node, "title", rt);
+            let msg = resolve_prop_text(node, "message", rt)
+                .or_else(|| resolve_prop_text(node, "text", rt))
+                .unwrap_or_default();
+            let body = match title {
+                Some(t) if !msg.is_empty() => format!("{t}\n{msg}"),
+                Some(t) => t,
+                None => msg,
+            };
+            frame.render_widget(
+                Paragraph::new(body)
+                    .style(resolved.style)
+                    .wrap(Wrap { trim: false }),
+                inner,
+            );
+        }
+        "spinner" => {
+            let frame_idx = node.props.get("frame").and_then(Value::as_u64).unwrap_or(0) as usize;
+            const FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+            let glyph = FRAMES[frame_idx % FRAMES.len()];
+            let label = resolve_prop_text(node, "label", rt).unwrap_or_default();
+            let text = if label.is_empty() {
+                glyph.to_owned()
+            } else {
+                format!("{glyph} {label}")
+            };
+            frame.render_widget(
+                Paragraph::new(text).style(resolved.style.fg(resolved.theme.primary)),
+                inner,
+            );
+        }
+        "checkbox" => {
+            let label = resolve_prop_text(node, "label", rt).unwrap_or_default();
+            let idx = *cursor;
+            *cursor += 1;
+            rt.visible_focus_ids.push(idx);
+            let checked = rt.multi_selected.get(idx).is_some_and(|s| s.contains(&0))
+                || node
+                    .props
+                    .get("checked")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+            let mark = if checked { "[x]" } else { "[ ]" };
+            let style = if rt.focus == idx {
+                resolved.style.add_modifier(Modifier::BOLD)
+            } else {
+                resolved.style
+            };
+            frame.render_widget(
+                Paragraph::new(format!("{mark} {label}")).style(style),
+                inner,
+            );
+        }
+        "radio" => render_radio(frame, inner, node, &resolved, rt, cursor),
+        "button" => {
+            let label = resolve_prop_text(node, "label", rt).unwrap_or_default();
+            let idx = *cursor;
+            *cursor += 1;
+            rt.visible_focus_ids.push(idx);
+            let style = if rt.focus == idx {
+                Style::default()
+                    .fg(resolved.theme.selected_fg)
+                    .bg(resolved.theme.selected_bg)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                resolved.style
+            };
+            frame.render_widget(
+                Paragraph::new(format!(" [ {label} ] "))
+                    .alignment(Alignment::Center)
+                    .style(style),
+                inner,
+            );
+        }
+        "statusbar" => render_statusbar(frame, inner, node, &resolved),
+        "keybindings" => render_keybindings(frame, inner, node, &resolved),
+        "dialog" => render_dialog(
+            frame, inner, node, &resolved, base_theme, support, rt, cursor,
+        ),
+        "input" | "textarea" => render_text_input_box(frame, inner, node, &resolved, rt),
+        "details" => {
+            let src = prop_str(node, "source").unwrap_or_default();
+            let text = rt
+                .id_to_focus
+                .get(&src)
+                .and_then(|idx| {
+                    let sel = rt.selections.get(*idx).copied().unwrap_or(0);
+                    rt.widget_values.get(*idx).and_then(|v| v.get(sel))
+                })
+                .map(String::as_str)
+                .unwrap_or("");
+            frame.render_widget(
+                Paragraph::new(text)
+                    .style(resolved.style)
+                    .wrap(Wrap { trim: false }),
+                inner,
+            );
+        }
+        "view" => {
+            let src = prop_str(node, "source").unwrap_or_default();
+            let active = rt
+                .id_to_focus
+                .get(&src)
+                .and_then(|idx| rt.selections.get(*idx).copied())
+                .unwrap_or(0);
+            for (i, child) in node.children.iter().enumerate() {
+                if i == active {
+                    render_component(
+                        frame,
+                        inner,
+                        child,
+                        resolved.style,
+                        base_theme,
+                        support,
+                        rt,
+                        cursor,
+                    );
+                } else {
+                    *cursor += UiRuntimeState::count_focusables(child);
+                }
+            }
+        }
+        _ => {
+            // Fallback for choose/confirm/menu/command_palette rendered inside layouts.
+            let title = prop_str(node, "title").unwrap_or_else(|| node.kind.clone());
+            frame.render_widget(Paragraph::new(title).style(resolved.style), inner);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_linear(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    direction: Direction,
+    inherited: Style,
+    gap: u16,
+    base_theme: ThemeName,
+    support: ColorSupport,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
+    if node.children.is_empty() {
+        return;
+    }
+    let visible: Vec<bool> = node.children.iter().map(|c| is_visible(c, rt)).collect();
+    let available = if direction == Direction::Horizontal {
+        area.width
+    } else {
+        area.height
+    };
+    let mut constraints = Vec::new();
+    let mut visible_idx = 0usize;
+    for (child, &show) in node.children.iter().zip(&visible) {
+        if !show {
+            continue;
+        }
+        let explicit =
+            node.layout
+                .sizes
+                .get(visible_idx)
+                .or(if direction == Direction::Horizontal {
+                    child.layout.width.as_ref()
+                } else {
+                    child.layout.height.as_ref()
+                });
+        let constraint = match explicit {
+            Some(c) => c.to_ratatui(available),
+            None if direction == Direction::Vertical && is_intrinsically_sized(child) => {
+                Constraint::Length(intrinsic_height(child, area.width))
+            }
+            None => Constraint::Fill(1),
+        };
+        constraints.push(constraint);
+        visible_idx += 1;
+    }
+    if constraints.is_empty() {
+        for child in &node.children {
+            *cursor += UiRuntimeState::count_focusables(child);
+        }
+        return;
+    }
+    let mut layout = Layout::default()
+        .direction(direction)
+        .spacing(gap)
+        .constraints(constraints);
+    if let Some(justify) = node.layout.justify {
+        layout = layout.flex(justify.into());
+    }
+    let regions = layout.split(area);
+    let mut region_iter = regions.iter();
+    for (child, show) in node.children.iter().zip(visible) {
+        if show {
+            if let Some(region) = region_iter.next() {
+                render_component(
+                    frame, *region, child, inherited, base_theme, support, rt, cursor,
+                );
+            }
+        } else {
+            *cursor += UiRuntimeState::count_focusables(child);
+        }
+    }
+}
+
+fn is_intrinsically_sized(node: &ComponentSpec) -> bool {
+    matches!(
+        node.kind.as_str(),
+        "text"
+            | "gauge"
+            | "line_gauge"
+            | "separator"
+            | "badge"
+            | "status"
+            | "spinner"
+            | "alert"
+            | "button"
+            | "checkbox"
+            | "tabs"
+            | "statusbar"
+            | "keybindings"
+            | "input"
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_center(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    inherited: Style,
+    base_theme: ThemeName,
+    support: ColorSupport,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
+    let Some(first) = node.children.first() else {
+        return;
+    };
+    let child_w = match &first.layout.width {
+        Some(c) => c.to_ratatui(area.width),
+        None => {
+            let max_line = prop_str(first, "content")
+                .or_else(|| prop_str(first, "text"))
+                .map(|s| {
+                    s.lines()
+                        .map(UnicodeWidthStr::width)
+                        .max()
+                        .unwrap_or(1)
+                        .min(usize::from(area.width)) as u16
+                })
+                .unwrap_or(area.width / 2)
+                .max(1);
+            Constraint::Length(max_line.min(area.width))
+        }
+    };
+    let child_h = match &first.layout.height {
+        Some(c) => c.to_ratatui(area.height),
+        None => Constraint::Length(intrinsic_height(first, area.width).min(area.height)),
+    };
+    let [row] = Layout::vertical([child_h]).flex(Flex::Center).areas(area);
+    let [centered] = Layout::horizontal([child_w]).flex(Flex::Center).areas(row);
+    for (idx, child) in node.children.iter().enumerate() {
+        if idx == 0 {
+            render_component(
+                frame, centered, child, inherited, base_theme, support, rt, cursor,
+            );
+        } else {
+            *cursor += UiRuntimeState::count_focusables(child);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_grid(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    inherited: Style,
+    gap: u16,
+    base_theme: ThemeName,
+    support: ColorSupport,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
+    if node.children.is_empty() {
+        return;
+    }
+    let col_constraints: Vec<Constraint> = if !node.layout.template_columns.is_empty() {
+        node.layout
+            .template_columns
+            .iter()
+            .map(|c| c.to_ratatui(area.width))
+            .collect()
+    } else {
+        let cols = node.layout.columns.unwrap_or(2).max(1) as usize;
+        vec![Constraint::Fill(1); cols]
+    };
+    let num_cols = col_constraints.len().max(1);
+    let num_rows = node.children.len().div_ceil(num_cols);
+    let row_constraints = vec![Constraint::Fill(1); num_rows];
+    let row_rects = Layout::vertical(row_constraints).spacing(gap).split(area);
+
+    let mut child_iter = node.children.iter();
+    for row_rect in row_rects.iter() {
+        let col_rects = Layout::horizontal(col_constraints.clone())
+            .spacing(gap)
+            .split(*row_rect);
+        for cell_rect in col_rects.iter() {
+            if let Some(child) = child_iter.next() {
+                render_component(
+                    frame, *cell_rect, child, inherited, base_theme, support, rt, cursor,
+                );
+            }
+        }
+    }
+}
+
+fn render_gauge(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+    rt: &UiRuntimeState,
+) {
+    let pct = resolve_gauge_percent(node, rt);
+    let label = resolve_prop_text(node, "label", rt).unwrap_or_else(|| format!("{pct}%"));
+    let gauge_style = if resolved.style.fg.is_some() {
+        resolved.style
+    } else {
+        resolved.style.fg(resolved.theme.primary)
+    };
+    frame.render_widget(
+        Gauge::default()
+            .percent(pct)
+            .label(label)
+            .gauge_style(gauge_style),
+        area,
+    );
+}
+
+fn render_line_gauge(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+    rt: &UiRuntimeState,
+) {
+    let pct = resolve_gauge_percent(node, rt);
+    let ratio = f64::from(pct) / 100.0;
+    let label = resolve_prop_text(node, "label", rt).unwrap_or_else(|| format!("{pct}%"));
+    let line_style = if resolved.style.fg.is_some() {
+        resolved.style
+    } else {
+        resolved.style.fg(resolved.theme.primary)
+    };
+    frame.render_widget(
+        LineGauge::default()
+            .ratio(ratio)
+            .label(label)
+            .filled_style(line_style),
+        area,
+    );
+}
+
+fn resolve_gauge_percent(node: &ComponentSpec, rt: &UiRuntimeState) -> u16 {
+    if let Some(bind) = &node.state.bind {
+        if let Some(v) = resolve_state_ref(bind, rt).and_then(Value::as_u64) {
+            return (v.min(100)) as u16;
+        }
+    }
+    let val = node
+        .props
+        .get("value")
+        .or_else(|| node.props.get("percent"));
+    match val {
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0).clamp(0.0, 100.0).round() as u16,
+        Some(Value::String(s)) => resolve_state_ref(s, rt)
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+            .clamp(0.0, 100.0)
+            .round() as u16,
+        _ => 0,
+    }
+}
+
+fn render_sparkline(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+    rt: &UiRuntimeState,
+) {
+    let data: Vec<u64> = if let Some(Value::String(s)) = node.props.get("data") {
+        resolve_state_ref(s, rt)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_u64).collect())
+            .unwrap_or_default()
+    } else {
+        node.props
+            .get("data")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_u64).collect())
+            .unwrap_or_default()
+    };
+    let mut widget = Sparkline::default().data(&data).style(resolved.style);
+    if let Some(max) = node.props.get("max").and_then(Value::as_u64) {
+        widget = widget.max(max);
+    }
+    frame.render_widget(widget, area);
+}
+
+fn render_bar_chart(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+) {
+    let bars: Vec<Bar<'_>> = node
+        .props
+        .get("bars")
+        .or_else(|| node.props.get("data"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|entry| {
+                    let obj = entry.as_object()?;
+                    let label = obj.get("label")?.as_str()?.to_owned();
+                    let value = obj.get("value")?.as_u64()?;
+                    let mut bar = Bar::default().value(value).label(Line::from(label));
+                    if let Some(color_str) = obj.get("color").and_then(Value::as_str) {
+                        if let Ok(color) =
+                            resolve_color(color_str, resolved.theme, ColorSupport::TrueColor)
+                        {
+                            bar = bar.style(Style::default().fg(color));
+                        }
+                    }
+                    Some(bar)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let bar_width = node
+        .props
+        .get("bar_width")
+        .and_then(Value::as_u64)
+        .unwrap_or(3) as u16;
+    let bar_gap = node
+        .props
+        .get("bar_gap")
+        .and_then(Value::as_u64)
+        .unwrap_or(1) as u16;
+    let mut chart = BarChart::default()
+        .bar_width(bar_width)
+        .bar_gap(bar_gap)
+        .bar_style(Style::default().fg(resolved.theme.primary))
+        .value_style(
+            Style::default()
+                .fg(resolved.theme.foreground)
+                .add_modifier(Modifier::BOLD),
+        )
+        .data(ratatui::widgets::BarGroup::default().bars(&bars));
+    if let Some(max) = node.props.get("max").and_then(Value::as_u64) {
+        chart = chart.max(max);
+    }
+    if prop_str(node, "direction").as_deref() == Some("horizontal") {
+        chart = chart.direction(Direction::Horizontal);
+    }
+    frame.render_widget(chart, area);
+}
+
+fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolved: &ResolvedStyle) {
+    struct OwnedDataset {
+        name: String,
+        points: Vec<(f64, f64)>,
+        graph_type: GraphType,
+        marker: Marker,
+        color: Color,
+    }
+    let datasets_owned: Vec<OwnedDataset> = node
+        .props
+        .get("datasets")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .enumerate()
+                .map(|(i, ds)| {
+                    let name = ds
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("series")
+                        .to_owned();
+                    let points = ds
+                        .get("points")
+                        .or_else(|| ds.get("data"))
+                        .and_then(Value::as_array)
+                        .map(|pts| {
+                            pts.iter()
+                                .filter_map(|p| {
+                                    let pair = p.as_array()?;
+                                    Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let graph_type = match ds.get("kind").and_then(Value::as_str) {
+                        Some("scatter") => GraphType::Scatter,
+                        Some("bar") => GraphType::Bar,
+                        Some("area") => GraphType::Area,
+                        _ => GraphType::Line,
+                    };
+                    let marker = match ds.get("marker").and_then(Value::as_str) {
+                        Some("dot") => Marker::Dot,
+                        Some("block") => Marker::Block,
+                        Some("bar") => Marker::Bar,
+                        _ => Marker::Braille,
+                    };
+                    let color = ds
+                        .get("color")
+                        .and_then(Value::as_str)
+                        .and_then(|c| {
+                            resolve_color(c, resolved.theme, ColorSupport::TrueColor).ok()
+                        })
+                        .unwrap_or(if i % 2 == 0 {
+                            resolved.theme.primary
+                        } else {
+                            resolved.theme.accent
+                        });
+                    OwnedDataset {
+                        name,
+                        points,
+                        graph_type,
+                        marker,
+                        color,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let datasets: Vec<Dataset<'_>> = datasets_owned
+        .iter()
+        .map(|d| {
+            Dataset::default()
+                .name(d.name.as_str())
+                .marker(d.marker)
+                .graph_type(d.graph_type)
+                .style(Style::default().fg(d.color))
+                .data(&d.points)
+        })
+        .collect();
+
+    let (x_min, x_max) = extract_bounds(node.props.get("x_bounds"), &datasets_owned, true);
+    let (y_min, y_max) = extract_bounds(node.props.get("y_bounds"), &datasets_owned, false);
+
+    let x_title = prop_str(node, "x_title").unwrap_or_default();
+    let y_title = prop_str(node, "y_title").unwrap_or_default();
+    let x_axis = Axis::default()
+        .title(x_title)
+        .style(Style::default().fg(resolved.theme.muted))
+        .bounds([x_min, x_max])
+        .labels([format!("{x_min:.0}"), format!("{x_max:.0}")]);
+    let y_axis = Axis::default()
+        .title(y_title)
+        .style(Style::default().fg(resolved.theme.muted))
+        .bounds([y_min, y_max])
+        .labels([format!("{y_min:.0}"), format!("{y_max:.0}")]);
+
+    let chart = Chart::new(datasets)
+        .x_axis(x_axis)
+        .y_axis(y_axis)
+        .legend_position(Some(LegendPosition::TopRight));
+    frame.render_widget(chart, area);
+}
+
+fn extract_bounds<T>(prop: Option<&Value>, _datasets: &[T], _is_x: bool) -> (f64, f64) {
+    if let Some(arr) = prop.and_then(Value::as_array) {
+        if arr.len() >= 2 {
+            let a = arr[0].as_f64().unwrap_or(0.0);
+            let b = arr[1].as_f64().unwrap_or(10.0);
+            if a < b {
+                return (a, b);
+            }
+        }
+    }
+    (0.0, 10.0)
+}
+
+fn render_calendar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+) {
+    let year = node
+        .props
+        .get("year")
+        .and_then(Value::as_i64)
+        .unwrap_or(2026) as i32;
+    let month_num = node
+        .props
+        .get("month")
+        .and_then(Value::as_u64)
+        .unwrap_or(11)
+        .clamp(1, 12) as u8;
+    let day_num = node
+        .props
+        .get("day")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .clamp(1, 28) as u8;
+    let Ok(month) = time::Month::try_from(month_num) else {
+        return;
+    };
+    let Ok(date) = time::Date::from_calendar_date(year, month, day_num) else {
+        return;
+    };
+    let mut store = CalendarEventStore::today(
+        Style::default()
+            .fg(resolved.theme.accent)
+            .add_modifier(Modifier::BOLD),
+    );
+    if let Some(highlights) = node.props.get("highlights").and_then(Value::as_array) {
+        for item in highlights {
+            if let Some(d) = item.as_u64().and_then(|d| u8::try_from(d).ok()) {
+                if let Ok(hd) = time::Date::from_calendar_date(year, month, d) {
+                    store.add(
+                        hd,
+                        Style::default()
+                            .fg(resolved.theme.selected_fg)
+                            .bg(resolved.theme.primary)
+                            .add_modifier(Modifier::BOLD),
+                    );
+                }
+            }
+        }
+    }
+    let mut cal = Monthly::new(date, store).default_style(resolved.style);
+    if node
+        .props
+        .get("show_month")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        cal = cal.show_month_header(
+            Style::default()
+                .fg(resolved.theme.primary)
+                .add_modifier(Modifier::BOLD),
+        );
+    }
+    if node
+        .props
+        .get("show_weekdays")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        cal = cal.show_weekdays_header(Style::default().fg(resolved.theme.muted));
+    }
+    if node
+        .props
+        .get("show_surrounding")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        cal = cal.show_surrounding(Style::default().fg(resolved.theme.muted));
+    }
+    frame.render_widget(cal, area);
+}
+
+fn render_canvas(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+) {
+    let x_bounds = parse_bounds_pair(node.props.get("x_bounds"), [0.0, 100.0]);
+    let y_bounds = parse_bounds_pair(node.props.get("y_bounds"), [0.0, 100.0]);
+    let marker = match prop_str(node, "marker").as_deref() {
+        Some("dot") => Marker::Dot,
+        Some("block") => Marker::Block,
+        Some("bar") => Marker::Bar,
+        _ => Marker::Braille,
+    };
+    let shapes = node
+        .props
+        .get("shapes")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let theme = resolved.theme;
+
+    let canvas = Canvas::default()
+        .marker(marker)
+        .x_bounds(x_bounds)
+        .y_bounds(y_bounds)
+        .paint(move |ctx| {
+            for shape in &shapes {
+                let kind = shape.get("type").and_then(Value::as_str).unwrap_or("");
+                let color = shape
+                    .get("color")
+                    .and_then(Value::as_str)
+                    .and_then(|c| resolve_color(c, theme, ColorSupport::TrueColor).ok())
+                    .unwrap_or(theme.primary);
+                match kind {
+                    "line" => {
+                        let x1 = shape.get("x1").and_then(Value::as_f64).unwrap_or(0.0);
+                        let y1 = shape.get("y1").and_then(Value::as_f64).unwrap_or(0.0);
+                        let x2 = shape.get("x2").and_then(Value::as_f64).unwrap_or(0.0);
+                        let y2 = shape.get("y2").and_then(Value::as_f64).unwrap_or(0.0);
+                        ctx.draw(&CanvasLine {
+                            x1,
+                            y1,
+                            x2,
+                            y2,
+                            color,
+                        });
+                    }
+                    "rectangle" | "rect" => {
+                        let x = shape.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                        let y = shape.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                        let width = shape.get("width").and_then(Value::as_f64).unwrap_or(10.0);
+                        let height = shape.get("height").and_then(Value::as_f64).unwrap_or(10.0);
+                        ctx.draw(&Rectangle {
+                            x,
+                            y,
+                            width,
+                            height,
+                            color,
+                        });
+                    }
+                    "circle" => {
+                        let x = shape.get("x").and_then(Value::as_f64).unwrap_or(50.0);
+                        let y = shape.get("y").and_then(Value::as_f64).unwrap_or(50.0);
+                        let radius = shape.get("radius").and_then(Value::as_f64).unwrap_or(10.0);
+                        ctx.draw(&Circle {
+                            x,
+                            y,
+                            radius,
+                            color,
+                        });
+                    }
+                    "points" => {
+                        let coords: Vec<(f64, f64)> = shape
+                            .get("coords")
+                            .and_then(Value::as_array)
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|p| {
+                                        let a = p.as_array()?;
+                                        Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        ctx.draw(&Points {
+                            coords: &coords,
+                            color,
+                        });
+                    }
+                    "label" => {
+                        let x = shape.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                        let y = shape.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                        let text = shape
+                            .get("text")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        ctx.print(x, y, Span::styled(text, Style::default().fg(color)));
+                    }
+                    "map" => {
+                        ctx.draw(&Map {
+                            resolution: MapResolution::Low,
+                            color,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        });
+    frame.render_widget(canvas, area);
+}
+
+fn parse_bounds_pair(val: Option<&Value>, default: [f64; 2]) -> [f64; 2] {
+    if let Some(arr) = val.and_then(Value::as_array) {
+        if arr.len() >= 2 {
+            if let (Some(a), Some(b)) = (arr[0].as_f64(), arr[1].as_f64()) {
+                return [a, b];
+            }
+        }
+    }
+    default
+}
+
+fn render_scrollbar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+) {
+    let total = node
+        .props
+        .get("total")
+        .and_then(Value::as_u64)
+        .unwrap_or(10) as usize;
+    let position = node
+        .props
+        .get("position")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    let orientation = match prop_str(node, "orientation").as_deref() {
+        Some("horizontal" | "bottom") => ScrollbarOrientation::HorizontalBottom,
+        Some("horizontal-top" | "top") => ScrollbarOrientation::HorizontalTop,
+        Some("vertical-left" | "left") => ScrollbarOrientation::VerticalLeft,
+        _ => ScrollbarOrientation::VerticalRight,
+    };
+    let mut state = ScrollbarState::new(total).position(position);
+    frame.render_stateful_widget(
+        Scrollbar::new(orientation).style(resolved.style),
+        area,
+        &mut state,
+    );
+}
+
+fn render_list(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
+    let items_vec = focusable_items(node);
+    let idx = *cursor;
+    *cursor += 1;
+    rt.visible_focus_ids.push(idx);
+    let selected = rt.selections.get(idx).copied();
+    let is_focused = rt.focus == idx;
+    let is_multi = node.kind == "multi_select"
+        || node
+            .props
+            .get("multi")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let list_items: Vec<ListItem> = items_vec
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            if is_multi {
+                let marked = rt
+                    .multi_selected
+                    .get(idx)
+                    .is_some_and(|set| set.contains(&i));
+                let prefix = if marked { "● " } else { "○ " };
+                ListItem::new(format!("{prefix}{s}"))
+            } else {
+                ListItem::new(s.as_str())
+            }
+        })
+        .collect();
+
+    if list_items.is_empty() {
+        if let Some(empty_slot) = node.slots.get("empty") {
+            let mut slot_cursor = 0;
+            render_component(
+                frame,
+                area,
+                empty_slot,
+                resolved.style,
+                ThemeName::Default,
+                ColorSupport::TrueColor,
+                rt,
+                &mut slot_cursor,
+            );
+        } else {
+            let empty_msg = prop_str(node, "empty_text").unwrap_or_else(|| "(empty)".into());
+            frame.render_widget(
+                Paragraph::new(empty_msg).style(Style::default().fg(resolved.theme.muted)),
+                area,
+            );
+        }
+        return;
+    }
+
+    let highlight_style = if is_focused {
+        Style::default()
+            .fg(resolved.theme.selected_fg)
+            .bg(resolved.theme.selected_bg)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().add_modifier(Modifier::UNDERLINED)
+    };
+
+    let mut state = ListState::default()
+        .with_selected(selected)
+        .with_offset(rt.scroll_offsets.get(idx).copied().unwrap_or(0));
+    frame.render_stateful_widget(
+        List::new(list_items)
+            .style(resolved.style)
+            .highlight_style(highlight_style)
+            .highlight_symbol("❯ "),
+        area,
+        &mut state,
+    );
+    if let Some(slot) = rt.scroll_offsets.get_mut(idx) {
+        *slot = state.offset();
+    }
+}
+
+fn render_table(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
+    let headers: Vec<String> = node
+        .props
+        .get("headers")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().map(value_to_string).collect())
+        .unwrap_or_default();
+    let rows_data: Vec<Vec<String>> = node
+        .props
+        .get("rows")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .map(|r| {
+                    r.as_array()
+                        .map(|cells| cells.iter().map(value_to_string).collect())
+                        .unwrap_or_else(|| vec![value_to_string(r)])
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let col_count = headers
+        .len()
+        .max(rows_data.iter().map(Vec::len).max().unwrap_or(1));
+    let widths = vec![Constraint::Fill(1); col_count.max(1)];
+    let header = Row::new(headers.iter().map(String::as_str)).style(
+        Style::default()
+            .fg(resolved.theme.primary)
+            .add_modifier(Modifier::BOLD),
+    );
+
+    let idx = *cursor;
+    *cursor += 1;
+    rt.visible_focus_ids.push(idx);
+    let selected = rt.selections.get(idx).copied();
+    let highlight = if rt.focus == idx {
+        Style::default()
+            .fg(resolved.theme.selected_fg)
+            .bg(resolved.theme.selected_bg)
+    } else {
+        Style::default().add_modifier(Modifier::UNDERLINED)
+    };
+    let rows = rows_data
+        .iter()
+        .map(|r| Row::new(r.iter().map(String::as_str)));
+    let mut state = TableState::default().with_selected(selected);
+    frame.render_stateful_widget(
+        Table::new(rows, widths)
+            .header(header)
+            .style(resolved.style)
+            .row_highlight_style(highlight)
+            .highlight_symbol("❯ "),
+        area,
+        &mut state,
+    );
+}
+
+fn render_tabs(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
+    let titles: Vec<String> = node
+        .props
+        .get("titles")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().map(value_to_string).collect())
+        .unwrap_or_default();
+    let idx = *cursor;
+    *cursor += 1;
+    rt.visible_focus_ids.push(idx);
+    let active = rt.selections.get(idx).copied().unwrap_or(0);
+    let highlight = Style::default()
+        .fg(resolved.theme.selected_fg)
+        .bg(resolved.theme.selected_bg)
+        .add_modifier(Modifier::BOLD);
+    frame.render_widget(
+        Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>())
+            .select(active)
+            .style(resolved.style)
+            .highlight_style(highlight),
+        area,
+    );
+}
+
+fn render_radio(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
+    let items = focusable_items(node);
+    let idx = *cursor;
+    *cursor += 1;
+    rt.visible_focus_ids.push(idx);
+    let selected = rt.selections.get(idx).copied().unwrap_or(0);
+    let lines: Vec<Line> = items
+        .iter()
+        .enumerate()
+        .map(|(i, opt)| {
+            let mark = if i == selected { "(●)" } else { "( )" };
+            let st = if i == selected && rt.focus == idx {
+                resolved
+                    .style
+                    .fg(resolved.theme.primary)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                resolved.style
+            };
+            Line::from(Span::styled(format!("{mark} {opt}"), st))
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines).style(resolved.style), area);
+}
+
+fn render_statusbar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+) {
+    let left = prop_str(node, "left").unwrap_or_default();
+    let center = prop_str(node, "center").unwrap_or_default();
+    let right = prop_str(node, "right").unwrap_or_default();
+    let bar_style = if resolved.style.bg.is_some() {
+        resolved.style
+    } else {
+        Style::default()
+            .fg(resolved.theme.foreground)
+            .bg(resolved.theme.border)
+    };
+    let [l_rect, c_rect, r_rect] = Layout::horizontal([
+        Constraint::Fill(1),
+        Constraint::Fill(1),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    frame.render_widget(Fill::new(" ").style(bar_style), area);
+    frame.render_widget(
+        Paragraph::new(left)
+            .style(bar_style)
+            .alignment(Alignment::Left),
+        l_rect,
+    );
+    frame.render_widget(
+        Paragraph::new(center)
+            .style(bar_style)
+            .alignment(Alignment::Center),
+        c_rect,
+    );
+    frame.render_widget(
+        Paragraph::new(right)
+            .style(bar_style)
+            .alignment(Alignment::Right),
+        r_rect,
+    );
+}
+
+fn render_keybindings(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+) {
+    let mut spans = Vec::new();
+    if let Some(items) = node.props.get("items").and_then(Value::as_array) {
+        for (i, entry) in items.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::styled(
+                    "  •  ",
+                    Style::default().fg(resolved.theme.muted),
+                ));
+            }
+            let key = entry.get("key").and_then(Value::as_str).unwrap_or("");
+            let desc = entry
+                .get("label")
+                .or_else(|| entry.get("description"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            spans.push(Span::styled(
+                key.to_owned(),
+                Style::default()
+                    .fg(resolved.theme.primary)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            if !desc.is_empty() {
+                spans.push(Span::styled(
+                    format!(" {desc}"),
+                    Style::default().fg(resolved.theme.muted),
+                ));
+            }
+        }
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(spans))
+            .style(resolved.style)
+            .alignment(resolved.align),
+        area,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_dialog(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+    base_theme: ThemeName,
+    support: ColorSupport,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
+    let width = area.width.saturating_sub(4).clamp(1, 60).min(area.width);
+    let height = area.height.saturating_sub(2).clamp(3, 20).min(area.height);
+    let popup = Rect::new(
+        area.x + (area.width.saturating_sub(width)) / 2,
+        area.y + (area.height.saturating_sub(height)) / 2,
+        width,
+        height,
+    );
+    frame.render_widget(Clear, popup);
+    let title = prop_str(node, "title").unwrap_or_else(|| "Dialog".into());
+    let block = Block::default()
+        .title(format!(" {title} "))
+        .borders(Borders::ALL)
+        .border_type(ratatui::widgets::BorderType::Rounded)
+        .border_style(Style::default().fg(resolved.theme.primary))
+        .style(resolved.style);
+    let inner = block.inner(popup);
+    frame.render_widget(block, popup);
+    if !node.children.is_empty() {
+        render_linear(
+            frame,
+            inner,
+            node,
+            Direction::Vertical,
+            resolved.style,
+            1,
+            base_theme,
+            support,
+            rt,
+            cursor,
+        );
+    } else if let Some(msg) = resolve_prop_text(node, "message", rt) {
+        frame.render_widget(
+            Paragraph::new(msg)
+                .style(resolved.style)
+                .wrap(Wrap { trim: false }),
+            inner,
+        );
+    }
+}
+
+fn render_text_input_box(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    resolved: &ResolvedStyle,
+    rt: &UiRuntimeState,
+) {
+    let value = resolve_prop_text(node, "value", rt).unwrap_or_default();
+    let placeholder = prop_str(node, "placeholder").unwrap_or_default();
+    let prompt = prop_str(node, "prompt").unwrap_or_else(|| "› ".into());
+    let (display, style) = if value.is_empty() && !placeholder.is_empty() {
+        (
+            format!("{prompt}{placeholder}"),
+            Style::default().fg(resolved.theme.muted),
+        )
+    } else {
+        (format!("{prompt}{value}"), resolved.style)
+    };
+    frame.render_widget(
+        Paragraph::new(display)
+            .style(style)
+            .wrap(Wrap { trim: false }),
+        area,
+    );
+}
+
+fn prop_str(node: &ComponentSpec, key: &str) -> Option<String> {
+    node.props.get(key).map(value_to_string)
+}
+
+fn resolve_prop_text(node: &ComponentSpec, key: &str, rt: &UiRuntimeState) -> Option<String> {
+    if key == "content" || key == "text" || key == "value" {
+        if let Some(bind) = &node.state.bind {
+            if let Some(val) = resolve_state_ref(bind, rt) {
+                return Some(value_to_string(val));
+            }
+        }
+    }
+    let val = node.props.get(key)?;
+    if let Some(s) = val.as_str() {
+        if s.starts_with("$state.") || s.starts_with("$computed.") {
+            return Some(
+                resolve_state_ref(s, rt)
+                    .map(value_to_string)
+                    .unwrap_or_default(),
+            );
+        }
+    }
+    Some(value_to_string(val))
+}
+
+fn value_to_string(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn truncate_to_width(text: &str, max_width: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    if UnicodeWidthStr::width(text) <= max_width {
+        return text.to_owned();
+    }
+    if max_width == 0 {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut used = 0usize;
+    let limit = max_width.saturating_sub(1);
+    for ch in text.chars() {
+        let w = ch.width().unwrap_or(0);
+        if used + w > limit {
+            break;
+        }
+        out.push(ch);
+        used += w;
+    }
+    out.push('…');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::LayoutProps;
+    use crate::style::StyleProps;
+
+    #[test]
+    fn renders_nested_composition_deterministically_at_multiple_sizes() {
+        let mut ws =
+            ComponentSpec::new("text").with_prop("content", Value::String("Workspace".into()));
+        ws.style.bold = Some(true);
+
+        let mut explorer =
+            ComponentSpec::new("text").with_prop("content", Value::String("Explorer".into()));
+        explorer.layout.width = Some(SizeConstraint::Percent(30));
+
+        let mut editor =
+            ComponentSpec::new("text").with_prop("content", Value::String("Editor".into()));
+        editor.layout.width = Some(SizeConstraint::Fill(1));
+
+        let mut row = ComponentSpec::new("row").with_children(vec![explorer, editor]);
+        row.layout.gap = Some(1);
+
+        let mut ready =
+            ComponentSpec::new("text").with_prop("content", Value::String("Ready".into()));
+        ready.style.fg = Some("muted".into());
+
+        let col = ComponentSpec::new("column").with_children(vec![ws, row, ready]);
+        let doc = AppDocument::from_component(col);
+
+        let rendered = render_static(&doc, 40, 6, false, ColorSupport::TrueColor).unwrap();
+        assert!(rendered.contains("Workspace"));
+        assert!(rendered.contains("Explorer"));
+        assert!(rendered.contains("Editor"));
+        assert!(rendered.contains("Ready"));
+    }
+
+    #[test]
+    fn zero_sized_and_tiny_terminals_never_panic() {
+        let gauge = ComponentSpec::new("gauge").with_prop("value", Value::from(75));
+        let mut grid = ComponentSpec::new("grid").with_children(vec![
+            ComponentSpec::new("text").with_prop("content", Value::from("A")),
+            gauge,
+            ComponentSpec::new("sparkline").with_prop("data", serde_json::json!([1, 5, 2, 9])),
+        ]);
+        grid.layout = LayoutProps {
+            columns: Some(2),
+            margin: Some(crate::style::SpacingSpec::Uniform(2)),
+            ..Default::default()
+        };
+        grid.style = StyleProps {
+            border: Some(BorderStyleKind::Rounded),
+            padding: Some(crate::style::SpacingSpec::Uniform(1)),
+            ..Default::default()
+        };
+        let doc = AppDocument::from_component(grid);
+
+        for (w, h) in [(0, 0), (1, 1), (2, 2), (5, 3), (10, 5), (80, 24)] {
+            let out = render_static(&doc, w, h, false, ColorSupport::Ansi16).unwrap();
+            assert!(out.lines().count() <= usize::from(h.max(1)));
+        }
+    }
+
+    #[test]
+    fn renders_all_ratatui_second_group_widgets() {
+        let mut bar = ComponentSpec::new("bar_chart");
+        bar.props.insert(
+            "bars".into(),
+            serde_json::json!([{"label": "A", "value": 10}, {"label": "B", "value": 20}]),
+        );
+
+        let mut chart = ComponentSpec::new("chart");
+        chart.props.insert(
+            "datasets".into(),
+            serde_json::json!([{"name": "cpu", "kind": "line", "points": [[0, 1], [5, 8], [10, 4]]}]),
+        );
+
+        let mut cal = ComponentSpec::new("calendar");
+        cal.props.insert("year".into(), Value::from(2026));
+        cal.props.insert("month".into(), Value::from(11));
+
+        let mut canvas = ComponentSpec::new("canvas");
+        canvas.props.insert(
+            "shapes".into(),
+            serde_json::json!([
+                {"type": "rectangle", "x": 10, "y": 10, "width": 40, "height": 40},
+                {"type": "circle", "x": 50, "y": 50, "radius": 20}
+            ]),
+        );
+
+        let fill = ComponentSpec::new("fill").with_prop("symbol", Value::from("·"));
+        let line_gauge = ComponentSpec::new("line_gauge").with_prop("value", Value::from(50));
+
+        let root = ComponentSpec::new("column")
+            .with_children(vec![bar, chart, cal, canvas, fill, line_gauge]);
+        let doc = AppDocument::from_component(root);
+        let rendered = render_static(&doc, 80, 48, false, ColorSupport::TrueColor).unwrap();
+        assert!(rendered.contains("November 2026"));
+        assert!(rendered.contains("50%"));
+    }
+}

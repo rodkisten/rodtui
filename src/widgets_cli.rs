@@ -1,0 +1,1067 @@
+//! CLI entry points for composable primitives, layout containers, and Ratatui widgets.
+//!
+//! Every command constructs a [`ComponentSpec`] in the shared IR and either
+//! emits single-line NDJSON (`--emit`) or renders via [`crate::layout_engine`].
+
+use std::{io, path::PathBuf};
+
+use clap::Args;
+use serde_json::{json, Value};
+
+use crate::{
+    composition,
+    ir::{
+        AppDocument, ComponentSpec, LayoutDirection, OverflowMode, SizeConstraint, VisibilitySpec,
+    },
+    layout_engine::{self, ViewportMode},
+    style::{
+        AlignKind, BorderSides, BorderStyleKind, ColorSupport, SpacingSpec, StyleProps,
+        StyleVariant, ThemeName,
+    },
+    write_stdout,
+};
+
+/// Shared style flags attached to every composable widget and layout command.
+#[derive(Debug, Clone, Default, Args)]
+pub struct CommonStyleArgs {
+    /// Stable component identifier for focus, bindings, and diagnostics.
+    #[arg(long)]
+    pub id: Option<String>,
+    /// Stable key for reconciliation and state preservation.
+    #[arg(long)]
+    pub key: Option<String>,
+    /// Foreground color or semantic token (primary, success, warning, destructive, info, muted, #RRGGBB, ansi:N).
+    #[arg(long)]
+    pub fg: Option<String>,
+    /// Background color or semantic token.
+    #[arg(long)]
+    pub bg: Option<String>,
+    /// Apply bold text modifier.
+    #[arg(long)]
+    pub bold: bool,
+    /// Apply italic text modifier.
+    #[arg(long)]
+    pub italic: bool,
+    /// Apply dim text modifier.
+    #[arg(long)]
+    pub dim: bool,
+    /// Apply underline text modifier.
+    #[arg(long)]
+    pub underline: bool,
+    /// Apply reverse video modifier.
+    #[arg(long)]
+    pub reverse: bool,
+    /// Border style (none, plain, rounded, double, thick, quadrant-inside, quadrant-outside).
+    #[arg(long)]
+    pub border: Option<String>,
+    /// Border sides (all, none, top, bottom, left, right, horizontal, vertical, or comma-separated).
+    #[arg(long)]
+    pub borders: Option<String>,
+    /// Border color or semantic token.
+    #[arg(long)]
+    pub border_color: Option<String>,
+    /// Title rendered on the top border.
+    #[arg(long)]
+    pub border_title: Option<String>,
+    /// Border title alignment (left, center, right).
+    #[arg(long)]
+    pub title_align: Option<String>,
+    /// Inner padding: N, V,H, or T,R,B,L.
+    #[arg(long)]
+    pub padding: Option<String>,
+    /// Outer margin: N, V,H, or T,R,B,L.
+    #[arg(long)]
+    pub margin: Option<String>,
+    /// Content alignment (left, center, right).
+    #[arg(long)]
+    pub align: Option<String>,
+    /// Theme preset (default, graphite, minimal, nord, dracula, gruvbox, monochrome).
+    #[arg(long)]
+    pub theme: Option<String>,
+    /// Semantic style variant (default, primary, secondary, outline, ghost, destructive, success, warning, info, muted).
+    #[arg(long)]
+    pub variant: Option<String>,
+    /// Utility classes such as "fg-success bold px-2" (repeatable).
+    #[arg(long = "class", action = clap::ArgAction::Append)]
+    pub class: Vec<String>,
+}
+
+/// Shared layout flags attached to every composable widget and layout command.
+#[derive(Debug, Clone, Default, Args)]
+pub struct CommonLayoutArgs {
+    /// Width constraint (e.g. 20, 30%, 1fr, min(10), max(40), 2/3, auto).
+    #[arg(long)]
+    pub width: Option<String>,
+    /// Height constraint (e.g. 5, 50%, 1fr, min(3), max(20), auto).
+    #[arg(long)]
+    pub height: Option<String>,
+    /// Minimum width in cells.
+    #[arg(long)]
+    pub min_width: Option<u16>,
+    /// Minimum height in rows.
+    #[arg(long)]
+    pub min_height: Option<u16>,
+    /// Maximum width in cells.
+    #[arg(long)]
+    pub max_width: Option<u16>,
+    /// Maximum height in rows.
+    #[arg(long)]
+    pub max_height: Option<u16>,
+    /// Overflow mode (clip, wrap, scroll, ellipsis).
+    #[arg(long)]
+    pub overflow: Option<String>,
+    /// Conditional visibility (true, false, or $state.path).
+    #[arg(long)]
+    pub visible: Option<String>,
+}
+
+/// Shared execution mode flags for `--emit`, `--render`, and static snapshots.
+#[derive(Debug, Clone, Default, Args)]
+pub struct CommonModeArgs {
+    /// Emit compact single-line JSON component definition to stdout.
+    #[arg(long, conflicts_with = "render")]
+    pub emit: bool,
+    /// Render the component or composed NDJSON tree (default when --emit is omitted).
+    #[arg(long)]
+    pub render: bool,
+    /// Render deterministically to stdout without opening an interactive terminal.
+    #[arg(long = "static")]
+    pub static_render: bool,
+    /// Include ANSI color escape sequences in --static output.
+    #[arg(long)]
+    pub ansi: bool,
+    /// Viewport sizing mode: inline, fixed:N, fullscreen, or auto.
+    #[arg(long, default_value = "auto")]
+    pub viewport: String,
+    /// Do not read NDJSON child components from stdin.
+    #[arg(long)]
+    pub no_stdin: bool,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct TextArgs {
+    /// Text content to render.
+    #[arg(value_name = "TEXT", default_value = "")]
+    pub content: String,
+    /// Wrap lines inside the available width.
+    #[arg(long)]
+    pub wrap: bool,
+    /// Bind content to a state path such as $state.status.
+    #[arg(long)]
+    pub bind: Option<String>,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct ContainerArgs {
+    /// Optional JSON/YAML document path instead of stdin NDJSON children.
+    #[arg(long)]
+    pub file: Option<PathBuf>,
+    /// Gap in terminal cells between children.
+    #[arg(long)]
+    pub gap: Option<u16>,
+    /// Container title (for block/panel).
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Layout direction override (row, column).
+    #[arg(long)]
+    pub direction: Option<String>,
+    /// Number of columns (for grid).
+    #[arg(long)]
+    pub columns: Option<u16>,
+    /// Grid column template constraints (comma-separated, e.g. 20%,1fr).
+    #[arg(long, value_delimiter = ',')]
+    pub template_columns: Vec<String>,
+    /// Child split constraints (comma-separated, e.g. 30%,1fr).
+    #[arg(long, value_delimiter = ',')]
+    pub sizes: Vec<String>,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct SpacerArgs {
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct SeparatorArgs {
+    /// Direction: row (horizontal) or column (vertical).
+    #[arg(long)]
+    pub direction: Option<String>,
+    /// Repeated glyph used for the line.
+    #[arg(long)]
+    pub symbol: Option<String>,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct GaugeArgs {
+    /// Percentage value from 0 to 100.
+    #[arg(long, default_value_t = 0)]
+    pub value: u16,
+    /// Optional label displayed over the gauge.
+    #[arg(long)]
+    pub label: Option<String>,
+    /// Bind gauge value to a state path such as $state.progress.
+    #[arg(long)]
+    pub bind: Option<String>,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct ListWidgetArgs {
+    /// List item labels.
+    #[arg(value_name = "ITEM")]
+    pub items: Vec<String>,
+    /// Enable multi-select markers.
+    #[arg(long)]
+    pub multi: bool,
+    /// Initially selected index.
+    #[arg(long)]
+    pub selected: Option<usize>,
+    /// Message shown when the list is empty.
+    #[arg(long)]
+    pub empty_text: Option<String>,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct TabsArgs {
+    /// Tab titles.
+    #[arg(value_name = "TITLE")]
+    pub titles: Vec<String>,
+    /// Zero-based active tab index.
+    #[arg(long, default_value_t = 0)]
+    pub selected: usize,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct SparklineArgs {
+    /// Numeric sample values (comma-separated or repeated).
+    #[arg(long, value_delimiter = ',')]
+    pub data: Vec<u64>,
+    /// Optional ceiling value.
+    #[arg(long)]
+    pub max: Option<u64>,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct BarChartArgs {
+    /// Bar entries formatted as LABEL:VALUE (repeatable).
+    #[arg(long = "bar", value_name = "LABEL:VALUE")]
+    pub bars: Vec<String>,
+    /// Width of each bar in cells.
+    #[arg(long, default_value_t = 3)]
+    pub bar_width: u16,
+    /// Gap between bars in cells.
+    #[arg(long, default_value_t = 1)]
+    pub bar_gap: u16,
+    /// Optional ceiling value.
+    #[arg(long)]
+    pub max: Option<u64>,
+    /// Bar orientation: vertical or horizontal.
+    #[arg(long, default_value = "vertical")]
+    pub direction: String,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct ChartArgs {
+    /// Series points as X,Y pairs (e.g. --point 0,1 --point 5,8).
+    #[arg(long = "point", value_name = "X,Y")]
+    pub points: Vec<String>,
+    /// Dataset legend name.
+    #[arg(long, default_value = "series")]
+    pub name: String,
+    /// Graph type: line, scatter, bar, or area.
+    #[arg(long, default_value = "line")]
+    pub kind: String,
+    /// X axis title.
+    #[arg(long)]
+    pub x_title: Option<String>,
+    /// Y axis title.
+    #[arg(long)]
+    pub y_title: Option<String>,
+    /// X axis bounds as MIN,MAX.
+    #[arg(long)]
+    pub x_bounds: Option<String>,
+    /// Y axis bounds as MIN,MAX.
+    #[arg(long)]
+    pub y_bounds: Option<String>,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct CalendarArgs {
+    /// Year to display.
+    #[arg(long, default_value_t = 2026)]
+    pub year: i32,
+    /// Month number (1-12).
+    #[arg(long, default_value_t = 11)]
+    pub month: u8,
+    /// Reference day (1-31).
+    #[arg(long, default_value_t = 1)]
+    pub day: u8,
+    /// Highlighted day numbers (comma-separated).
+    #[arg(long, value_delimiter = ',')]
+    pub highlights: Vec<u8>,
+    /// Hide month header.
+    #[arg(long)]
+    pub no_month: bool,
+    /// Hide weekday header.
+    #[arg(long)]
+    pub no_weekdays: bool,
+    /// Show days from adjacent months.
+    #[arg(long)]
+    pub show_surrounding: bool,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct CanvasArgs {
+    /// Declarative shape JSON objects (repeatable), e.g. '{"type":"circle","x":50,"y":50,"radius":20}'.
+    #[arg(long = "shape", value_name = "JSON")]
+    pub shapes: Vec<String>,
+    /// Marker mode: braille, dot, block, bar.
+    #[arg(long, default_value = "braille")]
+    pub marker: String,
+    /// X bounds as MIN,MAX.
+    #[arg(long, default_value = "0,100")]
+    pub x_bounds: String,
+    /// Y bounds as MIN,MAX.
+    #[arg(long, default_value = "0,100")]
+    pub y_bounds: String,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct ScrollbarArgs {
+    /// Orientation: vertical-right, vertical-left, horizontal, horizontal-top.
+    #[arg(long, default_value = "vertical-right")]
+    pub orientation: String,
+    /// Total scrollable units.
+    #[arg(long, default_value_t = 20)]
+    pub total: usize,
+    /// Current scroll offset.
+    #[arg(long, default_value_t = 0)]
+    pub position: usize,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct FillArgs {
+    /// Repeated character or string filling the area.
+    #[arg(value_name = "SYMBOL", default_value = "·")]
+    pub symbol: String,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct ClearArgs {
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct SimpleStatusArgs {
+    /// Primary label or text.
+    #[arg(value_name = "TEXT", default_value = "")]
+    pub text: String,
+    /// Secondary message or state kind.
+    #[arg(long)]
+    pub state: Option<String>,
+    /// Optional title (for alert/dialog).
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Animation frame index (for spinner).
+    #[arg(long, default_value_t = 0)]
+    pub frame: usize,
+    /// Checked state (for checkbox).
+    #[arg(long)]
+    pub checked: bool,
+    /// Radio options.
+    #[arg(long = "option", action = clap::ArgAction::Append)]
+    pub options: Vec<String>,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct StatusbarArgs {
+    #[arg(long, default_value = "")]
+    pub left: String,
+    #[arg(long, default_value = "")]
+    pub center: String,
+    #[arg(long, default_value = "")]
+    pub right: String,
+    #[command(flatten)]
+    pub style: CommonStyleArgs,
+    #[command(flatten)]
+    pub layout: CommonLayoutArgs,
+    #[command(flatten)]
+    pub mode: CommonModeArgs,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct RenderFileArgs {
+    /// JSON/YAML application or component file, or '-' for stdin.
+    #[arg(value_name = "FILE", default_value = "-")]
+    pub file: PathBuf,
+    /// Explicit render width in columns.
+    #[arg(long)]
+    pub width: Option<u16>,
+    /// Explicit render height in rows.
+    #[arg(long)]
+    pub height: Option<u16>,
+    /// Render statically to stdout instead of opening a terminal.
+    #[arg(long = "static")]
+    pub static_render: bool,
+    /// Include ANSI escape sequences in static output.
+    #[arg(long)]
+    pub ansi: bool,
+    /// Emit compact single-line JSON of the root component instead of rendering.
+    #[arg(long)]
+    pub emit: bool,
+    /// Viewport mode: inline, fixed:N, fullscreen, or auto.
+    #[arg(long, default_value = "auto")]
+    pub viewport: String,
+}
+
+fn invalid(msg: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, msg.into())
+}
+
+fn apply_common(
+    spec: &mut ComponentSpec,
+    style: &CommonStyleArgs,
+    layout: &CommonLayoutArgs,
+) -> io::Result<()> {
+    if let Some(id) = &style.id {
+        spec.id = Some(id.clone());
+    }
+    if let Some(key) = &style.key {
+        spec.key = Some(key.clone());
+    }
+    let mut s = StyleProps {
+        fg: style.fg.clone(),
+        bg: style.bg.clone(),
+        bold: style.bold.then_some(true),
+        italic: style.italic.then_some(true),
+        dim: style.dim.then_some(true),
+        underline: style.underline.then_some(true),
+        reverse: style.reverse.then_some(true),
+        border: style
+            .border
+            .as_deref()
+            .map(str::parse::<BorderStyleKind>)
+            .transpose()
+            .map_err(invalid)?,
+        borders: style.borders.as_deref().map(|raw| {
+            if raw.contains(',') {
+                BorderSides::List(raw.split(',').map(|p| p.trim().to_owned()).collect())
+            } else {
+                BorderSides::Preset(raw.to_owned())
+            }
+        }),
+        border_color: style.border_color.clone(),
+        border_title: style.border_title.clone(),
+        title_align: style
+            .title_align
+            .as_deref()
+            .map(str::parse::<AlignKind>)
+            .transpose()
+            .map_err(invalid)?,
+        padding: style
+            .padding
+            .as_deref()
+            .map(SpacingSpec::parse_cli)
+            .transpose()
+            .map_err(invalid)?,
+        margin: style
+            .margin
+            .as_deref()
+            .map(SpacingSpec::parse_cli)
+            .transpose()
+            .map_err(invalid)?,
+        align: style
+            .align
+            .as_deref()
+            .map(str::parse::<AlignKind>)
+            .transpose()
+            .map_err(invalid)?,
+        theme: style
+            .theme
+            .as_deref()
+            .map(str::parse::<ThemeName>)
+            .transpose()
+            .map_err(invalid)?,
+        variant: style
+            .variant
+            .as_deref()
+            .map(str::parse::<StyleVariant>)
+            .transpose()
+            .map_err(invalid)?,
+        class: style.class.clone(),
+        ..Default::default()
+    };
+    std::mem::swap(&mut spec.style, &mut s);
+    spec.style = s.merge(&spec.style);
+
+    if let Some(w) = &layout.width {
+        spec.layout.width = Some(SizeConstraint::parse_str(w).map_err(invalid)?);
+    }
+    if let Some(h) = &layout.height {
+        spec.layout.height = Some(SizeConstraint::parse_str(h).map_err(invalid)?);
+    }
+    spec.layout.min_width = layout.min_width;
+    spec.layout.min_height = layout.min_height;
+    spec.layout.max_width = layout.max_width;
+    spec.layout.max_height = layout.max_height;
+    if let Some(ov) = &layout.overflow {
+        spec.layout.overflow = Some(match ov.trim().to_ascii_lowercase().as_str() {
+            "clip" => OverflowMode::Clip,
+            "wrap" => OverflowMode::Wrap,
+            "scroll" => OverflowMode::Scroll,
+            "ellipsis" => OverflowMode::Ellipsis,
+            _ => return Err(invalid(format!("unknown overflow mode {ov:?}"))),
+        });
+    }
+    if let Some(vis) = &layout.visible {
+        spec.layout.visible = match vis.trim() {
+            "true" => Some(VisibilitySpec::Literal(true)),
+            "false" => Some(VisibilitySpec::Literal(false)),
+            other => Some(VisibilitySpec::Expression(other.to_owned())),
+        };
+    }
+    Ok(())
+}
+
+fn finish_component(
+    mut spec: ComponentSpec,
+    mode: &CommonModeArgs,
+    explicit_width: Option<u16>,
+    explicit_height: Option<u16>,
+) -> io::Result<i32> {
+    spec.normalize();
+    spec.validate().map_err(invalid)?;
+
+    if mode.emit {
+        let mut line = spec.to_ndjson_line().map_err(invalid)?;
+        line.push('\n');
+        write_stdout(line.as_bytes())?;
+        return Ok(0);
+    }
+
+    let viewport = ViewportMode::parse(&mode.viewport).map_err(invalid)?;
+    let doc = AppDocument::from_component(spec);
+
+    if mode.static_render {
+        let term_w = explicit_width
+            .or_else(|| fixed_dim(&doc.root.layout.width))
+            .unwrap_or_else(|| crossterm::terminal::size().map(|(w, _)| w).unwrap_or(80));
+        let term_h = explicit_height
+            .or_else(|| fixed_dim(&doc.root.layout.height))
+            .unwrap_or_else(|| layout_engine::intrinsic_height(&doc.root, term_w));
+        let rendered = layout_engine::render_static(
+            &doc,
+            term_w,
+            term_h,
+            mode.ansi,
+            if mode.ansi {
+                ColorSupport::detect()
+            } else {
+                ColorSupport::NoColor
+            },
+        )?;
+        write_stdout(format!("{rendered}\n").as_bytes())?;
+        return Ok(0);
+    }
+
+    layout_engine::run_interactive(&doc, viewport)
+}
+
+fn fixed_dim(constraint: &Option<SizeConstraint>) -> Option<u16> {
+    match constraint {
+        Some(SizeConstraint::Fixed(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+pub fn run_text(args: &TextArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("text");
+    spec.props
+        .insert("content".into(), Value::String(args.content.clone()));
+    if args.wrap {
+        spec.props.insert("wrap".into(), Value::Bool(true));
+    }
+    if let Some(bind) = &args.bind {
+        spec.state.bind = Some(bind.clone());
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_container(kind: &str, args: &ContainerArgs) -> io::Result<i32> {
+    let mut spec = if let Some(path) = &args.file {
+        let bytes = composition::read_bounded(Some(path.as_path()))?;
+        let doc = composition::decode_app_document(&bytes, Some(path.as_path()))?;
+        doc.root
+    } else {
+        let mut container = ComponentSpec::new(kind);
+        container.children = composition::read_stdin_children(args.mode.no_stdin)?;
+        container
+    };
+    if let Some(gap) = args.gap {
+        spec.layout.gap = Some(gap);
+    }
+    if let Some(title) = &args.title {
+        spec.style.border_title = Some(title.clone());
+    }
+    if let Some(dir) = &args.direction {
+        spec.layout.direction = Some(dir.parse::<LayoutDirection>().map_err(invalid)?);
+    }
+    if let Some(cols) = args.columns {
+        spec.layout.columns = Some(cols);
+    }
+    if !args.template_columns.is_empty() {
+        spec.layout.template_columns = args
+            .template_columns
+            .iter()
+            .map(|c| SizeConstraint::parse_str(c))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(invalid)?;
+    }
+    if !args.sizes.is_empty() {
+        spec.layout.sizes = args
+            .sizes
+            .iter()
+            .map(|c| SizeConstraint::parse_str(c))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(invalid)?;
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_spacer(args: &SpacerArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("spacer");
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_separator(args: &SeparatorArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("separator");
+    if let Some(dir) = &args.direction {
+        spec.layout.direction = Some(dir.parse::<LayoutDirection>().map_err(invalid)?);
+    }
+    if let Some(sym) = &args.symbol {
+        spec.props
+            .insert("symbol".into(), Value::String(sym.clone()));
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_gauge(kind: &str, args: &GaugeArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new(kind);
+    spec.props
+        .insert("value".into(), Value::Number(args.value.into()));
+    if let Some(label) = &args.label {
+        spec.props
+            .insert("label".into(), Value::String(label.clone()));
+    }
+    if let Some(bind) = &args.bind {
+        spec.state.bind = Some(bind.clone());
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_list(args: &ListWidgetArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("list");
+    spec.props.insert(
+        "items".into(),
+        Value::Array(args.items.iter().cloned().map(Value::String).collect()),
+    );
+    if args.multi {
+        spec.props.insert("multi".into(), Value::Bool(true));
+    }
+    if let Some(sel) = args.selected {
+        spec.props.insert("selected".into(), Value::from(sel));
+    }
+    if let Some(empty) = &args.empty_text {
+        spec.props
+            .insert("empty_text".into(), Value::String(empty.clone()));
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_tabs(args: &TabsArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("tabs");
+    spec.props.insert(
+        "titles".into(),
+        Value::Array(args.titles.iter().cloned().map(Value::String).collect()),
+    );
+    spec.props
+        .insert("selected".into(), Value::from(args.selected));
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_sparkline(args: &SparklineArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("sparkline");
+    spec.props.insert(
+        "data".into(),
+        Value::Array(args.data.iter().copied().map(Value::from).collect()),
+    );
+    if let Some(max) = args.max {
+        spec.props.insert("max".into(), Value::from(max));
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_bar_chart(args: &BarChartArgs) -> io::Result<i32> {
+    let mut bars = Vec::new();
+    for entry in &args.bars {
+        let (label, val_str) = entry
+            .split_once(':')
+            .ok_or_else(|| invalid(format!("--bar expects LABEL:VALUE, got {entry:?}")))?;
+        let val = val_str
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| invalid(format!("invalid bar value in {entry:?}")))?;
+        bars.push(json!({ "label": label, "value": val }));
+    }
+    let mut spec = ComponentSpec::new("bar_chart");
+    spec.props.insert("bars".into(), Value::Array(bars));
+    spec.props
+        .insert("bar_width".into(), Value::from(args.bar_width));
+    spec.props
+        .insert("bar_gap".into(), Value::from(args.bar_gap));
+    spec.props
+        .insert("direction".into(), Value::String(args.direction.clone()));
+    if let Some(max) = args.max {
+        spec.props.insert("max".into(), Value::from(max));
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_chart(args: &ChartArgs) -> io::Result<i32> {
+    let mut pts = Vec::new();
+    for entry in &args.points {
+        let (x_str, y_str) = entry
+            .split_once(',')
+            .ok_or_else(|| invalid(format!("--point expects X,Y, got {entry:?}")))?;
+        let x = x_str
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| invalid(format!("invalid X in {entry:?}")))?;
+        let y = y_str
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| invalid(format!("invalid Y in {entry:?}")))?;
+        pts.push(json!([x, y]));
+    }
+    let mut spec = ComponentSpec::new("chart");
+    spec.props.insert(
+        "datasets".into(),
+        json!([{
+            "name": args.name,
+            "kind": args.kind,
+            "points": pts,
+        }]),
+    );
+    if let Some(t) = &args.x_title {
+        spec.props
+            .insert("x_title".into(), Value::String(t.clone()));
+    }
+    if let Some(t) = &args.y_title {
+        spec.props
+            .insert("y_title".into(), Value::String(t.clone()));
+    }
+    if let Some(xb) = &args.x_bounds {
+        spec.props.insert("x_bounds".into(), parse_f64_pair(xb)?);
+    }
+    if let Some(yb) = &args.y_bounds {
+        spec.props.insert("y_bounds".into(), parse_f64_pair(yb)?);
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+fn parse_f64_pair(raw: &str) -> io::Result<Value> {
+    let (a, b) = raw
+        .split_once(',')
+        .ok_or_else(|| invalid(format!("expected MIN,MAX bounds, got {raw:?}")))?;
+    let min = a
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| invalid(format!("invalid bound {a:?}")))?;
+    let max = b
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| invalid(format!("invalid bound {b:?}")))?;
+    Ok(json!([min, max]))
+}
+
+pub fn run_calendar(args: &CalendarArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("calendar");
+    spec.props.insert("year".into(), Value::from(args.year));
+    spec.props.insert("month".into(), Value::from(args.month));
+    spec.props.insert("day".into(), Value::from(args.day));
+    spec.props
+        .insert("show_month".into(), Value::Bool(!args.no_month));
+    spec.props
+        .insert("show_weekdays".into(), Value::Bool(!args.no_weekdays));
+    spec.props.insert(
+        "show_surrounding".into(),
+        Value::Bool(args.show_surrounding),
+    );
+    if !args.highlights.is_empty() {
+        spec.props.insert(
+            "highlights".into(),
+            Value::Array(args.highlights.iter().copied().map(Value::from).collect()),
+        );
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_canvas(args: &CanvasArgs) -> io::Result<i32> {
+    let mut shapes = Vec::new();
+    for raw in &args.shapes {
+        let val: Value = serde_json::from_str(raw)
+            .map_err(|e| invalid(format!("invalid canvas shape JSON: {e}")))?;
+        shapes.push(val);
+    }
+    let mut spec = ComponentSpec::new("canvas");
+    spec.props.insert("shapes".into(), Value::Array(shapes));
+    spec.props
+        .insert("marker".into(), Value::String(args.marker.clone()));
+    spec.props
+        .insert("x_bounds".into(), parse_f64_pair(&args.x_bounds)?);
+    spec.props
+        .insert("y_bounds".into(), parse_f64_pair(&args.y_bounds)?);
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_scrollbar(args: &ScrollbarArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("scrollbar");
+    spec.props.insert(
+        "orientation".into(),
+        Value::String(args.orientation.clone()),
+    );
+    spec.props.insert("total".into(), Value::from(args.total));
+    spec.props
+        .insert("position".into(), Value::from(args.position));
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_fill(args: &FillArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("fill");
+    spec.props
+        .insert("symbol".into(), Value::String(args.symbol.clone()));
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_clear(args: &ClearArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("clear");
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_simple_widget(kind: &str, args: &SimpleStatusArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new(kind);
+    match kind {
+        "alert" => {
+            if let Some(title) = &args.title {
+                spec.props
+                    .insert("title".into(), Value::String(title.clone()));
+            }
+            spec.props
+                .insert("message".into(), Value::String(args.text.clone()));
+        }
+        "badge" => {
+            spec.props
+                .insert("text".into(), Value::String(args.text.clone()));
+        }
+        "status" => {
+            spec.props
+                .insert("label".into(), Value::String(args.text.clone()));
+            spec.props.insert(
+                "state".into(),
+                Value::String(args.state.clone().unwrap_or_else(|| "info".into())),
+            );
+        }
+        "spinner" => {
+            spec.props
+                .insert("label".into(), Value::String(args.text.clone()));
+            spec.props.insert("frame".into(), Value::from(args.frame));
+        }
+        "checkbox" => {
+            spec.props
+                .insert("label".into(), Value::String(args.text.clone()));
+            spec.props
+                .insert("checked".into(), Value::Bool(args.checked));
+        }
+        "radio" => {
+            spec.props.insert(
+                "options".into(),
+                Value::Array(args.options.iter().cloned().map(Value::String).collect()),
+            );
+        }
+        "button" => {
+            spec.props
+                .insert("label".into(), Value::String(args.text.clone()));
+        }
+        "dialog" => {
+            if let Some(title) = &args.title {
+                spec.props
+                    .insert("title".into(), Value::String(title.clone()));
+            }
+            spec.props
+                .insert("message".into(), Value::String(args.text.clone()));
+        }
+        _ => {
+            spec.props
+                .insert("text".into(), Value::String(args.text.clone()));
+        }
+    }
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_statusbar(args: &StatusbarArgs) -> io::Result<i32> {
+    let mut spec = ComponentSpec::new("statusbar");
+    spec.props
+        .insert("left".into(), Value::String(args.left.clone()));
+    spec.props
+        .insert("center".into(), Value::String(args.center.clone()));
+    spec.props
+        .insert("right".into(), Value::String(args.right.clone()));
+    apply_common(&mut spec, &args.style, &args.layout)?;
+    finish_component(spec, &args.mode, None, None)
+}
+
+pub fn run_render_file(args: &RenderFileArgs) -> io::Result<i32> {
+    let path = if args.file.as_os_str() == "-" {
+        None
+    } else {
+        Some(args.file.as_path())
+    };
+    let bytes = composition::read_bounded(path)?;
+    let doc = composition::decode_app_document(&bytes, path)?;
+    if args.emit {
+        let mut line = doc.root.to_ndjson_line().map_err(invalid)?;
+        line.push('\n');
+        write_stdout(line.as_bytes())?;
+        return Ok(0);
+    }
+    if args.static_render {
+        let width = args.width.unwrap_or(80);
+        let height = args
+            .height
+            .unwrap_or_else(|| layout_engine::intrinsic_height(&doc.root, width));
+        let rendered = layout_engine::render_static(
+            &doc,
+            width,
+            height,
+            args.ansi,
+            if args.ansi {
+                ColorSupport::detect()
+            } else {
+                ColorSupport::NoColor
+            },
+        )?;
+        write_stdout(format!("{rendered}\n").as_bytes())?;
+        return Ok(0);
+    }
+    let viewport = ViewportMode::parse(&args.viewport).map_err(invalid)?;
+    layout_engine::run_interactive(&doc, viewport)
+}

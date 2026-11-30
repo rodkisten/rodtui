@@ -7,6 +7,7 @@
 pub mod catalog;
 pub mod choice;
 pub mod choose;
+pub mod composition;
 pub mod config;
 pub mod config_cli;
 pub mod data;
@@ -16,6 +17,7 @@ pub mod form;
 pub mod input;
 pub mod ir;
 pub mod layout;
+pub mod layout_engine;
 pub mod menu;
 pub mod output;
 pub mod registry;
@@ -24,6 +26,7 @@ pub mod style;
 pub mod table;
 pub mod terminal_backend;
 pub mod terminal_session;
+pub mod widgets_cli;
 
 use catalog::{RegistryArgs, RunArgs, SchemaArgs};
 use clap::{Parser, Subcommand};
@@ -94,6 +97,70 @@ pub enum Commands {
     Explain(config_cli::ExplainArgs),
     /// Evaluate event bindings without a terminal.
     Events(runtime::EventArgs),
+    /// Render a declarative JSON or YAML component/application document.
+    Render(widgets_cli::RenderFileArgs),
+    /// Render or emit a paragraph/text component.
+    Text(widgets_cli::TextArgs),
+    /// Render or emit a bordered container block.
+    Block(widgets_cli::ContainerArgs),
+    /// Compose children horizontally in a row.
+    Row(widgets_cli::ContainerArgs),
+    /// Compose children vertically in a column.
+    Column(widgets_cli::ContainerArgs),
+    /// Center a child component inside the available area.
+    Center(widgets_cli::ContainerArgs),
+    /// Arrange children in a responsive multi-column grid.
+    Grid(widgets_cli::ContainerArgs),
+    /// Layer children in a z-order stack.
+    Stack(widgets_cli::ContainerArgs),
+    /// Split the area into sized panes.
+    Split(widgets_cli::ContainerArgs),
+    /// Render or emit flexible empty space.
+    Spacer(widgets_cli::SpacerArgs),
+    /// Render or emit a horizontal or vertical separator line.
+    Separator(widgets_cli::SeparatorArgs),
+    /// Render or emit a progress gauge.
+    Gauge(widgets_cli::GaugeArgs),
+    /// Render or emit a single-line gauge.
+    LineGauge(widgets_cli::GaugeArgs),
+    /// Render or emit a selectable list widget.
+    List(widgets_cli::ListWidgetArgs),
+    /// Render or emit a tab bar widget.
+    Tabs(widgets_cli::TabsArgs),
+    /// Render or emit a sparkline chart.
+    Sparkline(widgets_cli::SparklineArgs),
+    /// Render or emit a bar chart.
+    BarChart(widgets_cli::BarChartArgs),
+    /// Render or emit a multi-series cartesian chart.
+    Chart(widgets_cli::ChartArgs),
+    /// Render or emit a monthly calendar widget.
+    Calendar(widgets_cli::CalendarArgs),
+    /// Render or emit a declarative geometric canvas.
+    Canvas(widgets_cli::CanvasArgs),
+    /// Render or emit a standalone scrollbar.
+    Scrollbar(widgets_cli::ScrollbarArgs),
+    /// Render or emit a filled symbol region.
+    Fill(widgets_cli::FillArgs),
+    /// Render or emit a clear-area overlay primitive.
+    Clear(widgets_cli::ClearArgs),
+    /// Render or emit a styled alert box.
+    Alert(widgets_cli::SimpleStatusArgs),
+    /// Render or emit an inline badge.
+    Badge(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a semantic status indicator.
+    Status(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a spinner frame.
+    Spinner(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a checkbox widget.
+    Checkbox(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a radio group widget.
+    Radio(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a button widget.
+    Button(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a centered dialog overlay.
+    Dialog(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a three-slot status bar.
+    Statusbar(widgets_cli::StatusbarArgs),
 }
 
 /// Parse CLI arguments from the process environment and return the documented exit code.
@@ -239,6 +306,38 @@ pub fn execute(command: Commands) -> io::Result<i32> {
             write_stdout(&flow::report_json(&execution, args.compact)?)?;
             Ok(execution.exit_code)
         }
+        Commands::Render(args) => widgets_cli::run_render_file(&args),
+        Commands::Text(args) => widgets_cli::run_text(&args),
+        Commands::Block(args) => widgets_cli::run_container("block", &args),
+        Commands::Row(args) => widgets_cli::run_container("row", &args),
+        Commands::Column(args) => widgets_cli::run_container("column", &args),
+        Commands::Center(args) => widgets_cli::run_container("center", &args),
+        Commands::Grid(args) => widgets_cli::run_container("grid", &args),
+        Commands::Stack(args) => widgets_cli::run_container("stack", &args),
+        Commands::Split(args) => widgets_cli::run_container("split", &args),
+        Commands::Spacer(args) => widgets_cli::run_spacer(&args),
+        Commands::Separator(args) => widgets_cli::run_separator(&args),
+        Commands::Gauge(args) => widgets_cli::run_gauge("gauge", &args),
+        Commands::LineGauge(args) => widgets_cli::run_gauge("line_gauge", &args),
+        Commands::List(args) => widgets_cli::run_list(&args),
+        Commands::Tabs(args) => widgets_cli::run_tabs(&args),
+        Commands::Sparkline(args) => widgets_cli::run_sparkline(&args),
+        Commands::BarChart(args) => widgets_cli::run_bar_chart(&args),
+        Commands::Chart(args) => widgets_cli::run_chart(&args),
+        Commands::Calendar(args) => widgets_cli::run_calendar(&args),
+        Commands::Canvas(args) => widgets_cli::run_canvas(&args),
+        Commands::Scrollbar(args) => widgets_cli::run_scrollbar(&args),
+        Commands::Fill(args) => widgets_cli::run_fill(&args),
+        Commands::Clear(args) => widgets_cli::run_clear(&args),
+        Commands::Alert(args) => widgets_cli::run_simple_widget("alert", &args),
+        Commands::Badge(args) => widgets_cli::run_simple_widget("badge", &args),
+        Commands::Status(args) => widgets_cli::run_simple_widget("status", &args),
+        Commands::Spinner(args) => widgets_cli::run_simple_widget("spinner", &args),
+        Commands::Checkbox(args) => widgets_cli::run_simple_widget("checkbox", &args),
+        Commands::Radio(args) => widgets_cli::run_simple_widget("radio", &args),
+        Commands::Button(args) => widgets_cli::run_simple_widget("button", &args),
+        Commands::Dialog(args) => widgets_cli::run_simple_widget("dialog", &args),
+        Commands::Statusbar(args) => widgets_cli::run_statusbar(&args),
     }
 }
 
