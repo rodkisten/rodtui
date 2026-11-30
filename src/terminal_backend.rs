@@ -18,6 +18,12 @@ impl TerminalBackend {
     }
 }
 
+impl Default for TerminalBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Backend for TerminalBackend {
     type Error = io::Error;
 
