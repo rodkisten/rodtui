@@ -9,16 +9,13 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --release
 install -Dm755 target/release/rodtui "$HOME/.local/bin/rodtui"
-case ":$PATH:" in
-  *":$HOME/.local/bin:"*) ;;
-  *)
-    for rc in "$HOME/.bashrc" "${ZDOTDIR:-$HOME}/.zshrc"; do
-      if ! grep -Fq '# rodtui local bin' "$rc" 2>/dev/null; then
-        printf '\n# rodtui local bin\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$rc"
-      fi
-    done
-    printf '\nRun in your current shell: export PATH="$HOME/.local/bin:$PATH"\n'
-    ;;
-esac
+# Verifica a capacidade real do executável, não apenas sua versão.
+"$HOME/.local/bin/rodtui" layout --help >/dev/null
+# Detecta executáveis concorrentes sem remover instalações do usuário.
+export PATH="$HOME/.local/bin:$PATH"
+hash -r
+printf '\nExecutable: %s\n' "$(command -v rodtui)"
+printf '\nFor your current Zsh: path=("$HOME/.local/bin" $path); rehash\n'
+
 "$HOME/.local/bin/rodtui" --version
 printf '\n✓ Installed. Local changes remain in git stash.\n'
