@@ -1,0 +1,21 @@
+version: 1
+state:
+  selected: 0
+  status: idle
+bindings:
+  - on: widget.change
+    source: projects
+    actions:
+      - set:
+          selected: $event.payload
+      - when:
+          left: $state.selected
+          equals: 1
+          then:
+            - set: {status: jardim}
+          otherwise:
+            - set: {status: orb}
+root:
+  type: list
+  id: projects
+  items: [orb, jardim]

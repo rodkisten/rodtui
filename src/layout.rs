@@ -27,6 +27,10 @@ struct Document {
     version: u32,
     root: Node,
     #[serde(default)]
+    state: std::collections::BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    bindings: Vec<crate::runtime::Binding>,
+    #[serde(default)]
     actions: std::collections::BTreeMap<String, Action>,
 }
 
@@ -450,6 +454,8 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     interaction.collect(&document.root)?;
     interaction.validate_sources(&document.root)?;
     interaction.validate_actions(&document.actions)?;
+    let mut runtime_state = document.state.clone();
+    crate::runtime::dispatch(&mut runtime_state, &document.bindings, "app.start", "runtime", serde_json::Value::Null)?;
     if args.dry_run { return Ok(0); }
     let height = args.height.max(1).min(crossterm::terminal::size()?.1.max(1));
     let mut session = crate::terminal_session::TerminalSession::new(!args.inline, height, "layout requires a terminal")?;
@@ -469,6 +475,7 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
             let hint = if interaction.visible.is_empty() { "Esc Exit".to_owned() } else {
                 format!("Focus {}/{} · {}", interaction.visible.iter().position(|i| *i == interaction.focus).unwrap_or(0) + 1, interaction.visible.len(), interaction.activated.as_deref().unwrap_or("Tab / [ ] Switch · Enter Activate"))
             };
+            let hint = if document.bindings.is_empty() { hint } else { format!("{hint} · {} state keys", runtime_state.len()) };
             frame.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::Cyan)), regions[1]);
             interaction.modal_buttons.clear();
             if let Some((title, text)) = &interaction.modal {
@@ -500,6 +507,8 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
                 }
             }
         })?;
+        let previous_focus = interaction.focus;
+        let previous_selections = interaction.selections.clone();
         let event = event::read()?;
         if let Event::Mouse(mouse) = event {
             if interaction.modal.is_some() {
@@ -536,6 +545,16 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
                 if code == KeyCode::Enter || (code == KeyCode::Char(' ') && interaction.buttons.contains(&interaction.focus)) { interaction.activate(&document.actions); } else { interaction.key(code); }
             }
         }
+        // Stable widget IDs route terminal interactions to the shared runtime.
+        for (id, index) in &interaction.ids {
+            if *index == interaction.focus && previous_focus != interaction.focus {
+                crate::runtime::dispatch(&mut runtime_state, &document.bindings, "widget.focus", id, serde_json::json!(interaction.selections[*index]))?;
+            }
+            if previous_selections.get(*index) != interaction.selections.get(*index) {
+                crate::runtime::dispatch(&mut runtime_state, &document.bindings, "widget.change", id, serde_json::json!(interaction.selections[*index]))?;
+            }
+        }
+
     }
 }
 

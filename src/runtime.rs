@@ -10,19 +10,23 @@ pub struct EventArgs { file: PathBuf }
 // Owned payloads allow queued events to outlive their producers.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Event {
+pub(crate) struct Event {
     #[serde(rename = "type")]
     kind: String,
     source: String,
     #[serde(default)]
     payload: Value,
 }
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Action { Set(BTreeMap<String, Value>), Emit(Event) }
-#[derive(Debug, Deserialize)]
+pub(crate) enum Action {
+    Set(BTreeMap<String, Value>),
+    Emit(Event),
+    When { left: Value, equals: Value, then: Vec<Action>, #[serde(default)] otherwise: Vec<Action> },
+}
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Binding { on: String, source: Option<String>, actions: Vec<Action> }
+pub(crate) struct Binding { on: String, source: Option<String>, actions: Vec<Action> }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Scenario {
@@ -43,18 +47,37 @@ fn matches(pattern: &str, kind: &str) -> bool {
 fn resolve(value: &Value, event: &Event, state: &BTreeMap<String, Value>) -> io::Result<Value> {
     if let Some(reference) = value.as_str() {
         if reference == "$event.payload" { return Ok(event.payload.clone()); }
+        if let Some(path) = reference.strip_prefix("$event.payload.") { return lookup(&event.payload, path); }
         if reference == "$event.source" { return Ok(Value::String(event.source.clone())); }
         if let Some(key) = reference.strip_prefix("$state.") {
-            return state.get(key).cloned().ok_or_else(|| io::Error::other(format!("unknown state key {key}")));
+            return lookup(&serde_json::to_value(state).map_err(io::Error::other)?, key);
         }
     }
     Ok(value.clone())
 }
+fn lookup(root: &Value, path: &str) -> io::Result<Value> {
+    let mut current = root;
+    for segment in path.split('.') {
+        current = if current.is_array() {
+            segment.parse::<usize>().ok().and_then(|index| current.get(index))
+        } else { current.get(segment) }.ok_or_else(|| io::Error::other(format!("unknown reference {path}")))?;
+    }
+    Ok(current.clone())
+}
+
+/// Dispatch against a snapshot so failed actions never partially mutate the live store.
+pub(crate) fn dispatch(state: &mut BTreeMap<String, Value>, bindings: &[Binding], kind: &str, source: &str, payload: Value) -> io::Result<()> {
+    let outcome = evaluate(Scenario { version: 1, state: state.clone(), bindings: bindings.to_vec(), events: vec![Event { kind: kind.into(), source: source.into(), payload }] })?;
+    *state = outcome.state;
+    Ok(())
+}
+
 fn evaluate(scenario: Scenario) -> io::Result<Outcome> {
     if scenario.version != 1 { return Err(io::Error::other("expected event scenario version 1")); }
     let mut state = scenario.state;
     let mut queue = VecDeque::from(scenario.events);
     let mut events = Vec::new();
+    let mut budget = 16384usize;
     while let Some(event) = queue.pop_front() {
         // Bound recursive emissions to prevent infinite event cycles.
         if events.len() >= 1024 { return Err(io::Error::other("event budget exceeded")); }
@@ -63,8 +86,15 @@ fn evaluate(scenario: Scenario) -> io::Result<Outcome> {
         }
         for binding in &scenario.bindings {
             if !matches(&binding.on, &event.kind) || binding.source.as_ref().is_some_and(|source| source != &event.source) { continue; }
-            for action in &binding.actions {
+            // Borrow actions on a stack to avoid recursive execution.
+            let mut pending: Vec<_> = binding.actions.iter().rev().collect();
+            while let Some(action) = pending.pop() {
+                budget = budget.checked_sub(1).ok_or_else(|| io::Error::other("action budget exceeded"))?;
                 match action {
+                    Action::When { left, equals, then, otherwise } => {
+                        let branch = if resolve(left, &event, &state)? == resolve(equals, &event, &state)? { then } else { otherwise };
+                        pending.extend(branch.iter().rev());
+                    }
                     Action::Set(values) => {
                         // Resolve every value against the same pre-action state.
                         let patch = values.iter().map(|(key, value)| Ok((key.clone(), resolve(value, &event, &state)?))).collect::<io::Result<BTreeMap<_, _>>>()?;
