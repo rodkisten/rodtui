@@ -17,12 +17,24 @@ pub(crate) struct Event {
     #[serde(default)]
     payload: Value,
 }
+// Untagged, single-key maps preserve identical JSON and YAML syntax.
+// Reject extra keys rather than silently choosing the first matching action.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(untagged, deny_unknown_fields)]
 pub(crate) enum Action {
-    Set(BTreeMap<String, Value>),
-    Emit(Event),
-    When { left: Value, equals: Value, then: Vec<Action>, #[serde(default)] otherwise: Vec<Action> },
+    Set { set: BTreeMap<String, Value> },
+    Emit { emit: Event },
+    When { when: Condition },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Condition {
+    left: Value,
+    equals: Value,
+    then: Vec<Action>,
+    #[serde(default)]
+    otherwise: Vec<Action>,
 }
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,16 +103,16 @@ fn evaluate(scenario: Scenario) -> io::Result<Outcome> {
             while let Some(action) = pending.pop() {
                 budget = budget.checked_sub(1).ok_or_else(|| io::Error::other("action budget exceeded"))?;
                 match action {
-                    Action::When { left, equals, then, otherwise } => {
+                    Action::When { when: Condition { left, equals, then, otherwise } } => {
                         let branch = if resolve(left, &event, &state)? == resolve(equals, &event, &state)? { then } else { otherwise };
                         pending.extend(branch.iter().rev());
                     }
-                    Action::Set(values) => {
+                    Action::Set { set: values } => {
                         // Resolve every value against the same pre-action state.
                         let patch = values.iter().map(|(key, value)| Ok((key.clone(), resolve(value, &event, &state)?))).collect::<io::Result<BTreeMap<_, _>>>()?;
                         state.extend(patch);
                     }
-                    Action::Emit(next) => {
+                    Action::Emit { emit: next } => {
                         if queue.len() >= 1024 { return Err(io::Error::other("event queue budget exceeded")); }
                         let mut next = next.clone();
                         next.payload = resolve(&next.payload, &event, &state)?;
@@ -137,5 +149,28 @@ mod tests {
         let outcome = evaluate(scenario).unwrap();
         assert_eq!(outcome.state["result"], 42);
         assert_eq!(outcome.events[1].payload, 42);
+    }
+    #[test]
+    fn json_yaml_layout_bindings_match() {
+        #[derive(Deserialize)]
+        struct Fixture {
+            state: BTreeMap<String, Value>,
+            bindings: Vec<Binding>,
+        }
+        let json: Fixture = serde_json::from_str(include_str!("../examples/kitchen-sink/fixtures/event-layout.json")).unwrap();
+        let yaml: Fixture = serde_yaml_ng::from_str(include_str!("../examples/kitchen-sink/fixtures/event-layout.yaml")).unwrap();
+        for fixture in [json, yaml] {
+            let mut state = fixture.state;
+            dispatch(&mut state, &fixture.bindings, "widget.change", "projects", Value::from(1)).unwrap();
+            assert_eq!(state["status"], "jardim");
+            dispatch(&mut state, &fixture.bindings, "widget.change", "projects", Value::from(0)).unwrap();
+            assert_eq!(state["status"], "orb");
+        }
+    }
+
+    #[test]
+    fn ambiguous_action_is_rejected() {
+        assert!(serde_json::from_str::<Action>(r#"{"set":{},"emit":{"type":"x","source":"x"}}"#).is_err());
+        assert!(serde_yaml_ng::from_str::<Action>("set: {}\nunknown: true\n").is_err());
     }
 }
