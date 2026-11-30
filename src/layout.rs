@@ -65,7 +65,24 @@ impl Size {
 #[serde(deny_unknown_fields)]
 struct Child {
     size: Size,
+    #[serde(default)]
+    visible: Option<Visibility>,
     node: Node,
+}
+
+// A literal or a state reference controls whether a child occupies layout space.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Visibility { Literal(bool), Reference(String) }
+
+impl Child {
+    fn is_visible(&self, state: &std::collections::BTreeMap<String, serde_json::Value>) -> bool {
+        match &self.visible {
+            None => true,
+            Some(Visibility::Literal(value)) => *value,
+            Some(Visibility::Reference(reference)) => bound_value(state, reference).and_then(serde_json::Value::as_bool).unwrap_or(false),
+        }
+    }
 }
 
 /// Optional colors inherit from the enclosing panel; absent fields preserve defaults.
@@ -169,6 +186,11 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
             for child in children {
                 if matches!(child.size, Size::Percent { percent: n } if n > 100) || matches!(child.size, Size::Fill { fill: 0 }) {
                     return Err(io::Error::other("layout percent must be <=100 and fill must be positive"));
+                }
+                if let Some(Visibility::Reference(reference)) = &child.visible {
+                    if !reference.starts_with("$state.") || reference.len() <= 7 {
+                        return Err(io::Error::other("visible requires a boolean or a $state.path reference"));
+                    }
                 }
                 validate(&child.node, depth + 1)?;
             }
@@ -387,9 +409,20 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
         Node::Row { children, gap } | Node::Column { children, gap } => {
             if children.is_empty() { return; }
             let direction = if matches!(node, Node::Row { .. }) { Direction::Horizontal } else { Direction::Vertical };
-            let regions = Layout::default().direction(direction)
-                .spacing(*gap).constraints(children.iter().map(|child| child.size.constraint()).collect::<Vec<_>>()).split(area);
-            for (child, region) in children.iter().zip(regions.iter()) { render(frame, *region, &child.node, inherited, interaction, cursor); }
+            // Compute visibility before rendering, preserving preorder IDs for hidden children.
+            let visible = children.iter().map(|child| child.is_visible(&interaction.runtime_state)).collect::<Vec<_>>();
+            let constraints = children.iter().zip(&visible).filter(|(_, show)| **show).map(|(child, _)| child.size.constraint()).collect::<Vec<_>>();
+            if constraints.is_empty() {
+                *cursor += children.iter().map(|child| Interaction::count(&child.node)).sum::<usize>();
+                return;
+            }
+            let regions = Layout::default().direction(direction).spacing(*gap).constraints(constraints).split(area);
+            let mut regions = regions.iter();
+            for (child, show) in children.iter().zip(visible) {
+                if show {
+                    if let Some(region) = regions.next() { render(frame, *region, &child.node, inherited, interaction, cursor); }
+                } else { *cursor += Interaction::count(&child.node); }
+            }
         }
         Node::Panel { title, child, padding, border, style } => {
             let paint = style.apply(inherited);
@@ -667,6 +700,29 @@ mod local_binding_tests {
             assert_eq!(state["progress"], 100);
             crate::runtime::dispatch(&mut state, &bindings, "widget.activate", "reset", serde_json::Value::Null).unwrap();
             assert_eq!(state["progress"], 0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::*;
+
+    #[test]
+    fn visibility_actions_preserve_tree_indices() {
+        let json: Document = serde_json::from_str(include_str!("../examples/kitchen-sink/fixtures/visibility.json")).unwrap();
+        let yaml: Document = serde_yaml_ng::from_str(include_str!("../examples/kitchen-sink/fixtures/visibility.yaml")).unwrap();
+        for document in [json, yaml] {
+            let mut bindings = document.bindings;
+            collect_bindings(&document.root, &mut bindings).unwrap();
+            let mut state = document.state;
+            let Node::Column { children, .. } = &document.root else { panic!("expected column"); };
+            assert!(children[3].is_visible(&state));
+            for (source, expected) in [("hide", false), ("show", true), ("toggle", false)] {
+                crate::runtime::dispatch(&mut state, &bindings, "widget.activate", source, serde_json::Value::Null).unwrap();
+                assert_eq!(children[3].is_visible(&state), expected);
+                assert_eq!(Interaction::count(&document.root), 4);
+            }
         }
     }
 }

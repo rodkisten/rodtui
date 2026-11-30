@@ -25,6 +25,9 @@ pub(crate) enum Action {
     Set { set: BTreeMap<String, Value> },
     Emit { emit: Event },
     When { when: Condition },
+    Show { show: String },
+    Hide { hide: String },
+    Toggle { toggle: String },
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -106,6 +109,20 @@ fn evaluate(scenario: Scenario) -> io::Result<Outcome> {
                     Action::When { when: Condition { left, equals, then, otherwise } } => {
                         let branch = if resolve(left, &event, &state)? == resolve(equals, &event, &state)? { then } else { otherwise };
                         pending.extend(branch.iter().rev());
+                    }
+                    Action::Show { show: key } | Action::Hide { hide: key } | Action::Toggle { toggle: key } => {
+                        // Visibility actions operate on a top-level boolean store key.
+                        if key.trim().is_empty() || key.contains('.') { return Err(io::Error::other("visibility action requires a top-level state key")); }
+                        let current = match state.get(key) {
+                            None => false,
+                            Some(value) => value.as_bool().ok_or_else(|| io::Error::other(format!("visibility key {key:?} must be boolean")))?,
+                        };
+                        let value = match action {
+                            Action::Show { .. } => true,
+                            Action::Hide { .. } => false,
+                            _ => !current,
+                        };
+                        state.insert(key.clone(), Value::Bool(value));
                     }
                     Action::Set { set: values } => {
                         // Resolve every value against the same pre-action state.

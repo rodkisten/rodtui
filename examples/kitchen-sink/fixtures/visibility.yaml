@@ -1,0 +1,35 @@
+version: 1
+state: {details: true}
+root:
+  type: column
+  gap: 1
+  children:
+    - size: {fixed: 3}
+      node:
+        type: button
+        id: toggle
+        label: Toggle details
+        on: {activate: [{toggle: details}]}
+    - size: {fixed: 3}
+      node:
+        type: button
+        id: show
+        label: Show details
+        on: {activate: [{show: details}]}
+    - size: {fixed: 3}
+      node:
+        type: button
+        id: hide
+        label: Hide details
+        on: {activate: [{hide: details}]}
+    - size: {fill: 1}
+      visible: $state.details
+      node:
+        type: panel
+        title: Details
+        child:
+          type: list
+          id: details-list
+          items: [Orb, Jardim, rodtui]
+    - size: {fixed: 1}
+      node: {type: text, text: Visibility, bind: $state.details}
