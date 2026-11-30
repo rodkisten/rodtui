@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "state": {
+    "ready": false
+  },
+  "bindings": [
+    {
+      "on": "app.start",
+      "actions": [
+        {
+          "set": {
+            "ready": true
+          }
+        }
+      ]
+    }
+  ],
+  "root": {
+    "type": "column",
+    "children": [
+      {
+        "size": {
+          "fixed": 3
+        },
+        "node": {
+          "type": "button",
+          "id": "go",
+          "label": "Go",
+          "on": {
+            "activate": [
+              {
+                "toggle": "ready"
+              },
+              {
+                "when": {
+                  "left": "$state.ready",
+                  "equals": true,
+                  "then": [
+                    {
+                      "show": "details"
+                    }
+                  ],
+                  "otherwise": [
+                    {
+                      "hide": "details"
+                    }
+                  ]
+                }
+              },
+              {
+                "emit": {
+                  "type": "done",
+                  "source": "go",
+                  "payload": 1
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

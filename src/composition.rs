@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::{
     config,
-    ir::{AppDocument, ComponentSpec, IR_VERSION},
+    ir::{ActionSpec, AppDocument, ComponentSpec, EventBindingSpec, IR_VERSION},
 };
 
 const MAX_STREAM_BYTES: u64 = 16 * 1024 * 1024;
@@ -153,17 +153,9 @@ fn is_legacy_layout_shape(raw: &Value) -> bool {
 
 /// Convert legacy `rodtui layout` JSON/YAML into the unified [`AppDocument`].
 pub fn convert_legacy_layout(raw: &Value) -> io::Result<AppDocument> {
-    // Legacy actions use a different schema. Reject unsupported migration rather
-    // than silently dropping behavior from a working interactive document.
-    for field in ["bindings", "actions"] {
-        if raw.get(field).is_some_and(|value| match value {
-            Value::Array(items) => !items.is_empty(),
-            Value::Object(items) => !items.is_empty(),
-            Value::Null => false,
-            _ => true,
-        }) {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("legacy {field} cannot yet be migrated; use rodtui layout for this document")));
-        }
+    // The old modal/confirmation dispatcher is not equivalent to IR events.
+    if raw.get("actions").is_some_and(|value| !value.is_null() && value.as_object().is_none_or(|map| !map.is_empty())) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "legacy actions cannot yet be migrated; use rodtui layout"));
     }
     let version = raw
         .get("version")
@@ -183,16 +175,49 @@ pub fn convert_legacy_layout(raw: &Value) -> io::Result<AppDocument> {
     if let Some(state) = raw.get("state").and_then(Value::as_object) {
         doc.state = state.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     }
+    if let Some(bindings) = raw.get("bindings") {
+        let bindings = bindings.as_array().ok_or_else(|| io::Error::other("legacy bindings must be an array"))?;
+        for binding in bindings {
+            let on = binding.get("on").and_then(Value::as_str).ok_or_else(|| io::Error::other("legacy binding missing event name"))?;
+            let actions = legacy_actions(binding.get("actions").ok_or_else(|| io::Error::other("legacy binding missing actions"))?)?;
+            doc.events.push(EventBindingSpec {
+                on: on.to_owned(),
+                source: binding.get("source").and_then(Value::as_str).map(str::to_owned),
+                actions,
+            });
+        }
+    }
     Ok(doc)
+}
+
+/// Translate legacy single-key action maps into explicitly tagged IR actions.
+/// Recursion follows the owned JSON tree; no action is executed during migration.
+fn legacy_actions(value: &Value) -> io::Result<Vec<ActionSpec>> {
+    let actions = value.as_array().ok_or_else(|| io::Error::other("legacy actions must be an array"))?;
+    actions.iter().map(|action| {
+        let map = action.as_object().filter(|map| map.len() == 1).ok_or_else(|| io::Error::other("legacy action must contain exactly one key"))?;
+        let (kind, payload) = map.iter().next().ok_or_else(|| io::Error::other("empty legacy action"))?;
+        let tagged = match kind.as_str() {
+            "set" => serde_json::json!({"type":"set","values":payload}),
+            "toggle" | "show" | "hide" => serde_json::json!({"type":kind,"key":payload}),
+            "emit" => serde_json::json!({"type":"emit","event":payload.get("type"),"source":payload.get("source"),"payload":payload.get("payload")}),
+            "when" => {
+                let left = payload.get("left").ok_or_else(|| io::Error::other("condition missing left"))?;
+                let equals = payload.get("equals").ok_or_else(|| io::Error::other("condition missing equals"))?;
+                let then = legacy_actions(payload.get("then").ok_or_else(|| io::Error::other("condition missing then"))?)?;
+                let otherwise = payload.get("otherwise").map(legacy_actions).transpose()?.unwrap_or_default();
+                return Ok(ActionSpec::When { left: left.clone(), equals: equals.clone(), then, otherwise });
+            }
+            _ => return Err(io::Error::other(format!("unsupported legacy action {kind}"))),
+        };
+        serde_json::from_value(tagged).map_err(io::Error::other)
+    }).collect()
 }
 
 fn convert_legacy_node(val: &Value) -> io::Result<ComponentSpec> {
     let obj = val.as_object().ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidData, "layout node must be an object")
     })?;
-    if obj.get("on").is_some_and(|value| value.as_object().is_none_or(|map| !map.is_empty())) {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "legacy local event handlers cannot yet be migrated; use rodtui layout"));
-    }
     let kind = obj
         .get("type")
         .and_then(Value::as_str)
@@ -200,6 +225,12 @@ fn convert_legacy_node(val: &Value) -> io::Result<ComponentSpec> {
     let mut spec = ComponentSpec::new(kind);
     if let Some(id) = obj.get("id").and_then(Value::as_str) {
         spec.id = Some(id.to_owned());
+    }
+    if let Some(on) = obj.get("on") {
+        let handlers = on.as_object().ok_or_else(|| io::Error::other("legacy on must be an object"))?;
+        for (name, actions) in handlers {
+            spec.events.insert(name.clone(), legacy_actions(actions)?);
+        }
     }
     if let Some(gap) = obj.get("gap").and_then(Value::as_u64) {
         spec.layout.gap = Some(gap as u16);
@@ -255,7 +286,7 @@ fn convert_legacy_node(val: &Value) -> io::Result<ComponentSpec> {
         }
     } else {
         for (k, v) in obj {
-            if !matches!(k.as_str(), "type" | "id" | "style" | "gap") {
+            if !matches!(k.as_str(), "type" | "id" | "style" | "gap" | "on") {
                 spec.props.insert(k.clone(), v.clone());
             }
         }
@@ -296,9 +327,13 @@ mod tests {
     }
 
     #[test]
-    fn rejects_lossy_legacy_event_migration() {
-        let json = br#"{"version":1,"bindings":[{"on":"app.start","actions":[]}],"root":{"type":"row","children":[{"size":{"fixed":1},"node":{"type":"text","text":"Hi"}}]}}"#;
-        assert!(decode_app_document(json, None).unwrap_err().to_string().contains("legacy bindings"));
+    fn migrates_global_and_local_events() {
+        let json = br#"{"version":1,"bindings":[{"on":"app.start","actions":[{"set":{"ready":true}}]}],"root":{"type":"row","children":[{"size":{"fixed":1},"node":{"type":"button","id":"go","label":"Go","on":{"activate":[{"toggle":"ready"},{"when":{"left":"$state.ready","equals":true,"then":[{"show":"details"}],"otherwise":[{"hide":"details"}]}},{"emit":{"type":"done","source":"go","payload":1}}]}}}]}}"#;
+        let doc = decode_app_document(json, None).unwrap();
+        assert_eq!(doc.events.len(), 1);
+        assert_eq!(doc.root.children[0].events["activate"].len(), 3);
+        let encoded = serde_json::to_vec(&doc).unwrap();
+        assert_eq!(decode_app_document(&encoded, None).unwrap(), doc);
     }
 
     #[test]

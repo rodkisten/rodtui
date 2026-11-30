@@ -37,3 +37,8 @@ Base: `main` (`c583415`)
 - Enforced the 16 MiB NDJSON limit for direct SDK calls and rejected unsupported legacy event migration rather than silently losing handlers.
 - Added regression tests for state round-trip and legacy binding rejection. Remote runner rejected the baseline request with HTTP 400; new tests not executed here.
 - Next: finish legacy event conversion, verify composition contracts and complete the layout engine checklist before advancing to interaction and effects.
+
+### 2026-11-30 · Legacy event migration
+- Added typed conditional actions to IR and translation of global/local set, toggle, show, hide, emit and conditional action maps.
+- Legacy modal/confirmation dispatcher remains explicitly unsupported by migration. IR event execution is a separate pending Interaction Engine task.
+- Added round-trip regression coverage and executable composition migration kitchen sink. Compilation and execution pending CI/local verification.

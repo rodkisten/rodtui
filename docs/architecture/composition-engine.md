@@ -33,3 +33,7 @@ Todo componente e container expõe a mesma interface de composição:
 ## Application export
 
 `rodtui render app.yaml --emit-document` emits the entire normalized application as one JSON line, preserving state, computed expressions, sources and event metadata. `--emit` remains root-only for NDJSON component pipelines. Legacy documents with event handlers that cannot yet be translated are rejected with a migration hint; use the legacy `layout` command until conversion is implemented.
+
+## Legacy event migration
+
+Global legacy `bindings` become IR `events`; widget `on` maps become component events. Supported actions: set, toggle, show, hide, emit, when (recursive branches). Migration is serialization only, not event execution. The legacy modal/confirmation dispatcher still requires `layout`. Run `bash examples/composition/migration-kitchen-sink.sh` for the export contract.

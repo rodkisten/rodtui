@@ -463,6 +463,14 @@ pub enum ActionSpec {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         values: BTreeMap<String, Value>,
     },
+    /// Evaluate a condition and execute only the matching ordered action list.
+    When {
+        left: Value,
+        equals: Value,
+        then: Vec<ActionSpec>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        otherwise: Vec<ActionSpec>,
+    },
     Toggle {
         key: String,
     },
