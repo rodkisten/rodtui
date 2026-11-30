@@ -46,17 +46,17 @@ enum Action {
 
 
 #[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Size { Fixed(u16), Percent(u16), Min(u16), Max(u16), Fill(u16) }
+#[serde(untagged, deny_unknown_fields)]
+enum Size { Fixed { fixed: u16 }, Percent { percent: u16 }, Min { min: u16 }, Max { max: u16 }, Fill { fill: u16 } }
 
 impl Size {
     fn constraint(&self) -> Constraint {
         match *self {
-            Self::Fixed(n) => Constraint::Length(n),
-            Self::Percent(n) => Constraint::Percentage(n),
-            Self::Min(n) => Constraint::Min(n),
-            Self::Max(n) => Constraint::Max(n),
-            Self::Fill(n) => Constraint::Fill(n),
+            Self::Fixed { fixed: n } => Constraint::Length(n),
+            Self::Percent { percent: n } => Constraint::Percentage(n),
+            Self::Min { min: n } => Constraint::Min(n),
+            Self::Max { max: n } => Constraint::Max(n),
+            Self::Fill { fill: n } => Constraint::Fill(n),
         }
     }
 }
@@ -109,8 +109,8 @@ enum Node {
     Row { children: Vec<Child>, #[serde(default)] gap: u16 },
     Column { children: Vec<Child>, #[serde(default)] gap: u16 },
     Panel { title: String, child: Box<Node>, #[serde(default)] padding: u16, #[serde(default)] border: Border, #[serde(default)] style: Paint },
-    Text { text: String, #[serde(default)] align: Align, #[serde(default)] style: Paint },
-    Progress { percent: u16, label: Option<String>, #[serde(default)] style: Paint },
+    Text { text: String, #[serde(default)] bind: Option<String>, #[serde(default)] align: Align, #[serde(default)] style: Paint },
+    Progress { #[serde(default)] percent: u16, #[serde(default)] bind: Option<String>, label: Option<String>, #[serde(default)] style: Paint },
     Sparkline { data: Vec<u64>, #[serde(default)] style: Paint },
     List { items: Vec<String>, id: Option<String>, #[serde(default)] style: Paint },
     Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] style: Paint },
@@ -138,7 +138,7 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
     match node {
         Node::Row { children, .. } | Node::Column { children, .. } => {
             for child in children {
-                if matches!(child.size, Size::Percent(n) if n > 100) || matches!(child.size, Size::Fill(0)) {
+                if matches!(child.size, Size::Percent { percent: n } if n > 100) || matches!(child.size, Size::Fill { fill: 0 }) {
                     return Err(io::Error::other("layout percent must be <=100 and fill must be positive"));
                 }
                 validate(&child.node, depth + 1)?;
@@ -172,6 +172,7 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
 #[derive(Debug, Default)]
 struct Interaction {
     focus: usize,
+    runtime_state: std::collections::BTreeMap<String, serde_json::Value>,
     selections: Vec<usize>,
     lengths: Vec<usize>,
     ids: std::collections::BTreeMap<String, usize>,
@@ -341,6 +342,16 @@ impl Interaction {
 }
 
 /// Ratatui recalculates constraints on each frame, including terminal resize.
+// Borrow a nested value from the live store without copying the document.
+fn bound_value<'a>(state: &'a std::collections::BTreeMap<String, serde_json::Value>, reference: &str) -> Option<&'a serde_json::Value> {
+    let mut path = reference.strip_prefix("$state.")?.split('.');
+    let mut value = state.get(path.next()?)?;
+    for segment in path {
+        value = if value.is_array() { value.get(segment.parse::<usize>().ok()?)? } else { value.get(segment)? };
+    }
+    Some(value)
+}
+
 fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, interaction: &mut Interaction, cursor: &mut usize) {
     // Visit even zero-sized regions so focus indices remain stable on resize.
     match node {
@@ -360,14 +371,17 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
             frame.render_widget(block, area);
             render(frame, inner, child, paint, interaction, cursor);
         }
-        Node::Text { text, align, style } => {
+        Node::Text { text, bind, align, style } => {
+            let rendered = bind.as_deref().and_then(|key| bound_value(&interaction.runtime_state, key)).map(|value| value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string()));
+            let text = rendered.as_deref().unwrap_or(text.as_str());
             let alignment = match align { Align::Left => Alignment::Left, Align::Center => Alignment::Center, Align::Right => Alignment::Right };
-            frame.render_widget(Paragraph::new(text.as_str()).style(style.apply(inherited)).alignment(alignment).wrap(Wrap { trim: false }), area);
+            frame.render_widget(Paragraph::new(text).style(style.apply(inherited)).alignment(alignment).wrap(Wrap { trim: false }), area);
         }
         Node::Divider => frame.render_widget(Paragraph::new("─".repeat(usize::from(area.width))).style(inherited), area),
-        Node::Progress { percent, label, style } => {
+        Node::Progress { percent, bind, label, style } => {
+            let percent = bind.as_deref().and_then(|key| bound_value(&interaction.runtime_state, key)).and_then(serde_json::Value::as_u64).map(|value| value.min(100) as u16).unwrap_or(*percent);
             let label = label.clone().unwrap_or_else(|| format!("{percent}%"));
-            frame.render_widget(Gauge::default().percent(*percent).label(label).gauge_style(style.apply(inherited)), area);
+            frame.render_widget(Gauge::default().percent(percent).label(label).gauge_style(style.apply(inherited)), area);
         }
         Node::Sparkline { data, style } => {
             frame.render_widget(Sparkline::default().data(data).style(style.apply(inherited)), area);
@@ -463,6 +477,7 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
     let mouse_guard = MouseGuard(args.mouse && !args.inline);
     if mouse_guard.0 { crossterm::execute!(io::stderr(), EnableMouseCapture)?; }
     loop {
+        interaction.runtime_state.clone_from(&runtime_state);
         interaction.hits.clear();
         interaction.visible.clear();
         session.terminal.draw(|frame| { let area = frame.area();
@@ -510,6 +525,7 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
         let previous_focus = interaction.focus;
         let previous_selections = interaction.selections.clone();
         let event = event::read()?;
+        let mut activated = false;
         if let Event::Mouse(mouse) = event {
             if interaction.modal.is_some() {
                 if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
@@ -523,7 +539,7 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
                 let button = interaction.hits.iter().find(|hit| interaction.buttons.contains(&hit.index) && mouse.column >= hit.area.x && mouse.column < hit.area.right() && mouse.row >= hit.area.y && mouse.row < hit.area.bottom()).map(|hit| hit.index);
                 interaction.mouse(mouse);
                 if let Some(index) = button {
-                    if mouse.kind == MouseEventKind::Down(MouseButton::Left) { interaction.focus = index; interaction.activate(&document.actions); }
+                    if mouse.kind == MouseEventKind::Down(MouseButton::Left) { interaction.focus = index; interaction.activate(&document.actions); activated = true; }
                 }
             }
         }
@@ -542,11 +558,17 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
                 }
                 if key.code == KeyCode::Esc || key.code == KeyCode::Char('q') { return Ok(0); }
                 let code = if key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::SHIFT) { KeyCode::BackTab } else { key.code };
-                if code == KeyCode::Enter || (code == KeyCode::Char(' ') && interaction.buttons.contains(&interaction.focus)) { interaction.activate(&document.actions); } else { interaction.key(code); }
+                if code == KeyCode::Enter || (code == KeyCode::Char(' ') && interaction.buttons.contains(&interaction.focus)) { interaction.activate(&document.actions); activated = true; } else { interaction.key(code); }
             }
         }
         // Stable widget IDs route terminal interactions to the shared runtime.
         for (id, index) in &interaction.ids {
+            if *index == previous_focus && previous_focus != interaction.focus {
+                crate::runtime::dispatch(&mut runtime_state, &document.bindings, "widget.blur", id, serde_json::json!(interaction.selections[*index]))?;
+            }
+            if *index == interaction.focus && activated {
+                crate::runtime::dispatch(&mut runtime_state, &document.bindings, "widget.activate", id, serde_json::json!(interaction.selections[*index]))?;
+            }
             if *index == interaction.focus && previous_focus != interaction.focus {
                 crate::runtime::dispatch(&mut runtime_state, &document.bindings, "widget.focus", id, serde_json::json!(interaction.selections[*index]))?;
             }

@@ -1,0 +1,29 @@
+version: 1
+state:
+  status: Choose a project
+  progress: 0
+bindings:
+  - on: widget.change
+    source: projects
+    actions:
+      - when:
+          left: $event.payload
+          equals: 1
+          then:
+            - set: {status: Jardim selected, progress: 75}
+          otherwise:
+            - set: {status: Orb selected, progress: 25}
+  - on: widget.activate
+    source: projects
+    actions:
+      - set: {status: Project activated, progress: 100}
+root:
+  type: column
+  gap: 1
+  children:
+    - size: {fixed: 2}
+      node: {type: text, text: Waiting, bind: $state.status}
+    - size: {fixed: 1}
+      node: {type: progress, percent: 0, bind: $state.progress}
+    - size: {fill: 1}
+      node: {type: list, id: projects, items: [Orb, Jardim]}
