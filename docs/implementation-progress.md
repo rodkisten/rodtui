@@ -47,3 +47,8 @@ Base: `main` (`c583415`)
 - User screenshots verified CLI pipes, static rendering and JSON/YAML stdin export.
 - Corrected wide-glyph continuation serialization, intrinsic horizontal chrome, stable split sizing for hidden children, terminal-width default for file rendering, monochrome gauges and bounded static allocations.
 - Added regression tests and responsive CLI kitchen sink. Compilation and manual verification pending.
+
+### Responsive grid sizing
+- Followed repository rust-pro and memory-safety-patterns guidance: borrowed child slices, bounded arithmetic and regression tests.
+- Added responsive minimum track width to CLI and IR, shared track selection, row-aware intrinsic measurement and intrinsic allocation for grids and lists.
+- Manual screenshots confirmed prior Unicode and gauge changes; wide snapshots wrap on narrow physical terminals. Compilation of this checkpoint remains pending.

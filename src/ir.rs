@@ -389,6 +389,9 @@ pub struct LayoutProps {
     pub when: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<u16>,
+    /// Minimum responsive track width in terminal cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_column_width: Option<u16>,
     #[serde(
         default,
         alias = "template-columns",
@@ -423,6 +426,9 @@ impl LayoutProps {
         }
         if matches!(self.columns, Some(0)) {
             return Err("grid columns must be >= 1".into());
+        }
+        if self.min_column_width == Some(0) {
+            return Err("min_column_width must be >= 1".into());
         }
         for c in &self.template_columns {
             c.validate()?;

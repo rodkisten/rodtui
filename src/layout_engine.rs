@@ -473,15 +473,16 @@ pub fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
             .max()
             .unwrap_or(1),
         "grid" => {
-            let cols = node.layout.columns.unwrap_or(2).max(1) as usize;
-            let rows = node.children.len().div_ceil(cols).max(1);
-            let max_child = node
-                .children
-                .iter()
-                .map(|c| intrinsic_height(c, inner_w))
-                .max()
-                .unwrap_or(1);
-            max_child.saturating_mul(rows as u16)
+            let gap = resolved.gap_override.or(node.layout.gap).unwrap_or(0);
+            let cols = grid_columns(node, inner_w, gap);
+            let cell_width = inner_w.saturating_sub(gap.saturating_mul((cols - 1) as u16)) / cols as u16;
+            // Borrow each row of children; measuring does not clone the tree.
+            let mut height = 0u16;
+            for (index, row) in node.children.chunks(cols).enumerate() {
+                if index > 0 { height = height.saturating_add(gap); }
+                height = height.saturating_add(row.iter().map(|child| intrinsic_height(child, cell_width.max(1))).max().unwrap_or(1));
+            }
+            height.max(1)
         }
         _ => 3,
     };
@@ -1077,6 +1078,8 @@ fn is_intrinsically_sized(node: &ComponentSpec) -> bool {
             | "statusbar"
             | "keybindings"
             | "input"
+            | "grid"
+            | "list"
     )
 }
 
@@ -1129,6 +1132,17 @@ fn render_center(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Share track selection between intrinsic measurement and rendering.
+fn grid_columns(node: &ComponentSpec, width: u16, gap: u16) -> usize {
+    if !node.layout.template_columns.is_empty() {
+        return node.layout.template_columns.len();
+    }
+    let max = usize::from(node.layout.columns.unwrap_or(2).max(1));
+    node.layout.min_column_width.map_or(max, |min| {
+        ((usize::from(width) + usize::from(gap)) / (usize::from(min.max(1)) + usize::from(gap))).clamp(1, max)
+    })
+}
+
 fn render_grid(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -1150,7 +1164,7 @@ fn render_grid(
             .map(|c| c.to_ratatui(area.width))
             .collect()
     } else {
-        let cols = node.layout.columns.unwrap_or(2).max(1) as usize;
+        let cols = grid_columns(node, area.width, gap);
         vec![Constraint::Fill(1); cols]
     };
     let num_cols = col_constraints.len().max(1);
@@ -2146,6 +2160,21 @@ mod tests {
     use super::*;
     use crate::ir::LayoutProps;
     use crate::style::StyleProps;
+
+    #[test]
+    fn responsive_grid_tracks_and_intrinsic_rows() {
+        let mut grid = ComponentSpec::new("grid").with_children(
+            ["Alpha", "Beta", "Gamma", "Delta"].into_iter()
+                .map(|name| ComponentSpec::new("text").with_prop("content", Value::from(name))).collect()
+        );
+        grid.layout.columns = Some(4);
+        grid.layout.min_column_width = Some(12);
+        grid.layout.gap = Some(1);
+        assert_eq!(grid_columns(&grid, 12, 1), 1);
+        assert_eq!(grid_columns(&grid, 25, 1), 2);
+        assert_eq!(grid_columns(&grid, 80, 1), 4);
+        assert_eq!(intrinsic_height(&grid, 25), 3);
+    }
 
     #[test]
     fn unicode_snapshot_respects_terminal_width() {
