@@ -83,6 +83,11 @@ pub struct UiRuntimeState {
     pub computed: BTreeMap<String, Value>,
     pub focus: usize,
     pub selections: Vec<usize>,
+    /// Whether a focusable currently has an active selection.
+    ///
+    /// Ratatui Tabs can be explicitly deselected with select(None). Other
+    /// focusable widgets keep this true.
+    pub selection_active: Vec<bool>,
     pub multi_selected: Vec<BTreeSet<usize>>,
     pub lengths: Vec<usize>,
     /// Widget kind for each focusable, used to route directional input.
@@ -127,6 +132,13 @@ impl UiRuntimeState {
             self.lengths.push(len);
             self.focus_kinds.push(node.kind.clone());
             self.selections.push(initial);
+            self.selection_active.push(
+                node.kind != "tabs"
+                    || node
+                        .props
+                        .get("selected")
+                        .is_none_or(|value| !value.is_null()),
+            );
 
             // Keep keyboard navigation in visual screen order. Ratatui's
             // BottomToTop ListDirection reverses placement only, so Down must
@@ -185,9 +197,28 @@ impl UiRuntimeState {
         if len == 0 {
             return false;
         }
-        let current = self.selections[self.focus] as isize;
         let visual_step_sign = self.visual_step_signs.get(self.focus).copied().unwrap_or(1);
         let logical_delta = delta.saturating_mul(visual_step_sign);
+
+        if !self
+            .selection_active
+            .get(self.focus)
+            .copied()
+            .unwrap_or(true)
+        {
+            let next = if logical_delta < 0 {
+                len.saturating_sub(1)
+            } else {
+                0
+            };
+            self.selections[self.focus] = next;
+            if let Some(active) = self.selection_active.get_mut(self.focus) {
+                *active = true;
+            }
+            return true;
+        }
+
+        let current = self.selections[self.focus] as isize;
         let next = (current + logical_delta).clamp(0, (len - 1) as isize) as usize;
         self.selections[self.focus] = next;
         next != current as usize
@@ -255,7 +286,7 @@ fn focusable_items(node: &ComponentSpec) -> Vec<String> {
             .props
             .get("titles")
             .and_then(Value::as_array)
-            .map(|arr| arr.iter().map(value_to_string).collect())
+            .map(|arr| arr.iter().map(rich_line_plain_text).collect())
             .unwrap_or_default(),
         "checkbox" | "button" => vec![prop_str(node, "label").unwrap_or_default()],
         _ => Vec::new(),
@@ -1261,7 +1292,7 @@ pub fn render_component(
             render_list(frame, inner, node, &resolved, rt, cursor)
         }
         "table" => render_table(frame, inner, node, &resolved, rt, cursor),
-        "tabs" => render_tabs(frame, inner, node, &resolved, rt, cursor),
+        "tabs" => render_tabs(frame, inner, node, &resolved, support, rt, cursor),
         "badge" => {
             let text = resolve_prop_text(node, "text", rt)
                 .or_else(|| resolve_prop_text(node, "label", rt))
@@ -1764,35 +1795,46 @@ fn render_gauge(
     support: ColorSupport,
 ) {
     let pct = resolve_gauge_percent(node, rt);
-    let label = resolve_prop_text(node, "label", rt)
-        .filter(|label| !label.is_empty())
-        .map_or_else(|| format!("{pct}%"), |label| format!("{label} · {pct}%"));
+
     if matches!(support, ColorSupport::NoColor) {
-        render_plain_gauge(frame, area, pct, &label);
+        let fallback = resolve_prop_text(node, "label", rt).unwrap_or_else(|| format!("{pct}%"));
+        render_plain_gauge(frame, area, pct, &fallback);
         return;
     }
-    let mut gauge_style = if resolved.style.fg.is_some() {
-        resolved.style
-    } else {
-        resolved.style.fg(resolved.theme.primary)
-    };
-    // Resolve semantic colors through the existing theme and capability resolver.
-    if let Some(color) = widget_color(node, "filled_color", resolved, support) {
-        gauge_style = gauge_style.fg(color);
-    }
-    frame.render_widget(
-        Gauge::default()
-            .ratio(resolve_gauge_ratio(node, rt))
-            .use_unicode(
-                node.props
-                    .get("use_unicode")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            )
-            .label(label)
-            .gauge_style(gauge_style),
-        area,
+
+    let mut filled_style = node
+        .props
+        .get("filled_style")
+        .map(|value| rich_style_from_value(value, resolved, support))
+        .unwrap_or_default();
+    filled_style = filled_style.fg(
+        widget_color(node, "filled_color", resolved, support)
+            .or(filled_style.fg)
+            .unwrap_or(resolved.theme.primary),
     );
+    if let Some(color) = widget_color(node, "filled_bg", resolved, support) {
+        filled_style = filled_style.bg(color);
+    }
+
+    let mut widget = Gauge::default()
+        .style(resolved.style)
+        .ratio(resolve_gauge_ratio(node, rt))
+        .use_unicode(
+            node.props
+                .get("use_unicode")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        )
+        .gauge_style(filled_style);
+
+    if let Some(value) = node.props.get("label_rich") {
+        widget = widget.label(rich_span_from_value(value, resolved, support));
+    } else if let Some(label) = resolve_prop_text(node, "label", rt).filter(|label| !label.is_empty())
+    {
+        widget = widget.label(label);
+    }
+
+    frame.render_widget(widget, area);
 }
 
 fn render_line_gauge(
@@ -1805,40 +1847,59 @@ fn render_line_gauge(
 ) {
     let pct = resolve_gauge_percent(node, rt);
     let ratio = resolve_gauge_ratio(node, rt);
-    let label = resolve_prop_text(node, "label", rt)
-        .filter(|label| !label.is_empty())
-        .map_or_else(|| format!("{pct}%"), |label| format!("{label} · {pct}%"));
+
     if matches!(support, ColorSupport::NoColor) {
-        render_plain_gauge(frame, area, pct, &label);
+        let fallback = resolve_prop_text(node, "label", rt).unwrap_or_else(|| format!("{pct}%"));
+        render_plain_gauge(frame, area, pct, &fallback);
         return;
     }
-    let mut line_style = if resolved.style.fg.is_some() {
-        resolved.style
-    } else {
-        resolved.style.fg(resolved.theme.primary)
-    };
-    if let Some(color) = widget_color(node, "filled_color", resolved, support) {
-        line_style = line_style.fg(color);
-    }
-    let unfilled = widget_color(node, "unfilled_color", resolved, support)
-        .map_or_else(Style::default, |color| Style::default().fg(color));
-    frame.render_widget(
-        {
-            let mut widget = LineGauge::default()
-                .ratio(ratio)
-                .label(label)
-                .filled_style(line_style)
-                .unfilled_style(unfilled);
-            if let Some(symbol) = node.props.get("filled_symbol").and_then(Value::as_str) {
-                widget = widget.filled_symbol(symbol);
-            }
-            if let Some(symbol) = node.props.get("unfilled_symbol").and_then(Value::as_str) {
-                widget = widget.unfilled_symbol(symbol);
-            }
-            widget
-        },
-        area,
+
+    let mut filled_style = node
+        .props
+        .get("filled_style")
+        .map(|value| rich_style_from_value(value, resolved, support))
+        .unwrap_or_default();
+    filled_style = filled_style.fg(
+        widget_color(node, "filled_color", resolved, support)
+            .or(filled_style.fg)
+            .unwrap_or(resolved.theme.primary),
     );
+    if let Some(color) = widget_color(node, "filled_bg", resolved, support) {
+        filled_style = filled_style.bg(color);
+    }
+
+    let mut unfilled_style = node
+        .props
+        .get("unfilled_style")
+        .map(|value| rich_style_from_value(value, resolved, support))
+        .unwrap_or_default();
+    if let Some(color) = widget_color(node, "unfilled_color", resolved, support) {
+        unfilled_style = unfilled_style.fg(color);
+    }
+    if let Some(color) = widget_color(node, "unfilled_bg", resolved, support) {
+        unfilled_style = unfilled_style.bg(color);
+    }
+
+    let mut widget = LineGauge::default()
+        .style(resolved.style)
+        .ratio(ratio)
+        .filled_style(filled_style)
+        .unfilled_style(unfilled_style);
+
+    if let Some(value) = node.props.get("label_rich") {
+        widget = widget.label(rich_line_from_value(value, resolved, support));
+    } else if let Some(label) = resolve_prop_text(node, "label", rt).filter(|label| !label.is_empty())
+    {
+        widget = widget.label(label);
+    }
+    if let Some(symbol) = node.props.get("filled_symbol").and_then(Value::as_str) {
+        widget = widget.filled_symbol(symbol);
+    }
+    if let Some(symbol) = node.props.get("unfilled_symbol").and_then(Value::as_str) {
+        widget = widget.unfilled_symbol(symbol);
+    }
+
+    frame.render_widget(widget, area);
 }
 
 /// Use visible glyphs rather than background colors in monochrome snapshots.
@@ -3100,43 +3161,82 @@ fn render_tabs(
     area: Rect,
     node: &ComponentSpec,
     resolved: &ResolvedStyle,
+    support: ColorSupport,
     rt: &mut UiRuntimeState,
     cursor: &mut usize,
 ) {
-    let titles: Vec<String> = node
+    let titles: Vec<Line<'static>> = node
         .props
         .get("titles")
         .and_then(Value::as_array)
-        .map(|arr| arr.iter().map(value_to_string).collect())
+        .map(|arr| {
+            arr.iter()
+                .map(|value| rich_line_from_value(value, resolved, support))
+                .collect()
+        })
         .unwrap_or_default();
+
     let idx = *cursor;
     *cursor += 1;
     rt.visible_focus_ids.push(idx);
-    let active = rt.selections.get(idx).copied().unwrap_or(0);
-    let highlight = Style::default()
-        .fg(
-            widget_color(node, "highlight_fg", resolved, ColorSupport::detect())
-                .unwrap_or(resolved.theme.selected_fg),
-        )
-        .bg(
-            widget_color(node, "highlight_bg", resolved, ColorSupport::detect())
-                .unwrap_or(resolved.theme.selected_bg),
-        )
-        .add_modifier(Modifier::BOLD);
-    // Owned strings let the native widget retain optional decorations until rendering.
-    let mut widget = Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>())
+
+    let active = rt
+        .selection_active
+        .get(idx)
+        .copied()
+        .unwrap_or(true)
+        .then(|| rt.selections.get(idx).copied().unwrap_or(0));
+
+    let highlight = node
+        .props
+        .get("highlight_style")
+        .map(|value| rich_style_from_value(value, resolved, support))
+        .unwrap_or_else(|| {
+            Style::default()
+                .fg(
+                    widget_color(node, "highlight_fg", resolved, support)
+                        .unwrap_or(resolved.theme.selected_fg),
+                )
+                .bg(
+                    widget_color(node, "highlight_bg", resolved, support)
+                        .unwrap_or(resolved.theme.selected_bg),
+                )
+                .add_modifier(Modifier::BOLD)
+        });
+
+    let mut widget = Tabs::new(titles)
         .select(active)
         .style(resolved.style)
         .highlight_style(highlight);
-    if let Some(divider) = prop_str(node, "divider") {
+
+    if let Some(value) = node.props.get("divider_rich") {
+        widget = widget.divider(rich_span_from_value(value, resolved, support));
+    } else if let Some(divider) = prop_str(node, "divider") {
         widget = widget.divider(divider);
     }
-    if node.props.contains_key("padding_left") || node.props.contains_key("padding_right") {
-        widget = widget.padding(
-            prop_str(node, "padding_left").unwrap_or_else(|| " ".into()),
-            prop_str(node, "padding_right").unwrap_or_else(|| " ".into()),
-        );
+
+    if node.props.contains_key("padding_left_rich")
+        || node.props.contains_key("padding_right_rich")
+        || node.props.contains_key("padding_left")
+        || node.props.contains_key("padding_right")
+    {
+        let left = node
+            .props
+            .get("padding_left_rich")
+            .map(|value| rich_line_from_value(value, resolved, support))
+            .unwrap_or_else(|| {
+                Line::from(prop_str(node, "padding_left").unwrap_or_else(|| " ".into()))
+            });
+        let right = node
+            .props
+            .get("padding_right_rich")
+            .map(|value| rich_line_from_value(value, resolved, support))
+            .unwrap_or_else(|| {
+                Line::from(prop_str(node, "padding_right").unwrap_or_else(|| " ".into()))
+            });
+        widget = widget.padding(left, right);
     }
+
     frame.render_widget(widget, area);
 }
 
@@ -3858,6 +3958,29 @@ mod tests {
                 assert!(UnicodeWidthStr::width(out.as_str()) <= 32);
             }
         }
+    }
+
+    #[test]
+    fn deselected_tabs_activate_from_navigation_direction() {
+        let tabs = ComponentSpec::new("tabs")
+            .with_prop("titles", serde_json::json!(["One", "Two", "Three"]))
+            .with_prop("selected", Value::Null);
+        let doc = AppDocument::from_component(tabs);
+        let mut rt = UiRuntimeState::from_document(&doc);
+
+        assert!(!rt.selection_active[0]);
+        assert!(rt.move_selection(1));
+        assert!(rt.selection_active[0]);
+        assert_eq!(rt.selections[0], 0);
+
+        let tabs = ComponentSpec::new("tabs")
+            .with_prop("titles", serde_json::json!(["One", "Two", "Three"]))
+            .with_prop("selected", Value::Null);
+        let doc = AppDocument::from_component(tabs);
+        let mut rt = UiRuntimeState::from_document(&doc);
+
+        assert!(rt.move_selection(-1));
+        assert_eq!(rt.selections[0], 2);
     }
 
     #[test]

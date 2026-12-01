@@ -300,3 +300,9 @@ Local compilation of the virtual-page scrolling runtime exposed an error-type mi
 With formatting, Clippy, unit tests, and PTY interaction green on the previous checkpoint, the next parity block expands Ratatui Paragraph and Block primitives. Text now accepts rich Line JSON with independently styled spans, line alignment, all standard Ratatui text modifiers, native wrap trimming, and native horizontal/vertical Paragraph scroll offsets. Intrinsic-height measurement understands rich lines so virtual-page sizing remains stable.
 
 Container chrome now supports the native Block title position, multiple top/bottom titles, independently aligned rich titles, and simple title foreground/background styles while preserving the existing border-title surface. Rich title and line JSON share the same style vocabulary. Compilation and visual validation of this block are pending.
+
+## 2026-12-01 · Native Gauge labels/styles and rich Tabs parity
+
+The previous rich Text/Block checkpoint is green across formatting, Clippy, unit tests, PTY tests, and release build. Gauge/LineGauge now preserve Ratatui's native label behavior: when no label is supplied the widget renders its own percentage; supplied plain labels are no longer rewritten by RodTUI, and rich Span/Line labels are supported. Gauge style and filled bar style are now separate, while LineGauge exposes independent filled/unfilled foreground, background, and full Style JSON. LineGauge-only flags are rejected on Gauge rather than silently ignored.
+
+Tabs now accepts rich Line titles, rich Span dividers, rich Line padding, full highlight Style JSON, and native deselection through select(None). Runtime selection state tracks whether a focusable selection is active so a deselected Tabs widget remains visually deselected until Left/Right navigation activates the first/last tab. A regression test covers that transition.

@@ -1,0 +1,36 @@
+version: 1
+type: column
+layout:
+  gap: 1
+children:
+  - type: gauge
+    props:
+      ratio: 0.375
+      use_unicode: true
+      filled_style: { fg: success, bg: "#15311f", bold: true }
+    style: { bg: "#15151b" }
+    layout: { width: 36, height: 2 }
+  - type: line_gauge
+    props:
+      ratio: 0.61
+      label_rich:
+        spans:
+          - { text: "RAM ", fg: info, bold: true }
+          - { text: "61%", fg: foreground }
+      filled_symbol: "━"
+      unfilled_symbol: "─"
+      filled_style: { fg: info, bg: "#102832" }
+      unfilled_style: { fg: muted, bg: "#15151b", dim: true }
+    layout: { width: 40, height: 1 }
+  - type: tabs
+    props:
+      selected: null
+      titles:
+        - { spans: [{ text: "● ", fg: success }, { text: Overview, bold: true }] }
+        - { spans: [{ text: "⚡ ", fg: warning }, { text: Runtime }] }
+        - { spans: [{ text: "✖ ", fg: destructive }, { text: Errors }] }
+      divider_rich: { text: " • ", fg: muted, dim: true }
+      padding_left_rich: { text: "[", fg: muted }
+      padding_right_rich: { text: "]", fg: muted }
+      highlight_style: { fg: foreground, bg: primary, bold: true, underline: true }
+    layout: { width: 52, height: 1 }

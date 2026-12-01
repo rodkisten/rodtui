@@ -284,9 +284,21 @@ pub struct GaugeArgs {
     /// Foreground color of the filled portion.
     #[arg(long)]
     pub filled_color: Option<String>,
-    /// Foreground color of the unfilled portion of a line gauge.
+    /// Background color of the filled portion.
+    #[arg(long)]
+    pub filled_bg: Option<String>,
+    /// Foreground color of the unfilled portion (line-gauge only).
     #[arg(long)]
     pub unfilled_color: Option<String>,
+    /// Background color of the unfilled portion (line-gauge only).
+    #[arg(long)]
+    pub unfilled_bg: Option<String>,
+    /// Full native Style JSON for the filled portion.
+    #[arg(long, value_name = "JSON")]
+    pub filled_style_json: Option<String>,
+    /// Full native Style JSON for the unfilled portion (line-gauge only).
+    #[arg(long, value_name = "JSON")]
+    pub unfilled_style_json: Option<String>,
     /// Fractional progress between zero and one.
     #[arg(long, conflicts_with = "value")]
     pub ratio: Option<f64>,
@@ -296,9 +308,12 @@ pub struct GaugeArgs {
     /// Percentage value from 0 to 100.
     #[arg(long, default_value_t = 0)]
     pub value: u16,
-    /// Optional label displayed over the gauge.
+    /// Optional plain label. Native percentage rendering is used when omitted.
     #[arg(long)]
     pub label: Option<String>,
+    /// Rich native label JSON. Gauge uses a Span; line-gauge uses a Line.
+    #[arg(long, value_name = "JSON")]
+    pub label_json: Option<String>,
     /// Bind gauge value to a state path such as $state.progress.
     #[arg(long)]
     pub bind: Option<String>,
@@ -361,21 +376,39 @@ pub struct TabsArgs {
     /// Selected tab background color.
     #[arg(long)]
     pub highlight_bg: Option<String>,
+    /// Full native Style JSON for the selected tab.
+    #[arg(long, value_name = "JSON")]
+    pub highlight_style_json: Option<String>,
     /// Custom native tab separator.
     #[arg(long)]
     pub divider: Option<String>,
+    /// Rich Span JSON for the divider.
+    #[arg(long, value_name = "JSON")]
+    pub divider_json: Option<String>,
     /// Text before each tab title.
     #[arg(long)]
     pub padding_left: Option<String>,
+    /// Rich Line JSON for left padding.
+    #[arg(long, value_name = "JSON")]
+    pub padding_left_json: Option<String>,
     /// Text after each tab title.
     #[arg(long)]
     pub padding_right: Option<String>,
-    /// Tab titles.
+    /// Rich Line JSON for right padding.
+    #[arg(long, value_name = "JSON")]
+    pub padding_right_json: Option<String>,
+    /// Plain tab titles.
     #[arg(value_name = "TITLE")]
     pub titles: Vec<String>,
+    /// Rich tab title Line JSON. Repeat for independently styled titles.
+    #[arg(long = "title-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub title_json: Vec<String>,
     /// Zero-based active tab index.
-    #[arg(long, default_value_t = 0)]
+    #[arg(long, default_value_t = 0, conflicts_with = "no_selection")]
     pub selected: usize,
+    /// Start with no selected tab, matching Tabs::select(None).
+    #[arg(long)]
+    pub no_selection: bool,
     #[command(flatten)]
     pub style: CommonStyleArgs,
     #[command(flatten)]
@@ -1122,32 +1155,48 @@ pub fn run_separator(args: &SeparatorArgs) -> io::Result<i32> {
 }
 
 pub fn run_gauge(kind: &str, args: &GaugeArgs) -> io::Result<i32> {
+    let is_line = kind == "line_gauge" || kind == "line-gauge";
     let mut spec = ComponentSpec::new(kind);
-    // Reject invalid fractions before passing them to Ratatui, which requires 0..=1.
+
     if let Some(ratio) = args.ratio {
         if !(0.0..=1.0).contains(&ratio) {
             return Err(invalid("--ratio must be between 0 and 1"));
         }
         spec.props.insert("ratio".into(), json!(ratio));
     }
+
     if args.use_unicode {
+        if is_line {
+            return Err(invalid("--use-unicode is supported by gauge, not line-gauge"));
+        }
         spec.props.insert("use_unicode".into(), Value::Bool(true));
     }
-    // Emit exactly one progress representation, preserving fractional precision.
+
     if args.ratio.is_none() {
         spec.props
             .insert("value".into(), Value::Number(args.value.into()));
     }
+
     for (key, value) in [
         ("filled_color", &args.filled_color),
-        ("unfilled_color", &args.unfilled_color),
+        ("filled_bg", &args.filled_bg),
     ] {
         if let Some(value) = value {
             spec.props.insert(key.into(), Value::String(value.clone()));
         }
     }
-    if kind == "line_gauge" || kind == "line-gauge" {
+
+    if let Some(raw) = &args.filled_style_json {
+        spec.props.insert(
+            "filled_style".into(),
+            parse_json_object(raw, "--filled-style-json")?,
+        );
+    }
+
+    if is_line {
         for (key, value) in [
+            ("unfilled_color", &args.unfilled_color),
+            ("unfilled_bg", &args.unfilled_bg),
             ("filled_symbol", &args.filled_symbol),
             ("unfilled_symbol", &args.unfilled_symbol),
         ] {
@@ -1155,14 +1204,30 @@ pub fn run_gauge(kind: &str, args: &GaugeArgs) -> io::Result<i32> {
                 spec.props.insert(key.into(), Value::String(value.clone()));
             }
         }
-    } else if args.filled_symbol.is_some() || args.unfilled_symbol.is_some() {
+        if let Some(raw) = &args.unfilled_style_json {
+            spec.props.insert(
+                "unfilled_style".into(),
+                parse_json_object(raw, "--unfilled-style-json")?,
+            );
+        }
+    } else if args.unfilled_color.is_some()
+        || args.unfilled_bg.is_some()
+        || args.unfilled_style_json.is_some()
+        || args.filled_symbol.is_some()
+        || args.unfilled_symbol.is_some()
+    {
         return Err(invalid(
-            "--filled-symbol and --unfilled-symbol are supported by line-gauge, not gauge",
+            "--unfilled-color/--unfilled-bg/--unfilled-style-json and symbol flags are line-gauge-only",
         ));
     }
+
     if let Some(label) = &args.label {
         spec.props
             .insert("label".into(), Value::String(label.clone()));
+    }
+    if let Some(raw) = &args.label_json {
+        spec.props
+            .insert("label_rich".into(), parse_json_object(raw, "--label-json")?);
     }
     if let Some(bind) = &args.bind {
         spec.state.bind = Some(bind.clone());
@@ -1217,17 +1282,10 @@ pub fn run_list(args: &ListWidgetArgs) -> io::Result<i32> {
 
 pub fn run_tabs(args: &TabsArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new("tabs");
-    // Serialize selection colors independently from the base widget style.
+
     for (key, value) in [
         ("highlight_fg", &args.highlight_fg),
         ("highlight_bg", &args.highlight_bg),
-    ] {
-        if let Some(value) = value {
-            spec.props.insert(key.into(), Value::String(value.clone()));
-        }
-    }
-    // Keep optional strings in the shared IR so emitted documents retain them.
-    for (key, value) in [
         ("divider", &args.divider),
         ("padding_left", &args.padding_left),
         ("padding_right", &args.padding_right),
@@ -1236,12 +1294,48 @@ pub fn run_tabs(args: &TabsArgs) -> io::Result<i32> {
             spec.props.insert(key.into(), Value::String(value.clone()));
         }
     }
-    spec.props.insert(
-        "titles".into(),
-        Value::Array(args.titles.iter().cloned().map(Value::String).collect()),
-    );
-    spec.props
-        .insert("selected".into(), Value::from(args.selected));
+
+    for (key, raw, flag) in [
+        (
+            "highlight_style",
+            &args.highlight_style_json,
+            "--highlight-style-json",
+        ),
+        ("divider_rich", &args.divider_json, "--divider-json"),
+        (
+            "padding_left_rich",
+            &args.padding_left_json,
+            "--padding-left-json",
+        ),
+        (
+            "padding_right_rich",
+            &args.padding_right_json,
+            "--padding-right-json",
+        ),
+    ] {
+        if let Some(raw) = raw {
+            spec.props.insert(key.into(), parse_json_object(raw, flag)?);
+        }
+    }
+
+    let mut titles = args
+        .titles
+        .iter()
+        .cloned()
+        .map(Value::String)
+        .collect::<Vec<_>>();
+    for raw in &args.title_json {
+        titles.push(parse_json_object(raw, "--title-json")?);
+    }
+    spec.props.insert("titles".into(), Value::Array(titles));
+
+    if args.no_selection {
+        spec.props.insert("selected".into(), Value::Null);
+    } else {
+        spec.props
+            .insert("selected".into(), Value::from(args.selected));
+    }
+
     apply_common(&mut spec, &args.style, &args.layout)?;
     finish_component(spec, &args.mode, None, None)
 }
