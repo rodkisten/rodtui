@@ -26,3 +26,7 @@ Standalone rod executable and rodtui lang -e shorthand, root dot in record expre
 ## Little Giant (implementation, validation pending)
 
 `rod` is now a Cargo auto-discovered binary sharing the query adapter with `rodtui lang query`. Examples: `rod -i csv 'map(int(.amount)) |> sum()' sales.csv`, `rod 'map(upper(.name))' users.json`. Scalar builtins: int, float, trim, upper, lower, length, split, join, contains, replace. Integer conversion accepts integers and decimal integer strings, not floats. Length counts Unicode scalar values, not grapheme clusters. Runtime checks argument types; static arity and return inference are implemented. Existing planned list above is historical.
+
+## The River (validation pending)
+
+`rod -s -i ndjson 'filter(.active) |> map(.name)' -o raw` and the equivalent `rodtui lang query` accept incremental NDJSON. Top-level stages must be filter/map or identity. JSON and NDJSON output emit compact JSON per record; raw emits strings directly. Blank lines are skipped; errors include physical line number; records are limited to 8 MiB including newline. Output flushes per record; earlier output remains on later errors. Nested expressions may allocate, so this is not a global memory budget. Global aggregation and sorting are not streaming stages yet.
