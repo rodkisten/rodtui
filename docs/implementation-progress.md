@@ -58,3 +58,8 @@ Base: `main` (`c583415`)
 - Added `auto_rows` / `--auto-rows` with intrinsic, fixed and flexible track sizing; omitted preserves flexible rows. Intrinsic row rendering measures actual column rectangles.
 - Layout spacing overrides now participate in intrinsic measurement; minimum dimensions cannot reclaim margins.
 - Pending compilation and visual validation. General flex shrink, scroll and RenderContext refactor remain open.
+
+### Native flex distribution
+- Grid fixed heights visually validated in portrait and landscape by the user.
+- Exposed all seven native Ratatui Flex modes through container CLI and shared IR, including Legacy. No custom distribution solver.
+- Added CLI kitchen sink and parity policy. Build and execution pending. CSS grow/shrink/basis and wrapping remain extensions, not native Flex modes.

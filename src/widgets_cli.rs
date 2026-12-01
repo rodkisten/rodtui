@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use crate::{
     composition,
     ir::{
-        AppDocument, ComponentSpec, LayoutDirection, OverflowMode, SizeConstraint, VisibilitySpec,
+        AppDocument, ComponentSpec, JustifyKind, LayoutDirection, OverflowMode, SizeConstraint, VisibilitySpec,
     },
     layout_engine::{self, ViewportMode},
     style::{
@@ -165,6 +165,9 @@ pub struct ContainerArgs {
     /// Gap in terminal cells between children.
     #[arg(long)]
     pub gap: Option<u16>,
+    /// Native Ratatui flex distribution along the main axis.
+    #[arg(long, value_parser = ["legacy", "start", "center", "end", "space-between", "space-around", "space-evenly"])]
+    pub justify: Option<String>,
     /// Container title (for block/panel).
     #[arg(long)]
     pub title: Option<String>,
@@ -700,6 +703,10 @@ pub fn run_container(kind: &str, args: &ContainerArgs) -> io::Result<i32> {
         container.children = composition::read_stdin_children(args.mode.no_stdin)?;
         container
     };
+    // Deserialize through the shared IR so CLI and documents use identical names.
+    if let Some(justify) = &args.justify {
+        spec.layout.justify = Some(serde_json::from_value::<JustifyKind>(Value::String(justify.clone())).map_err(|err| invalid(err.to_string()))?);
+    }
     if let Some(gap) = args.gap {
         spec.layout.gap = Some(gap);
     }

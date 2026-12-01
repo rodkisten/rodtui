@@ -313,6 +313,7 @@ impl From<LayoutDirection> for Direction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum JustifyKind {
+    Legacy,
     Start,
     Center,
     End,
@@ -324,6 +325,7 @@ pub enum JustifyKind {
 impl From<JustifyKind> for Flex {
     fn from(value: JustifyKind) -> Self {
         match value {
+            JustifyKind::Legacy => Self::Legacy,
             JustifyKind::Start => Self::Start,
             JustifyKind::Center => Self::Center,
             JustifyKind::End => Self::End,
