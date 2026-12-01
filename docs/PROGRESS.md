@@ -294,3 +294,9 @@ Global page scrolling supports mouse wheel, PageUp/PageDown, Home/End, Ctrl-U/Ct
 ## 2026-12-01 · Virtual page TestBackend never-type fix
 
 Local compilation of the virtual-page scrolling runtime exposed an error-type mismatch: Ratatui 0.30.2's TestBackend is infallible, so Terminal::new and Terminal::draw return Result values whose error type is the never type rather than std::io::Error. render_interactive_page now returns Buffer directly and destructures those infallible results using the same pattern already used by render_static. No unwrap, lint suppression, or synthetic error conversion was added.
+
+## 2026-12-01 · Paragraph rich lines and Block multi-title parity
+
+With formatting, Clippy, unit tests, and PTY interaction green on the previous checkpoint, the next parity block expands Ratatui Paragraph and Block primitives. Text now accepts rich Line JSON with independently styled spans, line alignment, all standard Ratatui text modifiers, native wrap trimming, and native horizontal/vertical Paragraph scroll offsets. Intrinsic-height measurement understands rich lines so virtual-page sizing remains stable.
+
+Container chrome now supports the native Block title position, multiple top/bottom titles, independently aligned rich titles, and simple title foreground/background styles while preserving the existing border-title surface. Rich title and line JSON share the same style vocabulary. Compilation and visual validation of this block are pending.

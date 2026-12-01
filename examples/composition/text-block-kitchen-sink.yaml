@@ -1,0 +1,56 @@
+version: 1
+type: block
+props:
+  title_position: top
+  title_fg: primary
+  titles:
+    - text: " ERROR "
+      position: top
+      alignment: right
+      fg: destructive
+      bold: true
+    - text: " zsh · exit 129 "
+      position: bottom
+      alignment: left
+      fg: muted
+    - text: " rodlog "
+      position: bottom
+      alignment: right
+      fg: info
+      italic: true
+style:
+  border: rounded
+  border_title: Diagnostic
+  border_color: muted
+  padding: "1"
+layout:
+  width: 56
+  height: 10
+children:
+  - type: text
+    props:
+      wrap: true
+      wrap_trim: true
+      lines:
+        - spans:
+            - text: "✖ UNKNOWN OPTION"
+              fg: destructive
+              bold: true
+        - spans:
+            - text: "error: "
+              fg: muted
+            - text: "unknown option "
+              fg: foreground
+            - text: verbsoe
+              fg: warning
+              underline: true
+        - spans:
+            - text: "✦ Did you mean? "
+              fg: success
+            - text: --verbose
+              fg: foreground
+              bold: true
+        - spans:
+            - text: "zsh · exit 129 · SH_UNKNOWN_OPTION"
+              fg: muted
+              dim: true

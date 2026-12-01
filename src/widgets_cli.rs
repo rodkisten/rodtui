@@ -159,9 +159,21 @@ pub struct TextArgs {
     /// Text content to render.
     #[arg(value_name = "TEXT", default_value = "")]
     pub content: String,
+    /// Rich Line JSON object. Repeat to build a multi-line Paragraph from styled spans.
+    #[arg(long = "line-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub line_json: Vec<String>,
     /// Wrap lines inside the available width.
     #[arg(long)]
     pub wrap: bool,
+    /// Trim leading whitespace on wrapped continuation lines.
+    #[arg(long)]
+    pub wrap_trim: bool,
+    /// Native Paragraph vertical scroll offset.
+    #[arg(long, default_value_t = 0)]
+    pub scroll_y: u16,
+    /// Native Paragraph horizontal scroll offset.
+    #[arg(long, default_value_t = 0)]
+    pub scroll_x: u16,
     /// Bind content to a state path such as $state.status.
     #[arg(long)]
     pub bind: Option<String>,
@@ -197,6 +209,18 @@ pub struct ContainerArgs {
     /// Container title (for block/panel).
     #[arg(long)]
     pub title: Option<String>,
+    /// Default position for the simple title.
+    #[arg(long, default_value = "top", value_parser = ["top", "bottom"])]
+    pub title_position: String,
+    /// Rich block title JSON. Repeat for multiple independently aligned/positioned titles.
+    #[arg(long = "title-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub title_json: Vec<String>,
+    /// Simple title foreground color.
+    #[arg(long)]
+    pub title_fg: Option<String>,
+    /// Simple title background color.
+    #[arg(long)]
+    pub title_bg: Option<String>,
     /// Layout direction override (row, column).
     #[arg(long)]
     pub direction: Option<String>,
@@ -950,8 +974,27 @@ pub fn run_text(args: &TextArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new("text");
     spec.props
         .insert("content".into(), Value::String(args.content.clone()));
+    if !args.line_json.is_empty() {
+        let lines = args
+            .line_json
+            .iter()
+            .map(|raw| parse_json_object(raw, "--line-json"))
+            .collect::<io::Result<Vec<_>>>()?;
+        spec.props.insert("lines".into(), Value::Array(lines));
+    }
     if args.wrap {
         spec.props.insert("wrap".into(), Value::Bool(true));
+    }
+    if args.wrap_trim {
+        spec.props.insert("wrap_trim".into(), Value::Bool(true));
+    }
+    if args.scroll_y > 0 {
+        spec.props
+            .insert("scroll_y".into(), Value::from(args.scroll_y));
+    }
+    if args.scroll_x > 0 {
+        spec.props
+            .insert("scroll_x".into(), Value::from(args.scroll_x));
     }
     if let Some(bind) = &args.bind {
         spec.state.bind = Some(bind.clone());
@@ -1006,6 +1049,26 @@ pub fn run_container(kind: &str, args: &ContainerArgs) -> io::Result<i32> {
     }
     if let Some(title) = &args.title {
         spec.style.border_title = Some(title.clone());
+        spec.props.insert(
+            "title_position".into(),
+            Value::String(args.title_position.clone()),
+        );
+    }
+    if !args.title_json.is_empty() {
+        let titles = args
+            .title_json
+            .iter()
+            .map(|raw| parse_json_object(raw, "--title-json"))
+            .collect::<io::Result<Vec<_>>>()?;
+        spec.props.insert("titles".into(), Value::Array(titles));
+    }
+    if let Some(value) = &args.title_fg {
+        spec.props
+            .insert("title_fg".into(), Value::String(value.clone()));
+    }
+    if let Some(value) = &args.title_bg {
+        spec.props
+            .insert("title_bg".into(), Value::String(value.clone()));
     }
     if let Some(dir) = &args.direction {
         spec.layout.direction = Some(dir.parse::<LayoutDirection>().map_err(invalid)?);

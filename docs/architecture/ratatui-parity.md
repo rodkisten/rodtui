@@ -17,6 +17,8 @@ Pinned dependency: Ratatui 0.30.2 (exact Cargo pin). Functional parity is a goal
 | Table/TableState | Stateful rows, selected column/cell highlighting, widths, footer, column spacing, flex, highlight symbol/spacing and offset persistence exposed across interactive/declarative surfaces; rich Row/Cell styling remains pending |
 | Calendar/Monthly | Month/weekdays/surrounding visibility and styles, today style, CalendarEventStore rich events and default date styling exposed; custom DateStyler remains Rust-SDK-only by design |
 | Scrollbar/ScrollbarState | All orientations, content/viewport/position state, single/double symbol sets, custom thumb/track/endcaps and independent styles exposed |
+| Paragraph/Text | Plain and rich Lines/Spans, alignment, wrap/trim, native x/y scroll and standard text modifiers exposed; rendered-line-info feature remains intentionally disabled |
+| Block | Borders/padding plus simple title position/style and multiple rich top/bottom aligned titles exposed; custom BorderSet remains pending |
 | Widget options, styles, text spans, stateful rendering, buffers, backend capabilities | Detailed per-option inventory pending |
 
 Next: audit the pinned API against CLI, JSON, YAML and SDK, recording missing options and test evidence. Layout extensions are not native Ratatui features. See [roadmap](../ROADMAP.md).

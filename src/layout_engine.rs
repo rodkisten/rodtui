@@ -16,7 +16,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Flex, Layout, Rect},
     style::{Color, Modifier, Style},
     symbols::{bar, scrollbar as scrollbar_symbols, Marker},
-    text::{Line, Span},
+    text::{Line, Span, Text},
     widgets::{
         calendar::{CalendarEventStore, Monthly},
         canvas::{
@@ -25,7 +25,7 @@ use ratatui::{
         Axis, Bar, BarChart, BarGroup, Block, Borders, Chart, Clear, Dataset, Fill, Gauge,
         GraphType, HighlightSpacing, LegendPosition, LineGauge, List, ListDirection, ListItem,
         ListState, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Sparkline,
-        Table, TableState, Tabs, Wrap,
+        Table, TableState, Tabs, TitlePosition, Wrap,
     },
     Frame, Terminal,
 };
@@ -405,6 +405,128 @@ fn color_to_sgr(color: Color, fg: bool) -> Option<String> {
 }
 
 // Keep overflow policy shared by measurement and the native Paragraph renderer.
+fn rich_style_from_value(
+    value: &Value,
+    resolved: &ResolvedStyle,
+    support: ColorSupport,
+) -> Style {
+    let mut style = Style::default();
+    let object = value.as_object();
+
+    if let Some(color) = object
+        .and_then(|object| object.get("fg").or_else(|| object.get("color")))
+        .and_then(Value::as_str)
+        .and_then(|raw| resolve_color(raw, resolved.theme, support).ok())
+    {
+        style = style.fg(color);
+    }
+    if let Some(color) = object
+        .and_then(|object| object.get("bg"))
+        .and_then(Value::as_str)
+        .and_then(|raw| resolve_color(raw, resolved.theme, support).ok())
+    {
+        style = style.bg(color);
+    }
+
+    for (key, modifier) in [
+        ("bold", Modifier::BOLD),
+        ("dim", Modifier::DIM),
+        ("italic", Modifier::ITALIC),
+        ("underline", Modifier::UNDERLINED),
+        ("slow_blink", Modifier::SLOW_BLINK),
+        ("rapid_blink", Modifier::RAPID_BLINK),
+        ("reverse", Modifier::REVERSED),
+        ("hidden", Modifier::HIDDEN),
+        ("crossed_out", Modifier::CROSSED_OUT),
+    ] {
+        if object
+            .and_then(|object| object.get(key))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            style = style.add_modifier(modifier);
+        }
+    }
+    style
+}
+
+fn rich_span_from_value(
+    value: &Value,
+    resolved: &ResolvedStyle,
+    support: ColorSupport,
+) -> Span<'static> {
+    if let Some(text) = value.as_str() {
+        return Span::raw(text.to_owned());
+    }
+
+    let text = value
+        .get("text")
+        .or_else(|| value.get("content"))
+        .map(value_to_string)
+        .unwrap_or_default();
+    Span::styled(text, rich_style_from_value(value, resolved, support))
+}
+
+fn rich_line_from_value(
+    value: &Value,
+    resolved: &ResolvedStyle,
+    support: ColorSupport,
+) -> Line<'static> {
+    if let Some(text) = value.as_str() {
+        return Line::from(text.to_owned());
+    }
+
+    let spans = value
+        .get("spans")
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .map(|span| rich_span_from_value(span, resolved, support))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|| vec![rich_span_from_value(value, resolved, support)]);
+
+    let mut line = Line::from(spans).style(rich_style_from_value(value, resolved, support));
+    line = match value.get("alignment").and_then(Value::as_str) {
+        Some("center") => line.centered(),
+        Some("right") => line.right_aligned(),
+        _ => line.left_aligned(),
+    };
+    line
+}
+
+fn rich_line_plain_text(value: &Value) -> String {
+    if let Some(text) = value.as_str() {
+        return text.to_owned();
+    }
+    if let Some(spans) = value.get("spans").and_then(Value::as_array) {
+        return spans
+            .iter()
+            .map(|span| {
+                span.as_str().map(str::to_owned).unwrap_or_else(|| {
+                    span.get("text")
+                        .or_else(|| span.get("content"))
+                        .map(value_to_string)
+                        .unwrap_or_default()
+                })
+            })
+            .collect();
+    }
+    value
+        .get("text")
+        .or_else(|| value.get("content"))
+        .map(value_to_string)
+        .unwrap_or_default()
+}
+
+fn block_title_position(value: Option<&str>) -> TitlePosition {
+    match value {
+        Some("bottom") => TitlePosition::Bottom,
+        _ => TitlePosition::Top,
+    }
+}
+
 fn text_wrap_enabled(node: &ComponentSpec, resolved: &ResolvedStyle) -> bool {
     if matches!(
         node.layout.overflow,
@@ -491,9 +613,22 @@ pub(crate) fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
 
     let content_h = match node.kind.as_str() {
         "text" => {
-            let text = prop_str(node, "content")
-                .or_else(|| prop_str(node, "text"))
-                .unwrap_or_default();
+            let text = node
+                .props
+                .get("lines")
+                .and_then(Value::as_array)
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .map(rich_line_plain_text)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_else(|| {
+                    prop_str(node, "content")
+                        .or_else(|| prop_str(node, "text"))
+                        .unwrap_or_default()
+                });
             // Clip and ellipsis consume one row per logical line, not per
             // visual-width chunk. Saturate before converting to terminal cells.
             text_intrinsic_rows(&text, inner_w, text_wrap_enabled(node, &resolved))
@@ -937,11 +1072,36 @@ pub fn render_component(
                 .border_type(border_type)
                 .border_style(resolved.border_style);
         }
+        let title_style = Style::default()
+            .fg(
+                widget_color(node, "title_fg", &resolved, support)
+                    .unwrap_or(resolved.style.fg.unwrap_or(resolved.theme.foreground)),
+            )
+            .bg(
+                widget_color(node, "title_bg", &resolved, support)
+                    .unwrap_or(Color::Reset),
+            );
+        block = block
+            .title_style(title_style)
+            .title_position(block_title_position(
+                node.props.get("title_position").and_then(Value::as_str),
+            ));
+
         if let Some(title) = &resolved.border_title {
-            block = block.title(Line::from(title.as_str()).alignment(resolved.title_align));
+            block = block.title(Line::from(title.clone()).alignment(resolved.title_align));
         } else if let Some(title) = prop_str(node, "title") {
             if node.kind == "block" {
                 block = block.title(Line::from(title).alignment(resolved.title_align));
+            }
+        }
+
+        if let Some(titles) = node.props.get("titles").and_then(Value::as_array) {
+            for title in titles {
+                let line = rich_line_from_value(title, &resolved, support);
+                block = match title.get("position").and_then(Value::as_str) {
+                    Some("bottom") => block.title_bottom(line),
+                    _ => block.title_top(line),
+                };
             }
         }
         let inner_area = block.inner(area);
@@ -1049,23 +1209,53 @@ pub fn render_component(
                 .or_else(|| resolve_prop_text(node, "text", rt))
                 .unwrap_or_default();
             let wrap_enabled = text_wrap_enabled(node, &resolved);
-            let rendered_text = if matches!(node.layout.overflow, Some(OverflowMode::Ellipsis)) {
-                // Each logical line has its own horizontal overflow boundary.
-                content
-                    .split('\n')
-                    .map(|line| truncate_to_width(line, usize::from(inner.width)))
-                    .collect::<Vec<_>>()
-                    .join("\n")
+
+            let text = if let Some(lines) = node.props.get("lines").and_then(Value::as_array) {
+                Text::from(
+                    lines
+                        .iter()
+                        .map(|line| rich_line_from_value(line, &resolved, support))
+                        .collect::<Vec<_>>(),
+                )
             } else {
-                content
+                let rendered_text = if matches!(node.layout.overflow, Some(OverflowMode::Ellipsis)) {
+                    // Each logical line has its own horizontal overflow boundary.
+                    content
+                        .split('\n')
+                        .map(|line| truncate_to_width(line, usize::from(inner.width)))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    content
+                };
+                Text::from(rendered_text)
             };
-            let mut p = Paragraph::new(rendered_text)
+
+            let mut paragraph = Paragraph::new(text)
                 .style(resolved.style)
-                .alignment(resolved.align);
+                .alignment(resolved.align)
+                .scroll((
+                    node.props
+                        .get("scroll_y")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        .min(u64::from(u16::MAX)) as u16,
+                    node.props
+                        .get("scroll_x")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        .min(u64::from(u16::MAX)) as u16,
+                ));
             if wrap_enabled {
-                p = p.wrap(Wrap { trim: false });
+                paragraph = paragraph.wrap(Wrap {
+                    trim: node
+                        .props
+                        .get("wrap_trim")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                });
             }
-            frame.render_widget(p, inner);
+            frame.render_widget(paragraph, inner);
         }
         "gauge" => render_gauge(frame, inner, node, &resolved, rt, support),
         "line_gauge" => render_line_gauge(frame, inner, node, &resolved, rt, support),
