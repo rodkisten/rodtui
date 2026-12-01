@@ -30,6 +30,10 @@ pub fn cycles(program: &Program) -> Vec<Diagnostic> {
                         graph.update_edge(nodes[name], index, ());
                     }
                 }
+                ExpressionKind::Array(items) => pending.extend(items.iter()),
+                ExpressionKind::Object(pairs) => pending.extend(pairs.iter().map(|(_, expr)| expr)),
+                ExpressionKind::Index { target, index } => { pending.push(target); pending.push(index); }
+                ExpressionKind::Member { target, .. } => pending.push(target),
                 ExpressionKind::Call { arguments, .. } => pending.extend(arguments.iter()),
                 ExpressionKind::Binary { left, right, .. } => {
                     pending.push(left.as_ref());
