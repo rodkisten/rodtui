@@ -64,6 +64,7 @@ enum Stage<'a> {
     Skip(usize),
     Reduce(Accumulator),
     Scan(Accumulator),
+    Window { size: usize, items: std::collections::VecDeque<rodlang::eval::Value> },
 }
 
 // O acumulador possui somente um total e um contador, nunca os registros.
@@ -133,13 +134,19 @@ fn plan<'a>(expr: &'a rodlang::expression::Expression, stages: &mut Vec<Stage<'a
             let stage = match name.as_str() {
                 "filter" => Stage::Filter(arg),
                 "map" => Stage::Map(arg),
-                "take" | "skip" => {
+                "take" | "skip" | "window" => {
                     // Avalia o limite uma vez, antes de consumir qualquer registro.
                     let Value::Int(n) = evaluate(arg, &BTreeMap::new()).map_err(|e| io::Error::other(format!("{e:?}")))? else {
                         return Err(io::Error::other("Expected integer limit"));
                     };
                     let n = usize::try_from(n).map_err(|_| io::Error::other("Expected nonnegative limit"))?;
-                    if name == "take" { Stage::Take(n) } else { Stage::Skip(n) }
+                    match name.as_str() {
+                        "take" => Stage::Take(n),
+                        "skip" => Stage::Skip(n),
+                        // Limita a quantidade de registros retidos; não reserva tudo antecipadamente.
+                        "window" if (1..=10_000).contains(&n) => Stage::Window { size: n, items: std::collections::VecDeque::new() },
+                        _ => return Err(io::Error::other("Window size must be between 1 and 10000")),
+                    }
                 }
                 _ => return Err(io::Error::other(format!("Unsupported streaming stage {name}"))),
             };
@@ -225,6 +232,20 @@ fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, stage
                     acc.push(item).map_err(|e| io::Error::other(format!("Record {number}: {e}")))?;
                     None
                 }
+                Stage::Window { size, items } => {
+                    // VecDeque permite remover da frente e inserir atrás em O(1) amortizado.
+                    if items.len() == *size { items.pop_front(); }
+                    items.push_back(item);
+                    // O snapshot possui seus valores: não empresta o buffer mutável.
+                    // A cópia custa O(k), mesmo que atualizar a janela custe O(1).
+                    if items.len() == *size {
+                        Some(Value::Object(BTreeMap::from([
+                            ("items".to_owned(), Value::Array(items.iter().cloned().collect())),
+                        ])))
+                    } else {
+                        None
+                    }
+                }
                 Stage::Scan(acc) => {
                     acc.push(item).map_err(|e| io::Error::other(format!("Record {number}: {e}")))?;
                     Some(acc.result())
@@ -253,6 +274,18 @@ fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, stage
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sliding_window_emits_only_full_windows() {
+        let source = "#derive result = $input |> window(2) |> map(avg(.items))";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = rodlang::ast::Program::lower(&tree, source).unwrap();
+        let mut stages = Vec::new();
+        plan(program.declarations[0].expression.as_ref().unwrap(), &mut stages).unwrap();
+        let mut out = Vec::new();
+        process_records(io::Cursor::new(b"1\n2\n3\n4\n"), &mut out, &mut stages, "json").unwrap();
+        assert_eq!(out, b"1.5\n2.5\n3.5\n");
+    }
+
     #[test]
     fn reductions_and_scans() {
         for (query, expected) in [("sum()", "6\n"), ("avg()", "2.0\n"), ("count()", "3\n"), ("scan_sum()", "1\n3\n6\n"), ("scan_count() |> take(2)", "1\n2\n"), ("take(0) |> avg()", "null\n")] {
