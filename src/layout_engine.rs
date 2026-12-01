@@ -593,11 +593,7 @@ fn rich_table_cell(
         .style(rich_style_from_value(value, resolved, support))
 }
 
-fn rich_table_row(
-    value: &Value,
-    resolved: &ResolvedStyle,
-    support: ColorSupport,
-) -> Row<'static> {
+fn rich_table_row(value: &Value, resolved: &ResolvedStyle, support: ColorSupport) -> Row<'static> {
     let cells = table_row_cells(value);
     let mut row = if cells.is_empty() {
         Row::new(vec![rich_table_cell(value, resolved, support)])
@@ -3142,9 +3138,7 @@ fn render_table(
         .props
         .get("header")
         .or_else(|| node.props.get("headers"));
-    let header_cells = header_value
-        .map(table_row_plain_cells)
-        .unwrap_or_default();
+    let header_cells = header_value.map(table_row_plain_cells).unwrap_or_default();
     let rows_data = node
         .props
         .get("rows")

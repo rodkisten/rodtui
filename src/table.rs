@@ -160,9 +160,7 @@ impl TableStateModel {
     }
 
     pub fn rich_row(&self, original_index: usize) -> Option<&Value> {
-        self.rich_rows
-            .get(original_index)
-            .and_then(Option::as_ref)
+        self.rich_rows.get(original_index).and_then(Option::as_ref)
     }
 
     pub fn visible_indices(&self) -> &[usize] {
@@ -728,10 +726,8 @@ fn render_table(
                         .rich_row(orig_idx)
                         .map(|value| legacy_json_row(value, theme, marker.clone()))
                         .unwrap_or_else(|| {
-                            let cells = state.rows()[orig_idx]
-                                .iter()
-                                .enumerate()
-                                .map(|(col, val)| {
+                            let cells =
+                                state.rows()[orig_idx].iter().enumerate().map(|(col, val)| {
                                     let mut spans = Vec::new();
                                     if col == 0 {
                                         if let Some(marker) = marker.clone() {
@@ -998,10 +994,7 @@ fn legacy_json_line(value: &Value, theme: ThemePalette) -> Line<'static> {
             spans
                 .iter()
                 .map(|span| {
-                    Span::styled(
-                        legacy_span_plain_text(span),
-                        legacy_json_style(span, theme),
-                    )
+                    Span::styled(legacy_span_plain_text(span), legacy_json_style(span, theme))
                 })
                 .collect::<Vec<_>>()
         })
