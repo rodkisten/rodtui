@@ -358,22 +358,39 @@ pub enum VisibilitySpec {
 /// Cross-axis placement; stretch preserves the original allocated rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum CrossAlign { Stretch, Start, Center, End }
+pub enum CrossAlign {
+    Stretch,
+    Start,
+    Center,
+    End,
+}
 
 /// Shared layout properties present on every [`ComponentSpec`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutProps {
     /// Width-to-height ratio in terminal cells.
-    #[serde(default, alias = "aspect-ratio", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "aspect-ratio",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub aspect_ratio: Option<String>,
     #[serde(default, alias = "flex-wrap", skip_serializing_if = "Option::is_none")]
     pub flex_wrap: Option<FlexWrap>,
-    #[serde(default, alias = "align-content", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "align-content",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub align_content: Option<JustifyKind>,
     #[serde(default, alias = "flex-grow", skip_serializing_if = "Option::is_none")]
     pub flex_grow: Option<u16>,
-    #[serde(default, alias = "flex-shrink", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "flex-shrink",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub flex_shrink: Option<u16>,
     #[serde(default, alias = "flex-basis", skip_serializing_if = "Option::is_none")]
     pub flex_basis: Option<SizeConstraint>,
@@ -383,7 +400,11 @@ pub struct LayoutProps {
     #[serde(default, alias = "column-gap", skip_serializing_if = "Option::is_none")]
     pub column_gap: Option<u16>,
     /// Cross-axis distribution for linear containers.
-    #[serde(default, alias = "align-items", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "align-items",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub align_items: Option<CrossAlign>,
     #[serde(default, alias = "align-self", skip_serializing_if = "Option::is_none")]
     pub align_self: Option<CrossAlign>,
@@ -437,7 +458,11 @@ pub struct LayoutProps {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum FlexWrap { Nowrap, Wrap, WrapReverse }
+pub enum FlexWrap {
+    Nowrap,
+    Wrap,
+    WrapReverse,
+}
 
 /// Parse a positive integer ratio without floating-point ambiguity.
 pub fn parse_aspect_ratio(value: &str) -> Option<(u16, u16)> {
@@ -453,7 +478,11 @@ impl LayoutProps {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.aspect_ratio.as_deref().is_some_and(|value| parse_aspect_ratio(value).is_none()) {
+        if self
+            .aspect_ratio
+            .as_deref()
+            .is_some_and(|value| parse_aspect_ratio(value).is_none())
+        {
             return Err("aspect_ratio must be a positive W/H ratio, for example 2/1".into());
         }
         if let Some(w) = &self.width {

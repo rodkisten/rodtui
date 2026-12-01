@@ -9,9 +9,7 @@ use std::{
     io,
 };
 
-use crossterm::event::{
-    self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind,
-};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind};
 use ratatui::{
     backend::TestBackend,
     buffer::Buffer,
@@ -21,7 +19,9 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         calendar::{CalendarEventStore, Monthly},
-        canvas::{Canvas, Circle, FilledLine, Line as CanvasLine, Map, MapResolution, Points, Rectangle},
+        canvas::{
+            Canvas, Circle, FilledLine, Line as CanvasLine, Map, MapResolution, Points, Rectangle,
+        },
         Axis, Bar, BarChart, BarGroup, Block, Borders, Chart, Clear, Dataset, Fill, Gauge,
         GraphType, HighlightSpacing, LegendPosition, LineGauge, List, ListDirection, ListItem,
         ListState, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Sparkline,
@@ -131,15 +131,14 @@ impl UiRuntimeState {
             // Keep keyboard navigation in visual screen order. Ratatui's
             // BottomToTop ListDirection reverses placement only, so Down must
             // decrement the logical item index and Up must increment it.
-            let visual_step_sign = if matches!(
-                node.kind.as_str(),
-                "list" | "select" | "multi_select"
-            ) && node.props.get("direction").and_then(Value::as_str) == Some("bottom-to-top")
-            {
-                -1
-            } else {
-                1
-            };
+            let visual_step_sign =
+                if matches!(node.kind.as_str(), "list" | "select" | "multi_select")
+                    && node.props.get("direction").and_then(Value::as_str) == Some("bottom-to-top")
+                {
+                    -1
+                } else {
+                    1
+                };
             self.visual_step_signs.push(visual_step_sign);
 
             self.multi_selected.push(BTreeSet::new());
@@ -187,11 +186,7 @@ impl UiRuntimeState {
             return false;
         }
         let current = self.selections[self.focus] as isize;
-        let visual_step_sign = self
-            .visual_step_signs
-            .get(self.focus)
-            .copied()
-            .unwrap_or(1);
+        let visual_step_sign = self.visual_step_signs.get(self.focus).copied().unwrap_or(1);
         let logical_delta = delta.saturating_mul(visual_step_sign);
         let next = (current + logical_delta).clamp(0, (len - 1) as isize) as usize;
         self.selections[self.focus] = next;
@@ -200,12 +195,12 @@ impl UiRuntimeState {
 
     /// Whether vertical arrows belong to the focused widget instead of page scrolling.
     pub fn focus_uses_vertical_navigation(&self) -> bool {
-        self.focus_kinds
-            .get(self.focus)
-            .is_some_and(|kind| matches!(
+        self.focus_kinds.get(self.focus).is_some_and(|kind| {
+            matches!(
                 kind.as_str(),
                 "list" | "table" | "select" | "multi_select" | "radio"
-            ))
+            )
+        })
     }
 
     pub fn toggle_current_multi(&mut self) {
@@ -279,7 +274,9 @@ pub fn render_static(
     let h = height.max(1);
     // Bound allocations before creating the in-memory terminal buffer.
     if u32::from(w) * u32::from(h) > 1_000_000 {
-        return Err(io::Error::other("static viewport exceeds one million cells"));
+        return Err(io::Error::other(
+            "static viewport exceeds one million cells",
+        ));
     }
     let backend = TestBackend::new(w, h);
     let Ok(mut terminal) = Terminal::new(backend);
@@ -409,10 +406,14 @@ fn color_to_sgr(color: Color, fg: bool) -> Option<String> {
 
 // Keep overflow policy shared by measurement and the native Paragraph renderer.
 fn text_wrap_enabled(node: &ComponentSpec, resolved: &ResolvedStyle) -> bool {
-    if matches!(node.layout.overflow, Some(OverflowMode::Clip | OverflowMode::Ellipsis)) {
+    if matches!(
+        node.layout.overflow,
+        Some(OverflowMode::Clip | OverflowMode::Ellipsis)
+    ) {
         return false;
     }
-    resolved.wrap
+    resolved
+        .wrap
         .or_else(|| node.props.get("wrap").and_then(Value::as_bool))
         .unwrap_or(true)
 }
@@ -476,8 +477,17 @@ pub(crate) fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
     let border_cols = if resolved.border != BorderStyleKind::None {
         u16::from(resolved.borders.intersects(Borders::LEFT))
             + u16::from(resolved.borders.intersects(Borders::RIGHT))
-    } else { 0 };
-    let inner_w = width.saturating_sub(pl.saturating_add(pr).saturating_add(ml).saturating_add(mr).saturating_add(border_cols)).max(1);
+    } else {
+        0
+    };
+    let inner_w = width
+        .saturating_sub(
+            pl.saturating_add(pr)
+                .saturating_add(ml)
+                .saturating_add(mr)
+                .saturating_add(border_cols),
+        )
+        .max(1);
 
     let content_h = match node.kind.as_str() {
         "text" => {
@@ -541,15 +551,22 @@ pub(crate) fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
             let row_gap = node.layout.row_gap.unwrap_or(gap);
             let gap = node.layout.column_gap.unwrap_or(gap);
             let cols = grid_columns(node, inner_w, gap);
-            let cell_width = inner_w.saturating_sub(gap.saturating_mul((cols - 1) as u16)) / cols as u16;
+            let cell_width =
+                inner_w.saturating_sub(gap.saturating_mul((cols - 1) as u16)) / cols as u16;
             // Borrow each row of children; measuring does not clone the tree.
             let mut height = 0u16;
             for (index, row) in node.children.chunks(cols).enumerate() {
-                if index > 0 { height = height.saturating_add(row_gap); }
+                if index > 0 {
+                    height = height.saturating_add(row_gap);
+                }
                 // Fixed tracks define the viewport's natural height as well as rendering.
                 let row_height = match &node.layout.auto_rows {
                     Some(SizeConstraint::Fixed(cells)) => *cells,
-                    _ => row.iter().map(|child| intrinsic_height(child, cell_width.max(1))).max().unwrap_or(1),
+                    _ => row
+                        .iter()
+                        .map(|child| intrinsic_height(child, cell_width.max(1)))
+                        .max()
+                        .unwrap_or(1),
                 };
                 height = height.saturating_add(row_height);
             }
@@ -706,14 +723,8 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
         let max_scroll = max_page_scroll(page_height, viewport_h);
         page_scroll = page_scroll.min(max_scroll);
 
-        let page = render_interactive_page(
-            doc,
-            current_w,
-            page_height,
-            support,
-            base_theme,
-            &mut rt,
-        );
+        let page =
+            render_interactive_page(doc, current_w, page_height, support, base_theme, &mut rt);
 
         if !rt.visible_focus_ids.contains(&rt.focus) {
             if let Some(&first) = rt.visible_focus_ids.first() {
@@ -752,18 +763,34 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
                         rt.move_selection(1);
                     }
                     KeyCode::PageUp => {
-                        move_page_scroll(&mut page_scroll, -isize::try_from(viewport_h.saturating_sub(2).max(1)).unwrap_or(1), max_scroll);
+                        move_page_scroll(
+                            &mut page_scroll,
+                            -isize::try_from(viewport_h.saturating_sub(2).max(1)).unwrap_or(1),
+                            max_scroll,
+                        );
                     }
                     KeyCode::PageDown => {
-                        move_page_scroll(&mut page_scroll, isize::try_from(viewport_h.saturating_sub(2).max(1)).unwrap_or(1), max_scroll);
+                        move_page_scroll(
+                            &mut page_scroll,
+                            isize::try_from(viewport_h.saturating_sub(2).max(1)).unwrap_or(1),
+                            max_scroll,
+                        );
                     }
                     KeyCode::Home => set_page_scroll(&mut page_scroll, 0, max_scroll),
                     KeyCode::End => set_page_scroll(&mut page_scroll, max_scroll, max_scroll),
                     KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        move_page_scroll(&mut page_scroll, -isize::try_from((viewport_h / 2).max(1)).unwrap_or(1), max_scroll);
+                        move_page_scroll(
+                            &mut page_scroll,
+                            -isize::try_from((viewport_h / 2).max(1)).unwrap_or(1),
+                            max_scroll,
+                        );
                     }
                     KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        move_page_scroll(&mut page_scroll, isize::try_from((viewport_h / 2).max(1)).unwrap_or(1), max_scroll);
+                        move_page_scroll(
+                            &mut page_scroll,
+                            isize::try_from((viewport_h / 2).max(1)).unwrap_or(1),
+                            max_scroll,
+                        );
                     }
                     KeyCode::Char(' ') => rt.toggle_current_multi(),
                     KeyCode::Enter => return Ok(0),
@@ -796,13 +823,17 @@ fn apply_box_constraints(area: Rect, node: &ComponentSpec, style: &ResolvedStyle
     let mut w = area.width.saturating_sub(ml.saturating_add(mr));
     let mut h = area.height.saturating_sub(mt.saturating_add(mb));
     if let Some(min_w) = node.layout.min_width {
-        w = w.max(min_w).min(area.width.saturating_sub(ml.saturating_add(mr)));
+        w = w
+            .max(min_w)
+            .min(area.width.saturating_sub(ml.saturating_add(mr)));
     }
     if let Some(max_w) = node.layout.max_width {
         w = w.min(max_w);
     }
     if let Some(min_h) = node.layout.min_height {
-        h = h.max(min_h).min(area.height.saturating_sub(mt.saturating_add(mb)));
+        h = h
+            .max(min_h)
+            .min(area.height.saturating_sub(mt.saturating_add(mb)));
     }
     if let Some(max_h) = node.layout.max_height {
         h = h.min(max_h);
@@ -1020,7 +1051,8 @@ pub fn render_component(
             let wrap_enabled = text_wrap_enabled(node, &resolved);
             let rendered_text = if matches!(node.layout.overflow, Some(OverflowMode::Ellipsis)) {
                 // Each logical line has its own horizontal overflow boundary.
-                content.split('\n')
+                content
+                    .split('\n')
                     .map(|line| truncate_to_width(line, usize::from(inner.width)))
                     .collect::<Vec<_>>()
                     .join("\n")
@@ -1224,8 +1256,15 @@ fn render_linear(
     if node.children.is_empty() {
         return;
     }
-    if direction == Direction::Horizontal && matches!(node.layout.flex_wrap, Some(crate::ir::FlexWrap::Wrap | crate::ir::FlexWrap::WrapReverse)) {
-        render_wrapped_rows(frame, area, node, inherited, gap, base_theme, support, rt, cursor);
+    if direction == Direction::Horizontal
+        && matches!(
+            node.layout.flex_wrap,
+            Some(crate::ir::FlexWrap::Wrap | crate::ir::FlexWrap::WrapReverse)
+        )
+    {
+        render_wrapped_rows(
+            frame, area, node, inherited, gap, base_theme, support, rt, cursor,
+        );
         return;
     }
     let visible: Vec<bool> = node.children.iter().map(|c| is_visible(c, rt)).collect();
@@ -1240,21 +1279,23 @@ fn render_linear(
         if !show {
             continue;
         }
-        let explicit =
-            node.layout
-                .sizes
-                .get(child_idx)
-                .or(if direction == Direction::Horizontal {
-                    child.layout.width.as_ref()
-                } else {
-                    child.layout.height.as_ref()
-                });
-        let constraint = match explicit {
-            Some(SizeConstraint::Auto) => Constraint::Length(if direction == Direction::Horizontal {
-                intrinsic_width(child, available)
+        let explicit = node
+            .layout
+            .sizes
+            .get(child_idx)
+            .or(if direction == Direction::Horizontal {
+                child.layout.width.as_ref()
             } else {
-                intrinsic_height(child, area.width)
-            }),
+                child.layout.height.as_ref()
+            });
+        let constraint = match explicit {
+            Some(SizeConstraint::Auto) => {
+                Constraint::Length(if direction == Direction::Horizontal {
+                    intrinsic_width(child, available)
+                } else {
+                    intrinsic_height(child, area.width)
+                })
+            }
             Some(c) => c.to_ratatui(available),
             None if direction == Direction::Vertical && is_intrinsically_sized(child) => {
                 Constraint::Length(intrinsic_height(child, area.width))
@@ -1270,33 +1311,76 @@ fn render_linear(
         return;
     }
     // Opt in only when a visible child declares a flex extension.
-    let children: Vec<_> = node.children.iter().zip(&visible).filter_map(|(child, show)| show.then_some(child)).collect();
-    let weighted = children.iter().any(|child| child.layout.flex_grow.is_some() || child.layout.flex_shrink.is_some() || child.layout.flex_basis.is_some());
+    let children: Vec<_> = node
+        .children
+        .iter()
+        .zip(&visible)
+        .filter_map(|(child, show)| show.then_some(child))
+        .collect();
+    let weighted = children.iter().any(|child| {
+        child.layout.flex_grow.is_some()
+            || child.layout.flex_shrink.is_some()
+            || child.layout.flex_basis.is_some()
+    });
     if weighted {
         let gaps = usize::from(gap).saturating_mul(children.len().saturating_sub(1));
         let budget = usize::from(available).saturating_sub(gaps) as u16;
-        let items: Vec<_> = children.iter().zip(&constraints).map(|(child, native)| {
-            let natural = if direction == Direction::Horizontal { intrinsic_width(child, available) } else { intrinsic_height(child, area.width) };
-            let basis = match child.layout.flex_basis.as_ref() {
-                Some(SizeConstraint::Auto) => Constraint::Length(natural),
-                Some(size) => size.to_ratatui(budget),
-                None => *native,
-            };
-            let measured = Layout::default().direction(direction).flex(Flex::Start).constraints([basis]).split(area)[0];
-            let size = match basis { Constraint::Fill(_) => natural, _ if direction == Direction::Horizontal => measured.width, _ => measured.height };
-            let (min, max) = if direction == Direction::Horizontal { (child.layout.min_width, child.layout.max_width) } else { (child.layout.min_height, child.layout.max_height) };
-            let max = max.unwrap_or(budget).min(budget);
-            let min = min.unwrap_or(0).min(max);
-            let grow = child.layout.flex_grow.unwrap_or(match native { Constraint::Fill(weight) => *weight, _ => 0 });
-            (size.clamp(min, max), min, max, grow, child.layout.flex_shrink.unwrap_or(1))
-        }).collect();
-        constraints = distribute_flex(&items, budget).into_iter().map(Constraint::Length).collect();
+        let items: Vec<_> = children
+            .iter()
+            .zip(&constraints)
+            .map(|(child, native)| {
+                let natural = if direction == Direction::Horizontal {
+                    intrinsic_width(child, available)
+                } else {
+                    intrinsic_height(child, area.width)
+                };
+                let basis = match child.layout.flex_basis.as_ref() {
+                    Some(SizeConstraint::Auto) => Constraint::Length(natural),
+                    Some(size) => size.to_ratatui(budget),
+                    None => *native,
+                };
+                let measured = Layout::default()
+                    .direction(direction)
+                    .flex(Flex::Start)
+                    .constraints([basis])
+                    .split(area)[0];
+                let size = match basis {
+                    Constraint::Fill(_) => natural,
+                    _ if direction == Direction::Horizontal => measured.width,
+                    _ => measured.height,
+                };
+                let (min, max) = if direction == Direction::Horizontal {
+                    (child.layout.min_width, child.layout.max_width)
+                } else {
+                    (child.layout.min_height, child.layout.max_height)
+                };
+                let max = max.unwrap_or(budget).min(budget);
+                let min = min.unwrap_or(0).min(max);
+                let grow = child.layout.flex_grow.unwrap_or(match native {
+                    Constraint::Fill(weight) => *weight,
+                    _ => 0,
+                });
+                (
+                    size.clamp(min, max),
+                    min,
+                    max,
+                    grow,
+                    child.layout.flex_shrink.unwrap_or(1),
+                )
+            })
+            .collect();
+        constraints = distribute_flex(&items, budget)
+            .into_iter()
+            .map(Constraint::Length)
+            .collect();
     }
     let mut layout = Layout::default()
         .direction(direction)
         .spacing(gap)
         .constraints(constraints);
-    if weighted { layout = layout.flex(Flex::Start); }
+    if weighted {
+        layout = layout.flex(Flex::Start);
+    }
     if let Some(justify) = node.layout.justify {
         layout = layout.flex(justify.into());
     }
@@ -1306,7 +1390,14 @@ fn render_linear(
         if show {
             if let Some(region) = region_iter.next() {
                 render_component(
-                    frame, cross_rect(*region, child, direction, node.layout.align_items), child, inherited, base_theme, support, rt, cursor,
+                    frame,
+                    cross_rect(*region, child, direction, node.layout.align_items),
+                    child,
+                    inherited,
+                    base_theme,
+                    support,
+                    rt,
+                    cursor,
                 );
             }
         } else {
@@ -1392,7 +1483,8 @@ fn grid_columns(node: &ComponentSpec, width: u16, gap: u16) -> usize {
     }
     let max = usize::from(node.layout.columns.unwrap_or(2).max(1));
     node.layout.min_column_width.map_or(max, |min| {
-        ((usize::from(width) + usize::from(gap)) / (usize::from(min.max(1)) + usize::from(gap))).clamp(1, max)
+        ((usize::from(width) + usize::from(gap)) / (usize::from(min.max(1)) + usize::from(gap)))
+            .clamp(1, max)
     })
 }
 
@@ -1427,16 +1519,31 @@ fn render_grid(
     let num_cols = col_constraints.len().max(1);
     let num_rows = node.children.len().div_ceil(num_cols);
     // Measure using actual column rectangles, including explicit templates.
-    let columns = Layout::horizontal(col_constraints.clone()).spacing(gap).split(area);
+    let columns = Layout::horizontal(col_constraints.clone())
+        .spacing(gap)
+        .split(area);
     let row_constraints = match &node.layout.auto_rows {
-        Some(SizeConstraint::Auto) => node.children.chunks(num_cols).map(|row| {
-            Constraint::Length(row.iter().zip(columns.iter()).map(|(child, rect)| intrinsic_height(child, rect.width)).max().unwrap_or(1))
-        }).collect(),
+        Some(SizeConstraint::Auto) => node
+            .children
+            .chunks(num_cols)
+            .map(|row| {
+                Constraint::Length(
+                    row.iter()
+                        .zip(columns.iter())
+                        .map(|(child, rect)| intrinsic_height(child, rect.width))
+                        .max()
+                        .unwrap_or(1),
+                )
+            })
+            .collect(),
         Some(size) => vec![size.to_ratatui(area.height); num_rows],
         None => vec![Constraint::Fill(1); num_rows],
     };
     // Start alignment prevents fixed or intrinsic tracks stretching into spare space.
-    let row_rects = Layout::vertical(row_constraints).flex(ratatui::layout::Flex::Start).spacing(row_gap).split(area);
+    let row_rects = Layout::vertical(row_constraints)
+        .flex(ratatui::layout::Flex::Start)
+        .spacing(row_gap)
+        .split(area);
 
     let mut child_iter = node.children.iter();
     for row_rect in row_rects.iter() {
@@ -1454,8 +1561,15 @@ fn render_grid(
 }
 
 /// Resolve an optional widget-specific color without changing inherited styles.
-fn widget_color(node: &ComponentSpec, key: &str, resolved: &ResolvedStyle, support: ColorSupport) -> Option<Color> {
-    node.props.get(key).and_then(Value::as_str)
+fn widget_color(
+    node: &ComponentSpec,
+    key: &str,
+    resolved: &ResolvedStyle,
+    support: ColorSupport,
+) -> Option<Color> {
+    node.props
+        .get(key)
+        .and_then(Value::as_str)
         .and_then(|value| resolve_color(value, resolved.theme, support).ok())
 }
 
@@ -1487,7 +1601,12 @@ fn render_gauge(
     frame.render_widget(
         Gauge::default()
             .ratio(resolve_gauge_ratio(node, rt))
-            .use_unicode(node.props.get("use_unicode").and_then(Value::as_bool).unwrap_or(false))
+            .use_unicode(
+                node.props
+                    .get("use_unicode")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            )
             .label(label)
             .gauge_style(gauge_style),
         area,
@@ -1544,12 +1663,22 @@ fn render_line_gauge(
 fn render_plain_gauge(frame: &mut Frame<'_>, area: Rect, pct: u16, label: &str) {
     let width = usize::from(area.width);
     let percent = format!("{pct}%");
-    let label = if UnicodeWidthStr::width(label) + 4 <= width { label } else { &percent };
+    let label = if UnicodeWidthStr::width(label) + 4 <= width {
+        label
+    } else {
+        &percent
+    };
     let remaining = width.saturating_sub(UnicodeWidthStr::width(label) + 1);
     let text = if remaining >= 2 {
         let filled = remaining * usize::from(pct) / 100;
-        format!("{}{} {label}", "█".repeat(filled), "░".repeat(remaining - filled))
-    } else { truncate_to_width(label, width) };
+        format!(
+            "{}{} {label}",
+            "█".repeat(filled),
+            "░".repeat(remaining - filled)
+        )
+    } else {
+        truncate_to_width(label, width)
+    };
     frame.render_widget(Paragraph::new(text), area);
 }
 
@@ -1682,11 +1811,9 @@ fn render_bar_chart(
         {
             bar = bar.text_value(text.to_owned());
         }
-        if let Some(style) = color_style(
-            obj.get("color").and_then(Value::as_str),
-            resolved,
-            support,
-        ) {
+        if let Some(style) =
+            color_style(obj.get("color").and_then(Value::as_str), resolved, support)
+        {
             bar = bar.style(style);
         }
         if let Some(style) = color_style(
@@ -1750,18 +1877,33 @@ fn render_bar_chart(
         );
     }
 
-    let bar_width = node.props.get("bar_width").and_then(Value::as_u64).unwrap_or(3) as u16;
-    let bar_gap = node.props.get("bar_gap").and_then(Value::as_u64).unwrap_or(1) as u16;
+    let bar_width = node
+        .props
+        .get("bar_width")
+        .and_then(Value::as_u64)
+        .unwrap_or(3) as u16;
+    let bar_gap = node
+        .props
+        .get("bar_gap")
+        .and_then(Value::as_u64)
+        .unwrap_or(1) as u16;
 
-    let default_bar_style = widget_color(node, "bar_color", resolved, support)
-        .map_or_else(|| Style::default().fg(resolved.theme.primary), |color| Style::default().fg(color));
-    let default_value_style = widget_color(node, "value_color", resolved, support)
-        .map_or_else(
-            || Style::default().fg(resolved.theme.foreground).add_modifier(Modifier::BOLD),
-            |color| Style::default().fg(color).add_modifier(Modifier::BOLD),
-        );
-    let default_label_style = widget_color(node, "label_color", resolved, support)
-        .map_or_else(|| Style::default().fg(resolved.theme.muted), |color| Style::default().fg(color));
+    let default_bar_style = widget_color(node, "bar_color", resolved, support).map_or_else(
+        || Style::default().fg(resolved.theme.primary),
+        |color| Style::default().fg(color),
+    );
+    let default_value_style = widget_color(node, "value_color", resolved, support).map_or_else(
+        || {
+            Style::default()
+                .fg(resolved.theme.foreground)
+                .add_modifier(Modifier::BOLD)
+        },
+        |color| Style::default().fg(color).add_modifier(Modifier::BOLD),
+    );
+    let default_label_style = widget_color(node, "label_color", resolved, support).map_or_else(
+        || Style::default().fg(resolved.theme.muted),
+        |color| Style::default().fg(color),
+    );
 
     let mut chart = BarChart::default()
         .bar_width(bar_width)
@@ -1840,9 +1982,17 @@ fn chart_axis_labels(node: &ComponentSpec, key: &str, min: f64, max: f64) -> Vec
         .unwrap_or_else(|| vec![format!("{min:.0}"), format!("{max:.0}")])
 }
 
-fn chart_bounds(node: &ComponentSpec, key: &str, datasets: &[OwnedChartDataset], x_axis: bool) -> [f64; 2] {
+fn chart_bounds(
+    node: &ComponentSpec,
+    key: &str,
+    datasets: &[OwnedChartDataset],
+    x_axis: bool,
+) -> [f64; 2] {
     if let Some(bounds) = node.props.get(key).and_then(Value::as_array) {
-        if let (Some(min), Some(max)) = (bounds.first().and_then(Value::as_f64), bounds.get(1).and_then(Value::as_f64)) {
+        if let (Some(min), Some(max)) = (
+            bounds.first().and_then(Value::as_f64),
+            bounds.get(1).and_then(Value::as_f64),
+        ) {
             if min < max {
                 return [min, max];
             }
@@ -1890,16 +2040,23 @@ fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolve
                 .iter()
                 .enumerate()
                 .map(|(index, dataset)| {
-                    let name = dataset.get("name").and_then(Value::as_str).unwrap_or("series").to_owned();
+                    let name = dataset
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("series")
+                        .to_owned();
                     let points = dataset
                         .get("points")
                         .or_else(|| dataset.get("data"))
                         .and_then(Value::as_array)
                         .map(|points| {
-                            points.iter().filter_map(|point| {
-                                let pair = point.as_array()?;
-                                Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
-                            }).collect()
+                            points
+                                .iter()
+                                .filter_map(|point| {
+                                    let pair = point.as_array()?;
+                                    Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
+                                })
+                                .collect()
                         })
                         .unwrap_or_default();
                     let graph_type = match dataset.get("kind").and_then(Value::as_str) {
@@ -1912,10 +2069,26 @@ fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolve
                     let color = dataset
                         .get("color")
                         .and_then(Value::as_str)
-                        .and_then(|raw| resolve_color(raw, resolved.theme, ColorSupport::TrueColor).ok())
-                        .unwrap_or(if index % 2 == 0 { resolved.theme.primary } else { resolved.theme.accent });
-                    let fill_to_y = dataset.get("fill_to_y").and_then(Value::as_f64).unwrap_or(0.0);
-                    OwnedChartDataset { name, points, graph_type, marker, color, fill_to_y }
+                        .and_then(|raw| {
+                            resolve_color(raw, resolved.theme, ColorSupport::TrueColor).ok()
+                        })
+                        .unwrap_or(if index % 2 == 0 {
+                            resolved.theme.primary
+                        } else {
+                            resolved.theme.accent
+                        });
+                    let fill_to_y = dataset
+                        .get("fill_to_y")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0);
+                    OwnedChartDataset {
+                        name,
+                        points,
+                        graph_type,
+                        marker,
+                        color,
+                        fill_to_y,
+                    }
                 })
                 .collect()
         })
@@ -1939,37 +2112,56 @@ fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolve
     let x_labels = chart_axis_labels(node, "x_labels", x_min, x_max);
     let y_labels = chart_axis_labels(node, "y_labels", y_min, y_max);
 
-    let x_axis_color = widget_color(node, "x_axis_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.muted);
-    let y_axis_color = widget_color(node, "y_axis_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.muted);
-    let x_title_color = widget_color(node, "x_title_color", resolved, ColorSupport::TrueColor).unwrap_or(x_axis_color);
-    let y_title_color = widget_color(node, "y_title_color", resolved, ColorSupport::TrueColor).unwrap_or(y_axis_color);
+    let x_axis_color = widget_color(node, "x_axis_color", resolved, ColorSupport::TrueColor)
+        .unwrap_or(resolved.theme.muted);
+    let y_axis_color = widget_color(node, "y_axis_color", resolved, ColorSupport::TrueColor)
+        .unwrap_or(resolved.theme.muted);
+    let x_title_color = widget_color(node, "x_title_color", resolved, ColorSupport::TrueColor)
+        .unwrap_or(x_axis_color);
+    let y_title_color = widget_color(node, "y_title_color", resolved, ColorSupport::TrueColor)
+        .unwrap_or(y_axis_color);
 
-    let x_title = Line::from(prop_str(node, "x_title").unwrap_or_default()).style(Style::default().fg(x_title_color));
-    let y_title = Line::from(prop_str(node, "y_title").unwrap_or_default()).style(Style::default().fg(y_title_color));
+    let x_title = Line::from(prop_str(node, "x_title").unwrap_or_default())
+        .style(Style::default().fg(x_title_color));
+    let y_title = Line::from(prop_str(node, "y_title").unwrap_or_default())
+        .style(Style::default().fg(y_title_color));
     let x_axis = Axis::default()
         .title(x_title)
         .style(Style::default().fg(x_axis_color))
         .bounds([x_min, x_max])
         .labels(x_labels)
-        .labels_alignment(chart_alignment(node.props.get("x_labels_align").and_then(Value::as_str)));
+        .labels_alignment(chart_alignment(
+            node.props.get("x_labels_align").and_then(Value::as_str),
+        ));
     let y_axis = Axis::default()
         .title(y_title)
         .style(Style::default().fg(y_axis_color))
         .bounds([y_min, y_max])
         .labels(y_labels)
-        .labels_alignment(chart_alignment(node.props.get("y_labels_align").and_then(Value::as_str)));
+        .labels_alignment(chart_alignment(
+            node.props.get("y_labels_align").and_then(Value::as_str),
+        ));
 
     let mut chart = Chart::new(datasets)
         .style(resolved.style)
         .x_axis(x_axis)
         .y_axis(y_axis)
-        .legend_position(chart_legend_position(node.props.get("legend_position").and_then(Value::as_str)));
+        .legend_position(chart_legend_position(
+            node.props.get("legend_position").and_then(Value::as_str),
+        ));
 
     if let (Some(width), Some(height)) = (
-        node.props.get("legend_width_constraint").and_then(Value::as_str),
-        node.props.get("legend_height_constraint").and_then(Value::as_str),
+        node.props
+            .get("legend_width_constraint")
+            .and_then(Value::as_str),
+        node.props
+            .get("legend_height_constraint")
+            .and_then(Value::as_str),
     ) {
-        if let (Ok(width), Ok(height)) = (SizeConstraint::parse_str(width), SizeConstraint::parse_str(height)) {
+        if let (Ok(width), Ok(height)) = (
+            SizeConstraint::parse_str(width),
+            SizeConstraint::parse_str(height),
+        ) {
             chart = chart.hidden_legend_constraints((
                 width.to_ratatui(area.width),
                 height.to_ratatui(area.height),
@@ -1984,7 +2176,12 @@ fn calendar_date_from_event(
     default_month: time::Month,
 ) -> Option<time::Date> {
     if let Some(day) = event.get("day").and_then(Value::as_u64) {
-        return time::Date::from_calendar_date(default_year, default_month, u8::try_from(day).ok()?).ok();
+        return time::Date::from_calendar_date(
+            default_year,
+            default_month,
+            u8::try_from(day).ok()?,
+        )
+        .ok();
     }
     let raw = event.get("date").and_then(Value::as_str)?;
     let mut parts = raw.split('-');
@@ -2018,16 +2215,28 @@ fn calendar_event_style(event: &Value, resolved: &ResolvedStyle) -> Style {
     if event.get("bold").and_then(Value::as_bool).unwrap_or(false) {
         style = style.add_modifier(Modifier::BOLD);
     }
-    if event.get("italic").and_then(Value::as_bool).unwrap_or(false) {
+    if event
+        .get("italic")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         style = style.add_modifier(Modifier::ITALIC);
     }
-    if event.get("underline").and_then(Value::as_bool).unwrap_or(false) {
+    if event
+        .get("underline")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         style = style.add_modifier(Modifier::UNDERLINED);
     }
     if event.get("dim").and_then(Value::as_bool).unwrap_or(false) {
         style = style.add_modifier(Modifier::DIM);
     }
-    if event.get("reverse").and_then(Value::as_bool).unwrap_or(false) {
+    if event
+        .get("reverse")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         style = style.add_modifier(Modifier::REVERSED);
     }
     style
@@ -2039,8 +2248,16 @@ fn render_calendar(
     node: &ComponentSpec,
     resolved: &ResolvedStyle,
 ) {
-    let year = node.props.get("year").and_then(Value::as_i64).unwrap_or(2026) as i32;
-    let month_num = node.props.get("month").and_then(Value::as_u64).unwrap_or(11) as u8;
+    let year = node
+        .props
+        .get("year")
+        .and_then(Value::as_i64)
+        .unwrap_or(2026) as i32;
+    let month_num = node
+        .props
+        .get("month")
+        .and_then(Value::as_u64)
+        .unwrap_or(11) as u8;
     let day_num = node.props.get("day").and_then(Value::as_u64).unwrap_or(1) as u8;
     let Ok(month) = time::Month::try_from(month_num) else {
         return;
@@ -2050,18 +2267,35 @@ fn render_calendar(
     };
 
     let today_style = Style::default()
-        .fg(widget_color(node, "today_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.accent))
-        .bg(widget_color(node, "today_bg", resolved, ColorSupport::TrueColor).unwrap_or(Color::Reset))
+        .fg(
+            widget_color(node, "today_color", resolved, ColorSupport::TrueColor)
+                .unwrap_or(resolved.theme.accent),
+        )
+        .bg(
+            widget_color(node, "today_bg", resolved, ColorSupport::TrueColor)
+                .unwrap_or(Color::Reset),
+        )
         .add_modifier(Modifier::BOLD);
-    let mut store = if node.props.get("show_today").and_then(Value::as_bool).unwrap_or(true) {
+    let mut store = if node
+        .props
+        .get("show_today")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
         CalendarEventStore::today(today_style)
     } else {
         CalendarEventStore::default()
     };
 
     let highlight_style = Style::default()
-        .fg(widget_color(node, "highlight_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_fg))
-        .bg(widget_color(node, "highlight_bg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.primary))
+        .fg(
+            widget_color(node, "highlight_color", resolved, ColorSupport::TrueColor)
+                .unwrap_or(resolved.theme.selected_fg),
+        )
+        .bg(
+            widget_color(node, "highlight_bg", resolved, ColorSupport::TrueColor)
+                .unwrap_or(resolved.theme.primary),
+        )
         .add_modifier(Modifier::BOLD);
     if let Some(highlights) = node.props.get("highlights").and_then(Value::as_array) {
         for item in highlights {
@@ -2082,24 +2316,48 @@ fn render_calendar(
     }
 
     let mut calendar = Monthly::new(date, store).default_style(resolved.style);
-    if node.props.get("show_month").and_then(Value::as_bool).unwrap_or(true) {
+    if node
+        .props
+        .get("show_month")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
         let style = Style::default()
-            .fg(widget_color(node, "month_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.primary))
+            .fg(
+                widget_color(node, "month_color", resolved, ColorSupport::TrueColor)
+                    .unwrap_or(resolved.theme.primary),
+            )
             .add_modifier(Modifier::BOLD);
         calendar = calendar.show_month_header(style);
     }
-    if node.props.get("show_weekdays").and_then(Value::as_bool).unwrap_or(true) {
-        let style = Style::default().fg(
-            widget_color(node, "weekdays_color", resolved, ColorSupport::TrueColor)
-                .unwrap_or(resolved.theme.muted),
-        );
+    if node
+        .props
+        .get("show_weekdays")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        let style = Style::default().fg(widget_color(
+            node,
+            "weekdays_color",
+            resolved,
+            ColorSupport::TrueColor,
+        )
+        .unwrap_or(resolved.theme.muted));
         calendar = calendar.show_weekdays_header(style);
     }
-    if node.props.get("show_surrounding").and_then(Value::as_bool).unwrap_or(false) {
-        let style = Style::default().fg(
-            widget_color(node, "surrounding_color", resolved, ColorSupport::TrueColor)
-                .unwrap_or(resolved.theme.muted),
-        );
+    if node
+        .props
+        .get("show_surrounding")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let style = Style::default().fg(widget_color(
+            node,
+            "surrounding_color",
+            resolved,
+            ColorSupport::TrueColor,
+        )
+        .unwrap_or(resolved.theme.muted));
         calendar = calendar.show_surrounding(style);
     }
     frame.render_widget(calendar, area);
@@ -2183,7 +2441,10 @@ fn render_canvas(
                         y1: shape.get("y1").and_then(Value::as_f64).unwrap_or(0.0),
                         x2: shape.get("x2").and_then(Value::as_f64).unwrap_or(0.0),
                         y2: shape.get("y2").and_then(Value::as_f64).unwrap_or(0.0),
-                        fill_to_y: shape.get("fill_to_y").and_then(Value::as_f64).unwrap_or(0.0),
+                        fill_to_y: shape
+                            .get("fill_to_y")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0),
                         color,
                     });
                 }
@@ -2218,20 +2479,35 @@ fn render_canvas(
                                 .collect()
                         })
                         .unwrap_or_default();
-                    ctx.draw(&Points { coords: &coords, color });
+                    ctx.draw(&Points {
+                        coords: &coords,
+                        color,
+                    });
                 }
                 "label" | "text" => {
                     let x = shape.get("x").and_then(Value::as_f64).unwrap_or(0.0);
                     let y = shape.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-                    let text = shape.get("text").and_then(Value::as_str).unwrap_or("").to_owned();
+                    let text = shape
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
                     let mut style = Style::default().fg(color);
                     if shape.get("bold").and_then(Value::as_bool).unwrap_or(false) {
                         style = style.add_modifier(Modifier::BOLD);
                     }
-                    if shape.get("italic").and_then(Value::as_bool).unwrap_or(false) {
+                    if shape
+                        .get("italic")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                    {
                         style = style.add_modifier(Modifier::ITALIC);
                     }
-                    if shape.get("underline").and_then(Value::as_bool).unwrap_or(false) {
+                    if shape
+                        .get("underline")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                    {
                         style = style.add_modifier(Modifier::UNDERLINED);
                     }
                     ctx.print(x, y, Span::styled(text, style));
@@ -2283,7 +2559,11 @@ fn render_scrollbar(
     node: &ComponentSpec,
     resolved: &ResolvedStyle,
 ) {
-    let total = node.props.get("total").and_then(Value::as_u64).unwrap_or(10) as usize;
+    let total = node
+        .props
+        .get("total")
+        .and_then(Value::as_u64)
+        .unwrap_or(10) as usize;
     if total == 0 || area.width == 0 || area.height == 0 {
         return;
     }
@@ -2429,14 +2709,40 @@ fn render_list(
         .style(resolved.style)
         .highlight_style(
             Style::default()
-                .fg(widget_color(node, "highlight_fg", resolved, ColorSupport::TrueColor).unwrap_or_else(|| highlight_style.fg.unwrap_or(resolved.theme.selected_fg)))
-                .bg(widget_color(node, "highlight_bg", resolved, ColorSupport::TrueColor).unwrap_or_else(|| highlight_style.bg.unwrap_or(resolved.theme.selected_bg)))
-                .add_modifier(if is_focused { Modifier::BOLD } else { Modifier::UNDERLINED }),
+                .fg(
+                    widget_color(node, "highlight_fg", resolved, ColorSupport::TrueColor)
+                        .unwrap_or_else(|| {
+                            highlight_style.fg.unwrap_or(resolved.theme.selected_fg)
+                        }),
+                )
+                .bg(
+                    widget_color(node, "highlight_bg", resolved, ColorSupport::TrueColor)
+                        .unwrap_or_else(|| {
+                            highlight_style.bg.unwrap_or(resolved.theme.selected_bg)
+                        }),
+                )
+                .add_modifier(if is_focused {
+                    Modifier::BOLD
+                } else {
+                    Modifier::UNDERLINED
+                }),
         )
         .highlight_symbol(prop_str(node, "highlight_symbol").unwrap_or_else(|| "❯ ".into()))
-        .highlight_spacing(parse_highlight_spacing(node.props.get("highlight_spacing").and_then(Value::as_str)))
-        .repeat_highlight_symbol(node.props.get("repeat_highlight_symbol").and_then(Value::as_bool).unwrap_or(false))
-        .scroll_padding(node.props.get("scroll_padding").and_then(Value::as_u64).unwrap_or(0) as usize);
+        .highlight_spacing(parse_highlight_spacing(
+            node.props.get("highlight_spacing").and_then(Value::as_str),
+        ))
+        .repeat_highlight_symbol(
+            node.props
+                .get("repeat_highlight_symbol")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        )
+        .scroll_padding(
+            node.props
+                .get("scroll_padding")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+        );
     if node.props.get("direction").and_then(Value::as_str) == Some("bottom-to-top") {
         list = list.direction(ListDirection::BottomToTop);
     }
@@ -2496,7 +2802,9 @@ fn render_table(
         })
         .unwrap_or_default();
 
-    let col_count = headers.len().max(rows_data.iter().map(Vec::len).max().unwrap_or(1));
+    let col_count = headers
+        .len()
+        .max(rows_data.iter().map(Vec::len).max().unwrap_or(1));
     let widths: Vec<Constraint> = node
         .props
         .get("widths")
@@ -2520,10 +2828,14 @@ fn render_table(
             .fg(resolved.theme.primary)
             .add_modifier(Modifier::BOLD),
     );
-    let footer = node.props.get("footer").and_then(Value::as_array).map(|values| {
-        Row::new(values.iter().map(value_to_string).collect::<Vec<_>>())
-            .style(Style::default().fg(resolved.theme.muted))
-    });
+    let footer = node
+        .props
+        .get("footer")
+        .and_then(Value::as_array)
+        .map(|values| {
+            Row::new(values.iter().map(value_to_string).collect::<Vec<_>>())
+                .style(Style::default().fg(resolved.theme.muted))
+        });
 
     let idx = *cursor;
     *cursor += 1;
@@ -2532,20 +2844,43 @@ fn render_table(
     let is_focused = rt.focus == idx;
     let row_highlight = if is_focused {
         Style::default()
-            .fg(widget_color(node, "row_highlight_fg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_fg))
-            .bg(widget_color(node, "row_highlight_bg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_bg))
+            .fg(
+                widget_color(node, "row_highlight_fg", resolved, ColorSupport::TrueColor)
+                    .unwrap_or(resolved.theme.selected_fg),
+            )
+            .bg(
+                widget_color(node, "row_highlight_bg", resolved, ColorSupport::TrueColor)
+                    .unwrap_or(resolved.theme.selected_bg),
+            )
     } else {
         Style::default().add_modifier(Modifier::UNDERLINED)
     };
-    let column_highlight = Style::default()
-        .fg(widget_color(node, "column_highlight_fg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.accent));
+    let column_highlight = Style::default().fg(widget_color(
+        node,
+        "column_highlight_fg",
+        resolved,
+        ColorSupport::TrueColor,
+    )
+    .unwrap_or(resolved.theme.accent));
     let cell_highlight = Style::default()
-        .fg(widget_color(node, "cell_highlight_fg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_fg))
-        .bg(widget_color(node, "cell_highlight_bg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_bg))
+        .fg(
+            widget_color(node, "cell_highlight_fg", resolved, ColorSupport::TrueColor)
+                .unwrap_or(resolved.theme.selected_fg),
+        )
+        .bg(
+            widget_color(node, "cell_highlight_bg", resolved, ColorSupport::TrueColor)
+                .unwrap_or(resolved.theme.selected_bg),
+        )
         .add_modifier(Modifier::BOLD);
 
-    let rows = rows_data.iter().map(|row| Row::new(row.iter().map(String::as_str)));
-    let selected_column = node.props.get("selected_column").and_then(Value::as_u64).map(|value| value as usize);
+    let rows = rows_data
+        .iter()
+        .map(|row| Row::new(row.iter().map(String::as_str)));
+    let selected_column = node
+        .props
+        .get("selected_column")
+        .and_then(Value::as_u64)
+        .map(|value| value as usize);
     let mut state = TableState::default()
         .with_selected(selected)
         .with_selected_column(selected_column)
@@ -2554,13 +2889,22 @@ fn render_table(
     let mut table = Table::new(rows, widths)
         .header(header)
         .style(resolved.style)
-        .column_spacing(node.props.get("column_spacing").and_then(Value::as_u64).unwrap_or(1) as u16)
-        .flex(parse_native_flex(node.props.get("flex").and_then(Value::as_str)))
+        .column_spacing(
+            node.props
+                .get("column_spacing")
+                .and_then(Value::as_u64)
+                .unwrap_or(1) as u16,
+        )
+        .flex(parse_native_flex(
+            node.props.get("flex").and_then(Value::as_str),
+        ))
         .row_highlight_style(row_highlight)
         .column_highlight_style(column_highlight)
         .cell_highlight_style(cell_highlight)
         .highlight_symbol(prop_str(node, "highlight_symbol").unwrap_or_else(|| "❯ ".into()))
-        .highlight_spacing(parse_highlight_spacing(node.props.get("highlight_spacing").and_then(Value::as_str)));
+        .highlight_spacing(parse_highlight_spacing(
+            node.props.get("highlight_spacing").and_then(Value::as_str),
+        ));
     if let Some(footer) = footer {
         table = table.footer(footer);
     }
@@ -2588,17 +2932,28 @@ fn render_tabs(
     rt.visible_focus_ids.push(idx);
     let active = rt.selections.get(idx).copied().unwrap_or(0);
     let highlight = Style::default()
-        .fg(widget_color(node, "highlight_fg", resolved, ColorSupport::detect()).unwrap_or(resolved.theme.selected_fg))
-        .bg(widget_color(node, "highlight_bg", resolved, ColorSupport::detect()).unwrap_or(resolved.theme.selected_bg))
+        .fg(
+            widget_color(node, "highlight_fg", resolved, ColorSupport::detect())
+                .unwrap_or(resolved.theme.selected_fg),
+        )
+        .bg(
+            widget_color(node, "highlight_bg", resolved, ColorSupport::detect())
+                .unwrap_or(resolved.theme.selected_bg),
+        )
         .add_modifier(Modifier::BOLD);
     // Owned strings let the native widget retain optional decorations until rendering.
     let mut widget = Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>())
         .select(active)
         .style(resolved.style)
         .highlight_style(highlight);
-    if let Some(divider) = prop_str(node, "divider") { widget = widget.divider(divider); }
+    if let Some(divider) = prop_str(node, "divider") {
+        widget = widget.divider(divider);
+    }
     if node.props.contains_key("padding_left") || node.props.contains_key("padding_right") {
-        widget = widget.padding(prop_str(node, "padding_left").unwrap_or_else(|| " ".into()), prop_str(node, "padding_right").unwrap_or_else(|| " ".into()));
+        widget = widget.padding(
+            prop_str(node, "padding_left").unwrap_or_else(|| " ".into()),
+            prop_str(node, "padding_right").unwrap_or_else(|| " ".into()),
+        );
     }
     frame.render_widget(widget, area);
 }
@@ -2863,52 +3218,116 @@ fn wrap_ranges(widths: &[u16], available: u16, gap: u16) -> Vec<std::ops::Range<
     let mut start = 0;
     let mut used = 0u16;
     for (index, &width) in widths.iter().enumerate() {
-        let next = used.saturating_add(if index == start { 0 } else { gap }).saturating_add(width);
+        let next = used
+            .saturating_add(if index == start { 0 } else { gap })
+            .saturating_add(width);
         if index > start && next > available {
             ranges.push(start..index);
             start = index;
             used = width;
-        } else { used = next; }
+        } else {
+            used = next;
+        }
     }
-    if start < widths.len() { ranges.push(start..widths.len()); }
+    if start < widths.len() {
+        ranges.push(start..widths.len());
+    }
     ranges
 }
 
 fn wrap_basis(child: &ComponentSpec, available: u16) -> u16 {
     let natural = intrinsic_width(child, available);
-    let size = child.layout.flex_basis.as_ref().or(child.layout.width.as_ref());
+    let size = child
+        .layout
+        .flex_basis
+        .as_ref()
+        .or(child.layout.width.as_ref());
     let width = match size {
         Some(SizeConstraint::Auto) | None => natural,
         Some(size) => {
             let constraint = size.to_ratatui(available);
-            if matches!(constraint, Constraint::Fill(_)) { natural }
-            else { Layout::default().direction(Direction::Horizontal).flex(Flex::Start).constraints([constraint]).split(Rect::new(0, 0, available, 1))[0].width }
+            if matches!(constraint, Constraint::Fill(_)) {
+                natural
+            } else {
+                Layout::default()
+                    .direction(Direction::Horizontal)
+                    .flex(Flex::Start)
+                    .constraints([constraint])
+                    .split(Rect::new(0, 0, available, 1))[0]
+                    .width
+            }
         }
     };
-    width.max(child.layout.min_width.unwrap_or(0)).min(child.layout.max_width.unwrap_or(available)).min(available)
+    width
+        .max(child.layout.min_width.unwrap_or(0))
+        .min(child.layout.max_width.unwrap_or(available))
+        .min(available)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_wrapped_rows(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, inherited: Style, gap: u16, base_theme: ThemeName, support: ColorSupport, rt: &mut UiRuntimeState, cursor: &mut usize) {
+fn render_wrapped_rows(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    node: &ComponentSpec,
+    inherited: Style,
+    gap: u16,
+    base_theme: ThemeName,
+    support: ColorSupport,
+    rt: &mut UiRuntimeState,
+    cursor: &mut usize,
+) {
     let horizontal_gap = node.layout.column_gap.unwrap_or(gap);
     let vertical_gap = node.layout.row_gap.unwrap_or(gap);
-    let visible: Vec<_> = node.children.iter().enumerate().filter(|(_, child)| is_visible(child, rt)).collect();
-    let widths: Vec<_> = visible.iter().map(|(_, child)| wrap_basis(child, area.width)).collect();
+    let visible: Vec<_> = node
+        .children
+        .iter()
+        .enumerate()
+        .filter(|(_, child)| is_visible(child, rt))
+        .collect();
+    let widths: Vec<_> = visible
+        .iter()
+        .map(|(_, child)| wrap_basis(child, area.width))
+        .collect();
     let ranges = wrap_ranges(&widths, area.width, horizontal_gap);
     if ranges.is_empty() {
-        *cursor += node.children.iter().map(UiRuntimeState::count_focusables).sum::<usize>();
+        *cursor += node
+            .children
+            .iter()
+            .map(UiRuntimeState::count_focusables)
+            .sum::<usize>();
         return;
     }
-    let heights: Vec<_> = ranges.iter().map(|range| range.clone().map(|i| intrinsic_height(visible[i].1, widths[i])).max().unwrap_or(1)).collect();
-    let reverse = matches!(node.layout.flex_wrap, Some(crate::ir::FlexWrap::WrapReverse));
+    let heights: Vec<_> = ranges
+        .iter()
+        .map(|range| {
+            range
+                .clone()
+                .map(|i| intrinsic_height(visible[i].1, widths[i]))
+                .max()
+                .unwrap_or(1)
+        })
+        .collect();
+    let reverse = matches!(
+        node.layout.flex_wrap,
+        Some(crate::ir::FlexWrap::WrapReverse)
+    );
     let mut tracks = heights;
-    if reverse { tracks.reverse(); }
-    let regions = Layout::default().direction(Direction::Vertical).spacing(vertical_gap).flex(node.layout.align_content.map_or(Flex::Start, Into::into)).constraints(tracks.into_iter().map(Constraint::Length)).split(area);
+    if reverse {
+        tracks.reverse();
+    }
+    let regions = Layout::default()
+        .direction(Direction::Vertical)
+        .spacing(vertical_gap)
+        .flex(node.layout.align_content.map_or(Flex::Start, Into::into))
+        .constraints(tracks.into_iter().map(Constraint::Length))
+        .split(area);
     let mut previous = 0;
     for (line, range) in ranges.iter().enumerate() {
         let first = visible[range.start].0;
         let last = visible[range.end - 1].0;
-        for child in &node.children[previous..first] { *cursor += UiRuntimeState::count_focusables(child); }
+        for child in &node.children[previous..first] {
+            *cursor += UiRuntimeState::count_focusables(child);
+        }
         // Preserve hidden children and original traversal order inside each line.
         let mut row = node.clone();
         row.layout.flex_wrap = None;
@@ -2919,11 +3338,28 @@ fn render_wrapped_rows(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, 
                 child.layout.width = Some(SizeConstraint::Fixed(wrap_basis(child, area.width)));
             }
         }
-        let index = if reverse { ranges.len() - 1 - line } else { line };
-        render_linear(frame, regions[index], &row, Direction::Horizontal, inherited, horizontal_gap, base_theme, support, rt, cursor);
+        let index = if reverse {
+            ranges.len() - 1 - line
+        } else {
+            line
+        };
+        render_linear(
+            frame,
+            regions[index],
+            &row,
+            Direction::Horizontal,
+            inherited,
+            horizontal_gap,
+            base_theme,
+            support,
+            rt,
+            cursor,
+        );
         previous = last + 1;
     }
-    for child in &node.children[previous..] { *cursor += UiRuntimeState::count_focusables(child); }
+    for child in &node.children[previous..] {
+        *cursor += UiRuntimeState::count_focusables(child);
+    }
 }
 
 /// Distribute integer terminal cells with bounded weighted shares.
@@ -2934,20 +3370,43 @@ fn distribute_flex(items: &[(u16, u16, u16, u16, u16)], budget: u16) -> Vec<u16>
     let mut remaining = total.abs_diff(u64::from(budget));
     // Each pass either consumes cells or removes a saturated item.
     while remaining > 0 {
-        let weights: Vec<u64> = items.iter().zip(&sizes).map(|(&(basis, min, max, g, s), &size)| {
-            if grow && size < max { u64::from(g) }
-            else if !grow && size > min { u64::from(s) * u64::from(basis) }
-            else { 0 }
-        }).collect();
+        let weights: Vec<u64> = items
+            .iter()
+            .zip(&sizes)
+            .map(|(&(basis, min, max, g, s), &size)| {
+                if grow && size < max {
+                    u64::from(g)
+                } else if !grow && size > min {
+                    u64::from(s) * u64::from(basis)
+                } else {
+                    0
+                }
+            })
+            .collect();
         let sum: u64 = weights.iter().sum();
-        if sum == 0 { break; }
+        if sum == 0 {
+            break;
+        }
         let round = remaining;
         for (index, &weight) in weights.iter().enumerate() {
-            if weight == 0 || remaining == 0 { continue; }
+            if weight == 0 || remaining == 0 {
+                continue;
+            }
             let (_, min, max, _, _) = items[index];
-            let capacity = if grow { max - sizes[index] } else { sizes[index] - min };
-            let share = ((u128::from(round) * u128::from(weight)) / u128::from(sum)).max(1).min(u128::from(remaining)).min(u128::from(capacity)) as u16;
-            if grow { sizes[index] += share; } else { sizes[index] -= share; }
+            let capacity = if grow {
+                max - sizes[index]
+            } else {
+                sizes[index] - min
+            };
+            let share = ((u128::from(round) * u128::from(weight)) / u128::from(sum))
+                .max(1)
+                .min(u128::from(remaining))
+                .min(u128::from(capacity)) as u16;
+            if grow {
+                sizes[index] += share;
+            } else {
+                sizes[index] -= share;
+            }
             remaining -= u64::from(share);
         }
     }
@@ -2960,55 +3419,142 @@ fn intrinsic_width(node: &ComponentSpec, available: u16) -> u16 {
         return width.min(available);
     }
     // Resolve the same style used by rendering; borrow the tree rather than cloning it.
-    let Ok(style) = ResolvedStyle::resolve(&node.style, Style::default(), ThemeName::Default, ColorSupport::TrueColor) else {
+    let Ok(style) = ResolvedStyle::resolve(
+        &node.style,
+        Style::default(),
+        ThemeName::Default,
+        ColorSupport::TrueColor,
+    ) else {
         return available;
     };
     let (_, right, _, left) = node.layout.padding.unwrap_or(style.padding).edges();
     let (_, mr, _, ml) = node.layout.margin.unwrap_or(style.margin).edges();
-    let borders = if style.border == BorderStyleKind::None { 0 } else {
-        u16::from(style.borders.intersects(Borders::LEFT)) + u16::from(style.borders.intersects(Borders::RIGHT))
+    let borders = if style.border == BorderStyleKind::None {
+        0
+    } else {
+        u16::from(style.borders.intersects(Borders::LEFT))
+            + u16::from(style.borders.intersects(Borders::RIGHT))
     };
-    let chrome = left.saturating_add(right).saturating_add(ml).saturating_add(mr).saturating_add(borders);
+    let chrome = left
+        .saturating_add(right)
+        .saturating_add(ml)
+        .saturating_add(mr)
+        .saturating_add(borders);
     let inner = available.saturating_sub(chrome);
     let content = match node.kind.as_str() {
         "text" => {
-            let text = prop_str(node, "content").or_else(|| prop_str(node, "text")).unwrap_or_default();
+            let text = prop_str(node, "content")
+                .or_else(|| prop_str(node, "text"))
+                .unwrap_or_default();
             // Ratatui Text measures display cells, not UTF-8 bytes.
             u16::try_from(ratatui::text::Text::from(text).width()).unwrap_or(u16::MAX)
         }
         "row" => {
             let gap = style.gap_override.or(node.layout.gap).unwrap_or(0);
             let count = u16::try_from(node.children.len().saturating_sub(1)).unwrap_or(u16::MAX);
-            node.children.iter().fold(gap.saturating_mul(count), |sum, child| sum.saturating_add(intrinsic_width(child, inner)))
+            node.children
+                .iter()
+                .fold(gap.saturating_mul(count), |sum, child| {
+                    sum.saturating_add(intrinsic_width(child, inner))
+                })
         }
-        "column" | "stack" => node.children.iter().map(|child| intrinsic_width(child, inner)).max().unwrap_or(0),
+        "column" | "stack" => node
+            .children
+            .iter()
+            .map(|child| intrinsic_width(child, inner))
+            .max()
+            .unwrap_or(0),
         _ => inner,
     };
-    content.saturating_add(chrome).max(node.layout.min_width.unwrap_or(0)).min(node.layout.max_width.unwrap_or(available)).min(available)
+    content
+        .saturating_add(chrome)
+        .max(node.layout.min_width.unwrap_or(0))
+        .min(node.layout.max_width.unwrap_or(available))
+        .min(available)
 }
 
 /// Use native Ratatui constraints and Flex to place a child on the cross axis.
-fn cross_rect(area: Rect, child: &ComponentSpec, direction: Direction, parent: Option<crate::ir::CrossAlign>) -> Rect {
+fn cross_rect(
+    area: Rect,
+    child: &ComponentSpec,
+    direction: Direction,
+    parent: Option<crate::ir::CrossAlign>,
+) -> Rect {
     use crate::ir::CrossAlign;
-    let align = child.layout.align_self.or(parent).unwrap_or(CrossAlign::Stretch);
-    let ratio = child.layout.aspect_ratio.as_deref().and_then(crate::ir::parse_aspect_ratio);
-    if align == CrossAlign::Stretch && ratio.is_none() { return area; }
+    let align = child
+        .layout
+        .align_self
+        .or(parent)
+        .unwrap_or(CrossAlign::Stretch);
+    let ratio = child
+        .layout
+        .aspect_ratio
+        .as_deref()
+        .and_then(crate::ir::parse_aspect_ratio);
+    if align == CrossAlign::Stretch && ratio.is_none() {
+        return area;
+    }
     let (axis, available, explicit, min, max) = if direction == Direction::Horizontal {
-        (Direction::Vertical, area.height, child.layout.height.as_ref(), child.layout.min_height, child.layout.max_height)
+        (
+            Direction::Vertical,
+            area.height,
+            child.layout.height.as_ref(),
+            child.layout.min_height,
+            child.layout.max_height,
+        )
     } else {
-        (Direction::Horizontal, area.width, child.layout.width.as_ref(), child.layout.min_width, child.layout.max_width)
+        (
+            Direction::Horizontal,
+            area.width,
+            child.layout.width.as_ref(),
+            child.layout.min_width,
+            child.layout.max_width,
+        )
     };
-    let natural = if axis == Direction::Vertical { intrinsic_height(child, area.width) } else { intrinsic_width(child, available) };
+    let natural = if axis == Direction::Vertical {
+        intrinsic_height(child, area.width)
+    } else {
+        intrinsic_width(child, available)
+    };
     let natural = ratio.map_or(natural, |(w, h)| {
-        let (main, numerator, denominator) = if axis == Direction::Vertical { (area.width, h, w) } else { (area.height, w, h) };
-        u16::try_from((u32::from(main) * u32::from(numerator)).div_ceil(u32::from(denominator))).unwrap_or(u16::MAX)
+        let (main, numerator, denominator) = if axis == Direction::Vertical {
+            (area.width, h, w)
+        } else {
+            (area.height, w, h)
+        };
+        u16::try_from((u32::from(main) * u32::from(numerator)).div_ceil(u32::from(denominator)))
+            .unwrap_or(u16::MAX)
     });
-    let constraint = explicit.filter(|size| !matches!(size, SizeConstraint::Auto)).map_or(Constraint::Length(natural), |size| size.to_ratatui(available));
-    let measured = Layout::default().direction(axis).flex(ratatui::layout::Flex::Start).constraints([constraint]).split(area)[0];
-    let size = if axis == Direction::Vertical { measured.height } else { measured.width };
-    let size = size.max(min.unwrap_or(0)).min(max.unwrap_or(available)).min(available);
-    let flex = match align { CrossAlign::Start => ratatui::layout::Flex::Start, CrossAlign::Center => ratatui::layout::Flex::Center, CrossAlign::End => ratatui::layout::Flex::End, CrossAlign::Stretch => ratatui::layout::Flex::Start };
-    Layout::default().direction(axis).flex(flex).constraints([Constraint::Length(size)]).split(area)[0]
+    let constraint = explicit
+        .filter(|size| !matches!(size, SizeConstraint::Auto))
+        .map_or(Constraint::Length(natural), |size| {
+            size.to_ratatui(available)
+        });
+    let measured = Layout::default()
+        .direction(axis)
+        .flex(ratatui::layout::Flex::Start)
+        .constraints([constraint])
+        .split(area)[0];
+    let size = if axis == Direction::Vertical {
+        measured.height
+    } else {
+        measured.width
+    };
+    let size = size
+        .max(min.unwrap_or(0))
+        .min(max.unwrap_or(available))
+        .min(available);
+    let flex = match align {
+        CrossAlign::Start => ratatui::layout::Flex::Start,
+        CrossAlign::Center => ratatui::layout::Flex::Center,
+        CrossAlign::End => ratatui::layout::Flex::End,
+        CrossAlign::Stretch => ratatui::layout::Flex::Start,
+    };
+    Layout::default()
+        .direction(axis)
+        .flex(flex)
+        .constraints([Constraint::Length(size)])
+        .split(area)[0]
 }
 
 #[cfg(test)]
@@ -3028,9 +3574,18 @@ mod tests {
 
     #[test]
     fn weighted_flex_respects_bounds() {
-        assert_eq!(distribute_flex(&[(0, 0, 60, 1, 1), (0, 0, 60, 2, 1)], 30), vec![10, 20]);
-        assert_eq!(distribute_flex(&[(20, 0, 40, 0, 1), (20, 0, 40, 0, 1)], 20), vec![10, 10]);
-        assert_eq!(distribute_flex(&[(0, 0, 5, 1, 1), (0, 0, 40, 1, 1)], 30), vec![5, 25]);
+        assert_eq!(
+            distribute_flex(&[(0, 0, 60, 1, 1), (0, 0, 60, 2, 1)], 30),
+            vec![10, 20]
+        );
+        assert_eq!(
+            distribute_flex(&[(20, 0, 40, 0, 1), (20, 0, 40, 0, 1)], 20),
+            vec![10, 10]
+        );
+        assert_eq!(
+            distribute_flex(&[(0, 0, 5, 1, 1), (0, 0, 40, 1, 1)], 30),
+            vec![5, 25]
+        );
     }
 
     #[test]
@@ -3050,14 +3605,19 @@ mod tests {
         assert_eq!(text_intrinsic_rows("abcdefgh", 4, true), 2);
         assert_eq!(text_intrinsic_rows("界界界", 2, true), 3);
         assert_eq!(text_intrinsic_rows("a\nb\n", 4, false), 3);
-        assert_eq!(text_intrinsic_rows(&"x\n".repeat(70_000), 1, false), u16::MAX);
+        assert_eq!(
+            text_intrinsic_rows(&"x\n".repeat(70_000), 1, false),
+            u16::MAX
+        );
     }
 
     #[test]
     fn responsive_grid_tracks_and_intrinsic_rows() {
         let mut grid = ComponentSpec::new("grid").with_children(
-            ["Alpha", "Beta", "Gamma", "Delta"].into_iter()
-                .map(|name| ComponentSpec::new("text").with_prop("content", Value::from(name))).collect()
+            ["Alpha", "Beta", "Gamma", "Delta"]
+                .into_iter()
+                .map(|name| ComponentSpec::new("text").with_prop("content", Value::from(name)))
+                .collect(),
         );
         grid.layout.columns = Some(4);
         grid.layout.min_column_width = Some(12);
@@ -3071,15 +3631,22 @@ mod tests {
     #[test]
     fn fixed_grid_tracks_define_natural_viewport_height() {
         let mut grid = ComponentSpec::new("grid").with_children(
-            (0..4).map(|_| {
-                let mut child = ComponentSpec::new("text").with_prop("content", Value::from("Orb"));
-                child.style.border = Some(BorderStyleKind::Rounded);
-                child
-            }).collect()
+            (0..4)
+                .map(|_| {
+                    let mut child =
+                        ComponentSpec::new("text").with_prop("content", Value::from("Orb"));
+                    child.style.border = Some(BorderStyleKind::Rounded);
+                    child
+                })
+                .collect(),
         );
         grid.layout.columns = Some(2);
         grid.layout.gap = Some(1);
-        for (policy, expected) in [(SizeConstraint::Auto, 7), (SizeConstraint::Fixed(4), 9), (SizeConstraint::Fixed(2), 5)] {
+        for (policy, expected) in [
+            (SizeConstraint::Auto, 7),
+            (SizeConstraint::Fixed(4), 9),
+            (SizeConstraint::Fixed(2), 5),
+        ] {
             grid.layout.auto_rows = Some(policy);
             assert_eq!(intrinsic_height(&grid, 40), expected);
         }
@@ -3100,7 +3667,9 @@ mod tests {
     fn monochrome_gauges_show_label_and_percentage() {
         for kind in ["gauge", "line_gauge"] {
             for pct in [0, 50, 100] {
-                let node = ComponentSpec::new(kind).with_prop("value", Value::from(pct)).with_prop("label", Value::from("Build"));
+                let node = ComponentSpec::new(kind)
+                    .with_prop("value", Value::from(pct))
+                    .with_prop("label", Value::from("Build"));
                 let doc = AppDocument::from_component(node);
                 let out = render_static(&doc, 32, 1, false, ColorSupport::NoColor).unwrap();
                 assert!(out.contains(&format!("Build · {pct}%")));

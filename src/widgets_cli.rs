@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use crate::{
     composition,
     ir::{
-        AppDocument, ComponentSpec, JustifyKind, LayoutDirection, OverflowMode, SizeConstraint, VisibilitySpec,
+        AppDocument, ComponentSpec, JustifyKind, LayoutDirection, OverflowMode, SizeConstraint,
+        VisibilitySpec,
     },
     layout_engine::{self, ViewportMode},
     style::{
@@ -847,12 +848,23 @@ fn apply_common(
     std::mem::swap(&mut spec.style, &mut s);
     spec.style = s.merge(&spec.style);
 
-    if let Some(value) = &layout.aspect_ratio { spec.layout.aspect_ratio = Some(value.clone()); }
-    if let Some(value) = layout.flex_grow { spec.layout.flex_grow = Some(value); }
-    if let Some(value) = layout.flex_shrink { spec.layout.flex_shrink = Some(value); }
-    if let Some(value) = &layout.flex_basis { spec.layout.flex_basis = Some(SizeConstraint::parse_str(value).map_err(invalid)?); }
+    if let Some(value) = &layout.aspect_ratio {
+        spec.layout.aspect_ratio = Some(value.clone());
+    }
+    if let Some(value) = layout.flex_grow {
+        spec.layout.flex_grow = Some(value);
+    }
+    if let Some(value) = layout.flex_shrink {
+        spec.layout.flex_shrink = Some(value);
+    }
+    if let Some(value) = &layout.flex_basis {
+        spec.layout.flex_basis = Some(SizeConstraint::parse_str(value).map_err(invalid)?);
+    }
     if let Some(value) = &layout.align_self {
-        spec.layout.align_self = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
+        spec.layout.align_self = Some(
+            serde_json::from_value(Value::String(value.clone()))
+                .map_err(|err| invalid(err.to_string()))?,
+        );
     }
     if let Some(w) = &layout.width {
         spec.layout.width = Some(SizeConstraint::parse_str(w).map_err(invalid)?);
@@ -960,18 +972,34 @@ pub fn run_container(kind: &str, args: &ContainerArgs) -> io::Result<i32> {
     };
     // Deserialize through the shared IR so CLI and documents use identical names.
     if let Some(value) = &args.flex_wrap {
-        spec.layout.flex_wrap = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
+        spec.layout.flex_wrap = Some(
+            serde_json::from_value(Value::String(value.clone()))
+                .map_err(|err| invalid(err.to_string()))?,
+        );
     }
     if let Some(value) = &args.align_content {
-        spec.layout.align_content = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
+        spec.layout.align_content = Some(
+            serde_json::from_value(Value::String(value.clone()))
+                .map_err(|err| invalid(err.to_string()))?,
+        );
     }
     if let Some(value) = &args.align_items {
-        spec.layout.align_items = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
+        spec.layout.align_items = Some(
+            serde_json::from_value(Value::String(value.clone()))
+                .map_err(|err| invalid(err.to_string()))?,
+        );
     }
-    if let Some(gap) = args.row_gap { spec.layout.row_gap = Some(gap); }
-    if let Some(gap) = args.column_gap { spec.layout.column_gap = Some(gap); }
+    if let Some(gap) = args.row_gap {
+        spec.layout.row_gap = Some(gap);
+    }
+    if let Some(gap) = args.column_gap {
+        spec.layout.column_gap = Some(gap);
+    }
     if let Some(justify) = &args.justify {
-        spec.layout.justify = Some(serde_json::from_value::<JustifyKind>(Value::String(justify.clone())).map_err(|err| invalid(err.to_string()))?);
+        spec.layout.justify = Some(
+            serde_json::from_value::<JustifyKind>(Value::String(justify.clone()))
+                .map_err(|err| invalid(err.to_string()))?,
+        );
     }
     if let Some(gap) = args.gap {
         spec.layout.gap = Some(gap);
@@ -985,7 +1013,9 @@ pub fn run_container(kind: &str, args: &ContainerArgs) -> io::Result<i32> {
     if let Some(cols) = args.columns {
         spec.layout.columns = Some(cols);
     }
-    if let Some(width) = args.min_column_width { spec.layout.min_column_width = Some(width); }
+    if let Some(width) = args.min_column_width {
+        spec.layout.min_column_width = Some(width);
+    }
     if let Some(rows) = &args.auto_rows {
         spec.layout.auto_rows = Some(SizeConstraint::parse_str(rows).map_err(invalid)?);
     }
@@ -1032,23 +1062,40 @@ pub fn run_gauge(kind: &str, args: &GaugeArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new(kind);
     // Reject invalid fractions before passing them to Ratatui, which requires 0..=1.
     if let Some(ratio) = args.ratio {
-        if !(0.0..=1.0).contains(&ratio) { return Err(invalid("--ratio must be between 0 and 1")); }
+        if !(0.0..=1.0).contains(&ratio) {
+            return Err(invalid("--ratio must be between 0 and 1"));
+        }
         spec.props.insert("ratio".into(), json!(ratio));
     }
-    if args.use_unicode { spec.props.insert("use_unicode".into(), Value::Bool(true)); }
+    if args.use_unicode {
+        spec.props.insert("use_unicode".into(), Value::Bool(true));
+    }
     // Emit exactly one progress representation, preserving fractional precision.
     if args.ratio.is_none() {
-        spec.props.insert("value".into(), Value::Number(args.value.into()));
+        spec.props
+            .insert("value".into(), Value::Number(args.value.into()));
     }
-    for (key, value) in [("filled_color", &args.filled_color), ("unfilled_color", &args.unfilled_color)] {
-        if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
+    for (key, value) in [
+        ("filled_color", &args.filled_color),
+        ("unfilled_color", &args.unfilled_color),
+    ] {
+        if let Some(value) = value {
+            spec.props.insert(key.into(), Value::String(value.clone()));
+        }
     }
     if kind == "line_gauge" || kind == "line-gauge" {
-        for (key, value) in [("filled_symbol", &args.filled_symbol), ("unfilled_symbol", &args.unfilled_symbol)] {
-            if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
+        for (key, value) in [
+            ("filled_symbol", &args.filled_symbol),
+            ("unfilled_symbol", &args.unfilled_symbol),
+        ] {
+            if let Some(value) = value {
+                spec.props.insert(key.into(), Value::String(value.clone()));
+            }
         }
     } else if args.filled_symbol.is_some() || args.unfilled_symbol.is_some() {
-        return Err(invalid("--filled-symbol and --unfilled-symbol are supported by line-gauge, not gauge"));
+        return Err(invalid(
+            "--filled-symbol and --unfilled-symbol are supported by line-gauge, not gauge",
+        ));
     }
     if let Some(label) = &args.label {
         spec.props
@@ -1074,9 +1121,11 @@ pub fn run_list(args: &ListWidgetArgs) -> io::Result<i32> {
         spec.props.insert("selected".into(), Value::from(selected));
     }
     if let Some(empty) = &args.empty_text {
-        spec.props.insert("empty_text".into(), Value::String(empty.clone()));
+        spec.props
+            .insert("empty_text".into(), Value::String(empty.clone()));
     }
-    spec.props.insert("direction".into(), Value::String(args.direction.clone()));
+    spec.props
+        .insert("direction".into(), Value::String(args.direction.clone()));
     spec.props.insert(
         "highlight_symbol".into(),
         Value::String(args.highlight_symbol.clone()),
@@ -1089,7 +1138,8 @@ pub fn run_list(args: &ListWidgetArgs) -> io::Result<i32> {
         "repeat_highlight_symbol".into(),
         Value::Bool(args.repeat_highlight_symbol),
     );
-    spec.props.insert("scroll_padding".into(), Value::from(args.scroll_padding));
+    spec.props
+        .insert("scroll_padding".into(), Value::from(args.scroll_padding));
     for (key, value) in [
         ("highlight_fg", &args.highlight_fg),
         ("highlight_bg", &args.highlight_bg),
@@ -1105,12 +1155,23 @@ pub fn run_list(args: &ListWidgetArgs) -> io::Result<i32> {
 pub fn run_tabs(args: &TabsArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new("tabs");
     // Serialize selection colors independently from the base widget style.
-    for (key, value) in [("highlight_fg", &args.highlight_fg), ("highlight_bg", &args.highlight_bg)] {
-        if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
+    for (key, value) in [
+        ("highlight_fg", &args.highlight_fg),
+        ("highlight_bg", &args.highlight_bg),
+    ] {
+        if let Some(value) = value {
+            spec.props.insert(key.into(), Value::String(value.clone()));
+        }
     }
     // Keep optional strings in the shared IR so emitted documents retain them.
-    for (key, value) in [("divider", &args.divider), ("padding_left", &args.padding_left), ("padding_right", &args.padding_right)] {
-        if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
+    for (key, value) in [
+        ("divider", &args.divider),
+        ("padding_left", &args.padding_left),
+        ("padding_right", &args.padding_right),
+    ] {
+        if let Some(value) = value {
+            spec.props.insert(key.into(), Value::String(value.clone()));
+        }
     }
     spec.props.insert(
         "titles".into(),
@@ -1147,12 +1208,11 @@ pub fn run_sparkline(args: &SparklineArgs) -> io::Result<i32> {
                 if matches!(normalized.as_str(), "null" | "none") {
                     return Ok(Value::Null);
                 }
-                sample
-                    .parse::<u64>()
-                    .map(Value::from)
-                    .map_err(|_| invalid(format!(
+                sample.parse::<u64>().map(Value::from).map_err(|_| {
+                    invalid(format!(
                         "invalid --sample {sample:?}; expected an unsigned integer or null"
-                    )))
+                    ))
+                })
             })
             .collect::<io::Result<Vec<_>>>()?
     };
@@ -1198,16 +1258,16 @@ pub fn run_bar_chart(args: &BarChartArgs) -> io::Result<i32> {
     for raw in &args.groups {
         let (label, values) = raw
             .split_once('=')
-            .ok_or_else(|| invalid(format!(
-                "--group expects LABEL=A:1,B:2, got {raw:?}"
-            )))?;
+            .ok_or_else(|| invalid(format!("--group expects LABEL=A:1,B:2, got {raw:?}")))?;
         let group_bars = values
             .split(',')
             .filter(|entry| !entry.trim().is_empty())
             .map(|entry| parse_bar_token(entry.trim()))
             .collect::<io::Result<Vec<_>>>()?;
         if group_bars.is_empty() {
-            return Err(invalid(format!("--group {label:?} must contain at least one bar")));
+            return Err(invalid(format!(
+                "--group {label:?} must contain at least one bar"
+            )));
         }
         groups.push(json!({ "label": label.trim(), "bars": group_bars }));
     }
@@ -1222,11 +1282,15 @@ pub fn run_bar_chart(args: &BarChartArgs) -> io::Result<i32> {
     if !groups.is_empty() {
         spec.props.insert("groups".into(), Value::Array(groups));
     }
-    spec.props.insert("bar_width".into(), Value::from(args.bar_width));
-    spec.props.insert("bar_gap".into(), Value::from(args.bar_gap));
-    spec.props.insert("direction".into(), Value::String(args.direction.clone()));
+    spec.props
+        .insert("bar_width".into(), Value::from(args.bar_width));
+    spec.props
+        .insert("bar_gap".into(), Value::from(args.bar_gap));
+    spec.props
+        .insert("direction".into(), Value::String(args.direction.clone()));
     if let Some(group_gap) = args.group_gap {
-        spec.props.insert("group_gap".into(), Value::from(group_gap));
+        spec.props
+            .insert("group_gap".into(), Value::from(group_gap));
     }
     for (key, value) in [
         ("bar_set", &args.bar_set),
@@ -1269,12 +1333,12 @@ fn parse_chart_points_csv(raw: &str, flag: &str) -> io::Result<Vec<Value>> {
 fn parse_dataset_shorthand(raw: &str) -> io::Result<Value> {
     let (name, points) = raw
         .split_once('=')
-        .ok_or_else(|| invalid(format!(
-            "--dataset expects NAME=X:Y,X:Y, got {raw:?}"
-        )))?;
+        .ok_or_else(|| invalid(format!("--dataset expects NAME=X:Y,X:Y, got {raw:?}")))?;
     let points = parse_chart_points_csv(points, "--dataset")?;
     if points.is_empty() {
-        return Err(invalid(format!("--dataset {name:?} must contain at least one point")));
+        return Err(invalid(format!(
+            "--dataset {name:?} must contain at least one point"
+        )));
     }
     Ok(json!({ "name": name.trim(), "kind": "line", "points": points }))
 }
@@ -1349,11 +1413,17 @@ pub fn run_chart(args: &ChartArgs) -> io::Result<i32> {
     }
     if let Some(raw) = &args.legend_width_constraint {
         let parsed = SizeConstraint::parse_str(raw).map_err(invalid)?;
-        spec.props.insert("legend_width_constraint".into(), Value::String(parsed.canonical_string()));
+        spec.props.insert(
+            "legend_width_constraint".into(),
+            Value::String(parsed.canonical_string()),
+        );
     }
     if let Some(raw) = &args.legend_height_constraint {
         let parsed = SizeConstraint::parse_str(raw).map_err(invalid)?;
-        spec.props.insert("legend_height_constraint".into(), Value::String(parsed.canonical_string()));
+        spec.props.insert(
+            "legend_height_constraint".into(),
+            Value::String(parsed.canonical_string()),
+        );
     }
     apply_common(&mut spec, &args.style, &args.layout)?;
     finish_component(spec, &args.mode, None, None)
@@ -1388,10 +1458,16 @@ pub fn run_calendar(args: &CalendarArgs) -> io::Result<i32> {
     spec.props.insert("year".into(), Value::from(args.year));
     spec.props.insert("month".into(), Value::from(args.month));
     spec.props.insert("day".into(), Value::from(args.day));
-    spec.props.insert("show_month".into(), Value::Bool(!args.no_month));
-    spec.props.insert("show_weekdays".into(), Value::Bool(!args.no_weekdays));
-    spec.props.insert("show_surrounding".into(), Value::Bool(args.show_surrounding));
-    spec.props.insert("show_today".into(), Value::Bool(!args.no_today));
+    spec.props
+        .insert("show_month".into(), Value::Bool(!args.no_month));
+    spec.props
+        .insert("show_weekdays".into(), Value::Bool(!args.no_weekdays));
+    spec.props.insert(
+        "show_surrounding".into(),
+        Value::Bool(args.show_surrounding),
+    );
+    spec.props
+        .insert("show_today".into(), Value::Bool(!args.no_today));
     if !args.highlights.is_empty() {
         spec.props.insert(
             "highlights".into(),
@@ -1425,7 +1501,8 @@ pub fn run_canvas(args: &CanvasArgs) -> io::Result<i32> {
     }
     let mut spec = ComponentSpec::new("canvas");
     spec.props.insert("shapes".into(), Value::Array(shapes));
-    spec.props.insert("marker".into(), Value::String(args.marker.clone()));
+    spec.props
+        .insert("marker".into(), Value::String(args.marker.clone()));
     spec.props.insert(
         "map_resolution".into(),
         Value::String(args.map_resolution.clone()),
@@ -1458,12 +1535,18 @@ pub fn run_scrollbar(args: &ScrollbarArgs) -> io::Result<i32> {
     }
 
     let mut spec = ComponentSpec::new("scrollbar");
-    spec.props.insert("orientation".into(), Value::String(args.orientation.clone()));
+    spec.props.insert(
+        "orientation".into(),
+        Value::String(args.orientation.clone()),
+    );
     spec.props.insert("total".into(), Value::from(args.total));
-    spec.props.insert("position".into(), Value::from(args.position));
-    spec.props.insert("symbol_set".into(), Value::String(args.symbol_set.clone()));
+    spec.props
+        .insert("position".into(), Value::from(args.position));
+    spec.props
+        .insert("symbol_set".into(), Value::String(args.symbol_set.clone()));
     if let Some(viewport) = args.viewport_length {
-        spec.props.insert("viewport_length".into(), Value::from(viewport));
+        spec.props
+            .insert("viewport_length".into(), Value::from(viewport));
     }
     for (key, value) in [
         ("thumb_symbol", &args.thumb_symbol),
@@ -1592,7 +1675,9 @@ pub fn run_render_file(args: &RenderFileArgs) -> io::Result<i32> {
         return Ok(0);
     }
     if args.static_render {
-        let width = args.width.unwrap_or_else(|| crossterm::terminal::size().map(|(w, _)| w).unwrap_or(80));
+        let width = args
+            .width
+            .unwrap_or_else(|| crossterm::terminal::size().map(|(w, _)| w).unwrap_or(80));
         let height = args
             .height
             .unwrap_or_else(|| layout_engine::intrinsic_height(&doc.root, width));
