@@ -198,6 +198,9 @@ impl SizeConstraint {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if self.aspect_ratio.as_deref().is_some_and(|value| parse_aspect_ratio(value).is_none()) {
+            return Err("aspect_ratio must be a positive W/H ratio, for example 2/1".into());
+        }
         match self {
             Self::Percent(n) if *n > 100 => Err("percentage constraint must be <= 100".into()),
             Self::Fill(0) => Err("flex constraint must be >= 1".into()),
@@ -364,6 +367,13 @@ pub enum CrossAlign { Stretch, Start, Center, End }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutProps {
+    /// Width-to-height ratio in terminal cells.
+    #[serde(default, alias = "aspect-ratio", skip_serializing_if = "Option::is_none")]
+    pub aspect_ratio: Option<String>,
+    #[serde(default, alias = "flex-wrap", skip_serializing_if = "Option::is_none")]
+    pub flex_wrap: Option<FlexWrap>,
+    #[serde(default, alias = "align-content", skip_serializing_if = "Option::is_none")]
+    pub align_content: Option<JustifyKind>,
     #[serde(default, alias = "flex-grow", skip_serializing_if = "Option::is_none")]
     pub flex_grow: Option<u16>,
     #[serde(default, alias = "flex-shrink", skip_serializing_if = "Option::is_none")]
@@ -426,6 +436,18 @@ pub struct LayoutProps {
     pub template_columns: Vec<SizeConstraint>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sizes: Vec<SizeConstraint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FlexWrap { Nowrap, Wrap, WrapReverse }
+
+/// Parse a positive integer ratio without floating-point ambiguity.
+pub fn parse_aspect_ratio(value: &str) -> Option<(u16, u16)> {
+    let (w, h) = value.split_once('/').or_else(|| value.split_once(':'))?;
+    let w: u16 = w.trim().parse().ok()?;
+    let h: u16 = h.trim().parse().ok()?;
+    (w > 0 && h > 0).then_some((w, h))
 }
 
 impl LayoutProps {

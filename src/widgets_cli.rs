@@ -89,6 +89,9 @@ pub struct CommonStyleArgs {
 /// Shared layout flags attached to every composable widget and layout command.
 #[derive(Debug, Clone, Default, Args)]
 pub struct CommonLayoutArgs {
+    /// Width-to-height ratio, for example 2/1.
+    #[arg(long)]
+    pub aspect_ratio: Option<String>,
     /// Weight for distributing remaining main-axis cells.
     #[arg(long)]
     pub flex_grow: Option<u16>,
@@ -171,6 +174,10 @@ pub struct TextArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct ContainerArgs {
+    #[arg(long, value_parser = ["nowrap", "wrap", "wrap-reverse"])]
+    pub flex_wrap: Option<String>,
+    #[arg(long, value_parser = ["legacy", "start", "center", "end", "space-between", "space-around", "space-evenly"])]
+    pub align_content: Option<String>,
     #[arg(long, value_parser = ["stretch", "start", "center", "end"])]
     pub align_items: Option<String>,
     #[arg(long)]
@@ -617,6 +624,7 @@ fn apply_common(
     std::mem::swap(&mut spec.style, &mut s);
     spec.style = s.merge(&spec.style);
 
+    if let Some(value) = &layout.aspect_ratio { spec.layout.aspect_ratio = Some(value.clone()); }
     if let Some(value) = layout.flex_grow { spec.layout.flex_grow = Some(value); }
     if let Some(value) = layout.flex_shrink { spec.layout.flex_shrink = Some(value); }
     if let Some(value) = &layout.flex_basis { spec.layout.flex_basis = Some(SizeConstraint::parse_str(value).map_err(invalid)?); }
@@ -728,6 +736,12 @@ pub fn run_container(kind: &str, args: &ContainerArgs) -> io::Result<i32> {
         container
     };
     // Deserialize through the shared IR so CLI and documents use identical names.
+    if let Some(value) = &args.flex_wrap {
+        spec.layout.flex_wrap = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
+    }
+    if let Some(value) = &args.align_content {
+        spec.layout.align_content = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
+    }
     if let Some(value) = &args.align_items {
         spec.layout.align_items = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
     }

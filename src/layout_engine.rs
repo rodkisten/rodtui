@@ -1028,6 +1028,10 @@ fn render_linear(
     if node.children.is_empty() {
         return;
     }
+    if direction == Direction::Horizontal && matches!(node.layout.flex_wrap, Some(crate::ir::FlexWrap::Wrap | crate::ir::FlexWrap::WrapReverse)) {
+        render_wrapped_rows(frame, area, node, inherited, gap, base_theme, support, rt, cursor);
+        return;
+    }
     let visible: Vec<bool> = node.children.iter().map(|c| is_visible(c, rt)).collect();
     let available = if direction == Direction::Horizontal {
         area.width
@@ -2221,6 +2225,75 @@ fn truncate_to_width(text: &str, max_width: usize) -> String {
     out
 }
 
+/// Partition consecutive items without changing their logical focus order.
+fn wrap_ranges(widths: &[u16], available: u16, gap: u16) -> Vec<std::ops::Range<usize>> {
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    let mut used = 0u16;
+    for (index, &width) in widths.iter().enumerate() {
+        let next = used.saturating_add(if index == start { 0 } else { gap }).saturating_add(width);
+        if index > start && next > available {
+            ranges.push(start..index);
+            start = index;
+            used = width;
+        } else { used = next; }
+    }
+    if start < widths.len() { ranges.push(start..widths.len()); }
+    ranges
+}
+
+fn wrap_basis(child: &ComponentSpec, available: u16) -> u16 {
+    let natural = intrinsic_width(child, available);
+    let size = child.layout.flex_basis.as_ref().or(child.layout.width.as_ref());
+    let width = match size {
+        Some(SizeConstraint::Auto) | None => natural,
+        Some(size) => {
+            let constraint = size.to_ratatui(available);
+            if matches!(constraint, Constraint::Fill(_)) { natural }
+            else { Layout::default().direction(Direction::Horizontal).flex(Flex::Start).constraints([constraint]).split(Rect::new(0, 0, available, 1))[0].width }
+        }
+    };
+    width.max(child.layout.min_width.unwrap_or(0)).min(child.layout.max_width.unwrap_or(available)).min(available)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_wrapped_rows(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, inherited: Style, gap: u16, base_theme: ThemeName, support: ColorSupport, rt: &mut UiRuntimeState, cursor: &mut usize) {
+    let horizontal_gap = node.layout.column_gap.unwrap_or(gap);
+    let vertical_gap = node.layout.row_gap.unwrap_or(gap);
+    let visible: Vec<_> = node.children.iter().enumerate().filter(|(_, child)| is_visible(child, rt)).collect();
+    let widths: Vec<_> = visible.iter().map(|(_, child)| wrap_basis(child, area.width)).collect();
+    let ranges = wrap_ranges(&widths, area.width, horizontal_gap);
+    if ranges.is_empty() {
+        *cursor += node.children.iter().map(UiRuntimeState::count_focusables).sum::<usize>();
+        return;
+    }
+    let heights: Vec<_> = ranges.iter().map(|range| range.clone().map(|i| intrinsic_height(visible[i].1, widths[i])).max().unwrap_or(1)).collect();
+    let reverse = matches!(node.layout.flex_wrap, Some(crate::ir::FlexWrap::WrapReverse));
+    let mut tracks = heights;
+    if reverse { tracks.reverse(); }
+    let regions = Layout::default().direction(Direction::Vertical).spacing(vertical_gap).flex(node.layout.align_content.map_or(Flex::Start, Into::into)).constraints(tracks.into_iter().map(Constraint::Length)).split(area);
+    let mut previous = 0;
+    for (line, range) in ranges.iter().enumerate() {
+        let first = visible[range.start].0;
+        let last = visible[range.end - 1].0;
+        for child in &node.children[previous..first] { *cursor += UiRuntimeState::count_focusables(child); }
+        // Preserve hidden children and original traversal order inside each line.
+        let mut row = node.clone();
+        row.layout.flex_wrap = None;
+        row.layout.sizes.clear();
+        row.children = node.children[first..=last].to_vec();
+        for child in &mut row.children {
+            if child.layout.width.is_none() && child.layout.flex_basis.is_none() {
+                child.layout.width = Some(SizeConstraint::Fixed(wrap_basis(child, area.width)));
+            }
+        }
+        let index = if reverse { ranges.len() - 1 - line } else { line };
+        render_linear(frame, regions[index], &row, Direction::Horizontal, inherited, horizontal_gap, base_theme, support, rt, cursor);
+        previous = last + 1;
+    }
+    for child in &node.children[previous..] { *cursor += UiRuntimeState::count_focusables(child); }
+}
+
 /// Distribute integer terminal cells with bounded weighted shares.
 fn distribute_flex(items: &[(u16, u16, u16, u16, u16)], budget: u16) -> Vec<u16> {
     let mut sizes: Vec<_> = items.iter().map(|item| item.0).collect();
@@ -2286,18 +2359,23 @@ fn intrinsic_width(node: &ComponentSpec, available: u16) -> u16 {
 fn cross_rect(area: Rect, child: &ComponentSpec, direction: Direction, parent: Option<crate::ir::CrossAlign>) -> Rect {
     use crate::ir::CrossAlign;
     let align = child.layout.align_self.or(parent).unwrap_or(CrossAlign::Stretch);
-    if align == CrossAlign::Stretch { return area; }
+    let ratio = child.layout.aspect_ratio.as_deref().and_then(crate::ir::parse_aspect_ratio);
+    if align == CrossAlign::Stretch && ratio.is_none() { return area; }
     let (axis, available, explicit, min, max) = if direction == Direction::Horizontal {
         (Direction::Vertical, area.height, child.layout.height.as_ref(), child.layout.min_height, child.layout.max_height)
     } else {
         (Direction::Horizontal, area.width, child.layout.width.as_ref(), child.layout.min_width, child.layout.max_width)
     };
     let natural = if axis == Direction::Vertical { intrinsic_height(child, area.width) } else { intrinsic_width(child, available) };
+    let natural = ratio.map_or(natural, |(w, h)| {
+        let (main, numerator, denominator) = if axis == Direction::Vertical { (area.width, h, w) } else { (area.height, w, h) };
+        u16::try_from((u32::from(main) * u32::from(numerator)).div_ceil(u32::from(denominator))).unwrap_or(u16::MAX)
+    });
     let constraint = explicit.filter(|size| !matches!(size, SizeConstraint::Auto)).map_or(Constraint::Length(natural), |size| size.to_ratatui(available));
     let measured = Layout::default().direction(axis).flex(ratatui::layout::Flex::Start).constraints([constraint]).split(area)[0];
     let size = if axis == Direction::Vertical { measured.height } else { measured.width };
     let size = size.max(min.unwrap_or(0)).min(max.unwrap_or(available)).min(available);
-    let flex = match align { CrossAlign::Start => ratatui::layout::Flex::Start, CrossAlign::Center => ratatui::layout::Flex::Center, CrossAlign::End => ratatui::layout::Flex::End, CrossAlign::Stretch => ratatui::layout::Flex::Legacy };
+    let flex = match align { CrossAlign::Start => ratatui::layout::Flex::Start, CrossAlign::Center => ratatui::layout::Flex::Center, CrossAlign::End => ratatui::layout::Flex::End, CrossAlign::Stretch => ratatui::layout::Flex::Start };
     Layout::default().direction(axis).flex(flex).constraints([Constraint::Length(size)]).split(area)[0]
 }
 
@@ -2306,6 +2384,15 @@ mod tests {
     use super::*;
     use crate::ir::LayoutProps;
     use crate::style::StyleProps;
+
+    #[test]
+    fn wrapping_partitions_consecutive_items() {
+        assert_eq!(wrap_ranges(&[10, 10, 10], 21, 1), vec![0..2, 2..3]);
+        assert_eq!(wrap_ranges(&[30, 5], 10, 1), vec![0..1, 1..2]);
+        assert!(wrap_ranges(&[], 10, 1).is_empty());
+        assert_eq!(crate::ir::parse_aspect_ratio("2/1"), Some((2, 1)));
+        assert_eq!(crate::ir::parse_aspect_ratio("0/1"), None);
+    }
 
     #[test]
     fn weighted_flex_respects_bounds() {
