@@ -42,3 +42,7 @@ Streaming `count()`, `sum()`, `avg()` emit once at EOF or upstream take exhausti
 ## Sliding Carousel (validation pending)
 
 `window(n)` emits `{items: [...]}` only once the window is full, then slides by one record. Size must be 1–10000; each window retains at most n records. VecDeque updates are amortized O(1), snapshot cloning is O(n). Record count limits do not constitute a global byte budget. Example: `rod -s -i ndjson 'map(.latency) |> window(10) |> map(avg(.items))'`. Streaming-only stage.
+
+## Chameleon (validation pending)
+
+Streaming input supports NDJSON, CSV, TSV and UTF-8 text. CSV/TSV use the first row as unique headers, strict row width and string fields, with quoted multiline records supported by csv. Text emits `{line: string}` including empty lines, strips LF/CRLF only, and requires --stream. The 8 MiB line cap applies to NDJSON/text; CSV/TSV do not yet enforce a logical record byte cap. Decoder errors stop processing; stage errors use logical record indices. Output remains JSON/NDJSON/raw. Shared FnMut decoder driver preserves early termination.
