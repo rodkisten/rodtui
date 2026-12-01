@@ -28,6 +28,7 @@ pub fn query(expression: &str, file: Option<&str>, input: &str, output: &str, co
     if stream {
         return stream_query(body, file, input, output);
     }
+    if input == "text" { return Err(io::Error::other("Text input requires --stream")); }
     let raw = match file {
         None | Some("-") => {
             let mut raw = String::new();
@@ -159,8 +160,8 @@ fn plan<'a>(expr: &'a rodlang::expression::Expression, stages: &mut Vec<Stage<'a
 
 fn stream_query(body: &rodlang::expression::Expression, file: Option<&str>, input: &str, output: &str) -> io::Result<i32> {
     use std::io::BufReader;
-    if input != "ndjson" || !matches!(output, "json" | "ndjson" | "raw") {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Streaming requires NDJSON input, JSON/NDJSON/raw output"));
+    if !matches!(input, "ndjson" | "csv" | "tsv" | "text") || !matches!(output, "json" | "ndjson" | "raw") {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Streaming requires NDJSON/CSV/TSV/text input, JSON/NDJSON/raw output"));
     }
     let mut stages = Vec::new();
     plan(body, &mut stages)?;
@@ -168,8 +169,8 @@ fn stream_query(body: &rodlang::expression::Expression, file: Option<&str>, inpu
     let stdout = io::stdout();
     let mut out = stdout.lock();
     match file {
-        None | Some("-") => process_records(io::stdin().lock(), &mut out, &mut stages, output)?,
-        Some(path) => process_records(BufReader::new(std::fs::File::open(path)?), &mut out, &mut stages, output)?,
+        None | Some("-") => process_input(io::stdin().lock(), &mut out, &mut stages, input, output)?,
+        Some(path) => process_input(BufReader::new(std::fs::File::open(path)?), &mut out, &mut stages, input, output)?,
     }
     Ok(0)
 }
@@ -182,27 +183,69 @@ fn validate_plan(stages: &[Stage<'_>]) -> io::Result<()> {
     Ok(())
 }
 
-fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, stages: &mut [Stage<'_>], output: &str) -> io::Result<()> {
-    use rodlang::eval::{evaluate, Value};
-    use std::collections::BTreeMap;
-    // O limite inclui a quebra de linha e impede crescimento ilimitado do buffer.
-    const MAX_RECORD: usize = 8 * 1024 * 1024;
+// O decoder fornece um registro por chamada; o motor não conhece o formato.
+fn process_input<R: io::BufRead, W: Write>(reader: R, writer: W, stages: &mut [Stage<'_>], input: &str, output: &str) -> io::Result<()> {
+    use rodlang::eval::Value;
+    use std::collections::{BTreeMap, BTreeSet};
+    if matches!(input, "csv" | "tsv") {
+        // csv mantém o estado de aspas e aceita campos com quebras de linha.
+        let mut csv = csv::ReaderBuilder::new().delimiter(if input == "tsv" { b'\t' } else { b',' }).from_reader(reader);
+        let mut headers = None;
+        let mut record = csv::StringRecord::new();
+        return drive(stages, writer, output, || {
+            // Inicialização preguiçosa: take(0) não lê nem o cabeçalho.
+            if headers.is_none() {
+                let names = csv.headers().map_err(io::Error::other)?.clone();
+                let unique: BTreeSet<_> = names.iter().collect();
+                if unique.len() != names.len() { return Err(io::Error::other("Duplicate CSV header")); }
+                headers = Some(names);
+            }
+            if !csv.read_record(&mut record).map_err(io::Error::other)? { return Ok(None); }
+            let names = headers.as_ref().expect("initialized headers");
+            let object = names.iter().zip(record.iter()).map(|(k,v)| (k.to_owned(), Value::String(v.to_owned()))).collect::<BTreeMap<_,_>>();
+            Ok(Some(Value::Object(object)))
+        });
+    }
+    let mut reader = reader;
     let mut line = Vec::new();
     let mut number = 0usize;
-    loop {
-        // Mesmo take(0) após outros estágios encerra antes da primeira leitura.
-        if stages.iter().any(|stage| matches!(stage, Stage::Take(0))) { break; }
+    drive(stages, writer, output, || loop {
+        const MAX_RECORD: usize = 8 * 1024 * 1024;
         line.clear();
-        // take limita os bytes consumidos por read_until, inclusive em pipes infinitos.
         let read = io::BufRead::read_until(&mut reader.by_ref().take((MAX_RECORD + 1) as u64), b'\n', &mut line)?;
-        if read == 0 { break; }
+        if read == 0 { return Ok(None); }
         number += 1;
-        if line.len() > MAX_RECORD {
-            return Err(io::Error::other(format!("Record {number}: exceeds 8 MiB limit")));
+        if line.len() > MAX_RECORD { return Err(io::Error::other(format!("Line {number}: exceeds 8 MiB limit"))); }
+        if input == "text" {
+            // Remove apenas o terminador, preservando espaços e linhas vazias.
+            if line.last() == Some(&b'\n') {
+                line.pop();
+                if line.last() == Some(&b'\r') { line.pop(); }
+            }
+            let value = std::str::from_utf8(&line).map_err(io::Error::other)?;
+            return Ok(Some(Value::Object(BTreeMap::from([("line".to_owned(), Value::String(value.to_owned()))]))));
         }
         if line.iter().all(u8::is_ascii_whitespace) { continue; }
-        let parsed = serde_json::from_slice(&line).map_err(|e| io::Error::other(format!("Record {number}: {e}")))?;
-        let value = Value::from_json(parsed).map_err(|e| io::Error::other(format!("Record {number}: {e}")))?;
+        let parsed = serde_json::from_slice(&line).map_err(|e| io::Error::other(format!("Line {number}: {e}")))?;
+        let value = Value::from_json(parsed).map_err(|e| io::Error::other(format!("Line {number}: {e:?}")))?;
+        return Ok(Some(value));
+    })
+}
+
+#[cfg(test)]
+fn process_records<R: io::BufRead, W: Write>(reader: R, writer: W, stages: &mut [Stage<'_>], output: &str) -> io::Result<()> {
+    process_input(reader, writer, stages, "ndjson", output)
+}
+
+// FnMut permite ao decoder manter seu estado entre chamadas sem exigir trait objects.
+fn drive<W: Write, F: FnMut() -> io::Result<Option<rodlang::eval::Value>>>(stages: &mut [Stage<'_>], mut writer: W, output: &str, mut next: F) -> io::Result<()> {
+    use rodlang::eval::{evaluate, Value};
+    use std::collections::BTreeMap;
+    let mut number = 0usize;
+    loop {
+        if stages.iter().any(|stage| matches!(stage, Stage::Take(0))) { break; }
+        let Some(value) = next()? else { break; };
+        number += 1;
         let mut current = Some(value);
         for stage in stages.iter_mut() {
             let Some(item) = current.take() else { break; };
@@ -274,6 +317,24 @@ fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, stage
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn streaming_codecs() {
+        for (input, bytes, query, expected) in [
+            ("csv", "name,amount\nA,10\nB,20\n", "map(int(.amount)) |> sum()", "30\n"),
+            ("tsv", "name\tamount\nA\t10\n", "map(.name)", "A\n"),
+            ("text", "INFO\r\nERROR\n", "filter(contains(.line, \"ERROR\")) |> map(.line)", "ERROR\n"),
+        ] {
+            let source = format!("#derive result = $input |> {query}");
+            let tree = RodParser::new().unwrap().parse(&source).unwrap();
+            let program = rodlang::ast::Program::lower(&tree, &source).unwrap();
+            let mut stages = Vec::new();
+            plan(program.declarations[0].expression.as_ref().unwrap(), &mut stages).unwrap();
+            let mut out = Vec::new();
+            process_input(io::Cursor::new(bytes.as_bytes()), &mut out, &mut stages, input, "raw").unwrap();
+            assert_eq!(out, expected.as_bytes(), "{input}");
+        }
+    }
+
     #[test]
     fn sliding_window_emits_only_full_windows() {
         let source = "#derive result = $input |> window(2) |> map(avg(.items))";
