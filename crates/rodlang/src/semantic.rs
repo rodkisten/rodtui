@@ -50,6 +50,10 @@ fn register<'a>(
     span: Span,
 ) {
     // Entry evita sobrescrever a primeira declaração quando há duplicata.
+    if crate::codec::NAMES.contains(&name) {
+        diagnostics.push(Diagnostic { code: "E0201".into(), severity: Severity::Error, message: format!("Reserved builtin {name}"), span, suggestion: None });
+        return;
+    }
     match symbols.entry(name) {
         std::collections::btree_map::Entry::Vacant(entry) => { entry.insert(kind); }
         std::collections::btree_map::Entry::Occupied(_) => diagnostics.push(Diagnostic {
@@ -87,7 +91,7 @@ fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, l
         ExpressionKind::Index { target, index } => { resolve(target, symbols, locals, diagnostics); resolve(index, symbols, locals, diagnostics); }
         ExpressionKind::Member { target, .. } => resolve(target, symbols, locals, diagnostics),
         ExpressionKind::Call { name, arguments } => {
-            if symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
+            if !crate::codec::NAMES.contains(&name.as_str()) && symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
                 diagnostics.push(Diagnostic { code: "E0204".into(), severity: Severity::Error, message: format!("Unknown function {name}"), span: expression.span, suggestion: None });
             }
             for arg in arguments { resolve(arg, symbols, locals, diagnostics); }
