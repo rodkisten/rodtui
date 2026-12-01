@@ -1,0 +1,31 @@
+{
+  "grammars": [
+    {
+      "name": "rodlang",
+      "camelcase": "RodLang",
+      "scope": "source.rodlang",
+      "path": ".",
+      "file-types": [
+        "rod"
+      ],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "RodLang declarative language",
+    "authors": [
+      {
+        "name": "RodLang contributors"
+      }
+    ],
+    "links": {
+      "repository": "https://github.com/rodkisten/rodtui"
+    }
+  },
+  "bindings": {
+    "c": true,
+    "rust": true
+  }
+}
