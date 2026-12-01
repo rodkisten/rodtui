@@ -50,7 +50,7 @@ fn register<'a>(
     span: Span,
 ) {
     // Entry evita sobrescrever a primeira declaração quando há duplicata.
-    if crate::collection::keyed(name) || crate::collection::arity(name).is_some() || crate::codec::NAMES.contains(&name) || matches!(name, "jq" | "jq_all" | "filter" | "map") {
+    if crate::scalar::arity(name).is_some() || crate::collection::keyed(name) || crate::collection::arity(name).is_some() || crate::codec::NAMES.contains(&name) || matches!(name, "jq" | "jq_all" | "filter" | "map") {
         diagnostics.push(Diagnostic { code: "E0201".into(), severity: Severity::Error, message: format!("Reserved builtin {name}"), span, suggestion: None });
         return;
     }
@@ -91,7 +91,7 @@ fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, l
         ExpressionKind::Index { target, index } => { resolve(target, symbols, locals, diagnostics); resolve(index, symbols, locals, diagnostics); }
         ExpressionKind::Member { target, .. } => resolve(target, symbols, locals, diagnostics),
         ExpressionKind::Call { name, arguments } => {
-            if !crate::collection::keyed(name) && crate::collection::arity(name).is_none() && !matches!(name.as_str(), "jq" | "jq_all" | "filter" | "map") && !crate::codec::NAMES.contains(&name.as_str()) && symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
+            if crate::scalar::arity(name).is_none() && !crate::collection::keyed(name) && crate::collection::arity(name).is_none() && !matches!(name.as_str(), "jq" | "jq_all" | "filter" | "map") && !crate::codec::NAMES.contains(&name.as_str()) && symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
                 diagnostics.push(Diagnostic { code: "E0204".into(), severity: Severity::Error, message: format!("Unknown function {name}"), span: expression.span, suggestion: None });
             }
             for arg in arguments { resolve(arg, symbols, locals, diagnostics); }
