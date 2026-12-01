@@ -73,6 +73,26 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
             .map(Value::String).map_err(|_| EvalError::InvalidString),
         ExpressionKind::Identifier(name) | ExpressionKind::Reference(name) =>
             values.get(name).cloned().ok_or_else(|| EvalError::UnknownReference(name.clone())),
+        ExpressionKind::Array(items) => items.iter().map(|item| evaluate_in(item, values, program, depth + 1)).collect::<Result<Vec<_>, _>>().map(Value::Array),
+        ExpressionKind::Object(pairs) => {
+            let mut object = BTreeMap::new();
+            for (key, expr) in pairs {
+                if object.contains_key(key) { return Err(EvalError::InvalidOperands); }
+                object.insert(key.clone(), evaluate_in(expr, values, program, depth + 1)?);
+            }
+            Ok(Value::Object(object))
+        }
+        ExpressionKind::Index { target, index } => {
+            match (evaluate_in(target, values, program, depth + 1)?, evaluate_in(index, values, program, depth + 1)?) {
+                (Value::Array(items), Value::Int(index)) => usize::try_from(index).ok().and_then(|i| items.get(i).cloned()).ok_or(EvalError::InvalidOperands),
+                (Value::Object(mut items), Value::String(key)) => items.remove(&key).ok_or(EvalError::InvalidOperands),
+                _ => Err(EvalError::InvalidOperands),
+            }
+        }
+        ExpressionKind::Member { target, member } => match evaluate_in(target, values, program, depth + 1)? {
+            Value::Object(mut items) => items.remove(member).ok_or(EvalError::InvalidOperands),
+            _ => Err(EvalError::InvalidOperands),
+        },
         ExpressionKind::Call { name, arguments } => {
             let args = arguments.iter().map(|arg| evaluate_in(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
             crate::function::call_positional(program, name, args, depth + 1)
@@ -148,6 +168,14 @@ pub fn evaluate_globals(program: &Program) -> Result<BTreeMap<String, Value>, Ev
 mod tests {
     use super::*;
     use crate::parser::RodParser;
+
+    #[test]
+    fn evaluates_collection_access() {
+        let source = "#state { projects = [{name: \"Orb\"}, {name: \"RodTUI\"}] }\n#derive name = $projects[1].name";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let values = evaluate_globals(&Program::lower(&tree, source).unwrap()).unwrap();
+        assert_eq!(values["name"], Value::String("RodTUI".into()));
+    }
 
     #[test]
     fn structured_json_roundtrip() {
