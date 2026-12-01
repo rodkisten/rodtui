@@ -547,6 +547,33 @@ pub struct CalendarArgs {
     /// Highlighted day numbers (comma-separated).
     #[arg(long, value_delimiter = ',')]
     pub highlights: Vec<u8>,
+    /// Rich date event JSON object. Repeat for multiple independently styled dates.
+    #[arg(long = "event-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub event_json: Vec<String>,
+    /// Do not style the real current date.
+    #[arg(long)]
+    pub no_today: bool,
+    /// Foreground color for today's date.
+    #[arg(long)]
+    pub today_color: Option<String>,
+    /// Background color for today's date.
+    #[arg(long)]
+    pub today_bg: Option<String>,
+    /// Foreground color used by legacy --highlights.
+    #[arg(long)]
+    pub highlight_color: Option<String>,
+    /// Background color used by legacy --highlights.
+    #[arg(long)]
+    pub highlight_bg: Option<String>,
+    /// Month header foreground color.
+    #[arg(long)]
+    pub month_color: Option<String>,
+    /// Weekday header foreground color.
+    #[arg(long)]
+    pub weekdays_color: Option<String>,
+    /// Adjacent-month day foreground color.
+    #[arg(long)]
+    pub surrounding_color: Option<String>,
     /// Hide month header.
     #[arg(long)]
     pub no_month: bool,
@@ -599,14 +626,44 @@ pub struct CanvasArgs {
 #[derive(Debug, Clone, Args)]
 pub struct ScrollbarArgs {
     /// Orientation: vertical-right, vertical-left, horizontal, horizontal-top.
-    #[arg(long, default_value = "vertical-right")]
+    #[arg(long, default_value = "vertical-right", value_parser = ["vertical-right", "vertical-left", "horizontal", "horizontal-top"])]
     pub orientation: String,
     /// Total scrollable units.
     #[arg(long, default_value_t = 20)]
     pub total: usize,
+    /// Visible logical units; controls proportional thumb length.
+    #[arg(long)]
+    pub viewport_length: Option<usize>,
     /// Current scroll offset.
     #[arg(long, default_value_t = 0)]
     pub position: usize,
+    /// Native symbol set. Auto follows orientation.
+    #[arg(long, default_value = "auto", value_parser = ["auto", "single", "double"])]
+    pub symbol_set: String,
+    /// Custom thumb symbol.
+    #[arg(long)]
+    pub thumb_symbol: Option<String>,
+    /// Custom track symbol; pass 'none' to hide the track.
+    #[arg(long)]
+    pub track_symbol: Option<String>,
+    /// Custom begin symbol; pass 'none' to hide it.
+    #[arg(long)]
+    pub begin_symbol: Option<String>,
+    /// Custom end symbol; pass 'none' to hide it.
+    #[arg(long)]
+    pub end_symbol: Option<String>,
+    /// Thumb foreground color or semantic token.
+    #[arg(long)]
+    pub thumb_color: Option<String>,
+    /// Track foreground color or semantic token.
+    #[arg(long)]
+    pub track_color: Option<String>,
+    /// Begin symbol foreground color or semantic token.
+    #[arg(long)]
+    pub begin_color: Option<String>,
+    /// End symbol foreground color or semantic token.
+    #[arg(long)]
+    pub end_color: Option<String>,
     #[command(flatten)]
     pub style: CommonStyleArgs,
     #[command(flatten)]
@@ -1317,23 +1374,45 @@ fn parse_f64_pair(raw: &str) -> io::Result<Value> {
 }
 
 pub fn run_calendar(args: &CalendarArgs) -> io::Result<i32> {
+    let month = time::Month::try_from(args.month)
+        .map_err(|_| invalid("--month must be between 1 and 12"))?;
+    time::Date::from_calendar_date(args.year, month, args.day)
+        .map_err(|error| invalid(format!("invalid calendar date: {error}")))?;
+
+    let mut events = Vec::new();
+    for raw in &args.event_json {
+        events.push(parse_json_object(raw, "--event-json")?);
+    }
+
     let mut spec = ComponentSpec::new("calendar");
     spec.props.insert("year".into(), Value::from(args.year));
     spec.props.insert("month".into(), Value::from(args.month));
     spec.props.insert("day".into(), Value::from(args.day));
-    spec.props
-        .insert("show_month".into(), Value::Bool(!args.no_month));
-    spec.props
-        .insert("show_weekdays".into(), Value::Bool(!args.no_weekdays));
-    spec.props.insert(
-        "show_surrounding".into(),
-        Value::Bool(args.show_surrounding),
-    );
+    spec.props.insert("show_month".into(), Value::Bool(!args.no_month));
+    spec.props.insert("show_weekdays".into(), Value::Bool(!args.no_weekdays));
+    spec.props.insert("show_surrounding".into(), Value::Bool(args.show_surrounding));
+    spec.props.insert("show_today".into(), Value::Bool(!args.no_today));
     if !args.highlights.is_empty() {
         spec.props.insert(
             "highlights".into(),
             Value::Array(args.highlights.iter().copied().map(Value::from).collect()),
         );
+    }
+    if !events.is_empty() {
+        spec.props.insert("events".into(), Value::Array(events));
+    }
+    for (key, value) in [
+        ("today_color", &args.today_color),
+        ("today_bg", &args.today_bg),
+        ("highlight_color", &args.highlight_color),
+        ("highlight_bg", &args.highlight_bg),
+        ("month_color", &args.month_color),
+        ("weekdays_color", &args.weekdays_color),
+        ("surrounding_color", &args.surrounding_color),
+    ] {
+        if let Some(value) = value {
+            spec.props.insert(key.into(), Value::String(value.clone()));
+        }
     }
     apply_common(&mut spec, &args.style, &args.layout)?;
     finish_component(spec, &args.mode, None, None)
@@ -1363,14 +1442,43 @@ pub fn run_canvas(args: &CanvasArgs) -> io::Result<i32> {
     finish_component(spec, &args.mode, None, None)
 }
 pub fn run_scrollbar(args: &ScrollbarArgs) -> io::Result<i32> {
+    if args.total == 0 {
+        return Err(invalid("--total must be greater than zero"));
+    }
+    if matches!(args.viewport_length, Some(0)) {
+        return Err(invalid("--viewport-length must be greater than zero"));
+    }
+    if args.position >= args.total {
+        return Err(invalid(format!(
+            "--position {} is outside content length {}; expected 0..{}",
+            args.position,
+            args.total,
+            args.total.saturating_sub(1)
+        )));
+    }
+
     let mut spec = ComponentSpec::new("scrollbar");
-    spec.props.insert(
-        "orientation".into(),
-        Value::String(args.orientation.clone()),
-    );
+    spec.props.insert("orientation".into(), Value::String(args.orientation.clone()));
     spec.props.insert("total".into(), Value::from(args.total));
-    spec.props
-        .insert("position".into(), Value::from(args.position));
+    spec.props.insert("position".into(), Value::from(args.position));
+    spec.props.insert("symbol_set".into(), Value::String(args.symbol_set.clone()));
+    if let Some(viewport) = args.viewport_length {
+        spec.props.insert("viewport_length".into(), Value::from(viewport));
+    }
+    for (key, value) in [
+        ("thumb_symbol", &args.thumb_symbol),
+        ("track_symbol", &args.track_symbol),
+        ("begin_symbol", &args.begin_symbol),
+        ("end_symbol", &args.end_symbol),
+        ("thumb_color", &args.thumb_color),
+        ("track_color", &args.track_color),
+        ("begin_color", &args.begin_color),
+        ("end_color", &args.end_color),
+    ] {
+        if let Some(value) = value {
+            spec.props.insert(key.into(), Value::String(value.clone()));
+        }
+    }
     apply_common(&mut spec, &args.style, &args.layout)?;
     finish_component(spec, &args.mode, None, None)
 }

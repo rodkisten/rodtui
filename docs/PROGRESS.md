@@ -270,3 +270,9 @@ The first List stateful kitchen sink had mistakenly passed `--static`, so the pr
 ## 2026-12-01 · Bottom-to-top List navigation fixed
 
 Real interactive validation exposed a runtime mismatch: Ratatui's `ListDirection::BottomToTop` reverses visual placement while RodTUI's shared event loop was still applying navigation deltas directly to logical item indices. This made Up/Down and j/k feel inverted on screen. Each focusable now stores a visual-to-logical navigation sign; bottom-to-top list/select/multi-select widgets use -1 while all other focusables use +1. A regression test covers both normal and reversed visual order. No key-specific special case or lint suppression was added.
+
+## 2026-12-01 · Calendar event styles and full Scrollbar skinning
+
+Calendar parity now exposes CalendarEventStore-backed rich events in addition to the legacy highlight-day list. Events can target an ISO date or a day in the displayed month and carry foreground/background plus bold/italic/underline/dim/reverse modifiers. Today styling can be disabled or themed independently; month, weekday, highlight, and surrounding-day colors are independently configurable. The CLI now rejects impossible reference dates rather than silently clamping day values.
+
+Scrollbar parity now exposes viewport_content_length for proportional thumbs, the native single/double symbol sets, custom begin/end/track/thumb symbols (including explicit hidden track/endcaps), and independent styles for every scrollbar part. Standalone Scrollbar remains state-driven rather than directly focusable, matching Ratatui's separation of widget and ScrollbarState. Compilation and terminal validation are pending.

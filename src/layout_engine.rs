@@ -15,7 +15,7 @@ use ratatui::{
     buffer::Buffer,
     layout::{Alignment, Constraint, Direction, Flex, Layout, Rect},
     style::{Color, Modifier, Style},
-    symbols::{bar, Marker},
+    symbols::{bar, scrollbar as scrollbar_symbols, Marker},
     text::{Line, Span},
     widgets::{
         calendar::{CalendarEventStore, Monthly},
@@ -1810,87 +1810,132 @@ fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolve
     }
     frame.render_widget(chart, area);
 }
+fn calendar_date_from_event(
+    event: &Value,
+    default_year: i32,
+    default_month: time::Month,
+) -> Option<time::Date> {
+    if let Some(day) = event.get("day").and_then(Value::as_u64) {
+        return time::Date::from_calendar_date(default_year, default_month, u8::try_from(day).ok()?).ok();
+    }
+    let raw = event.get("date").and_then(Value::as_str)?;
+    let mut parts = raw.split('-');
+    let year = parts.next()?.parse::<i32>().ok()?;
+    let month = parts.next()?.parse::<u8>().ok()?;
+    let day = parts.next()?.parse::<u8>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let month = time::Month::try_from(month).ok()?;
+    time::Date::from_calendar_date(year, month, day).ok()
+}
+
+fn calendar_event_style(event: &Value, resolved: &ResolvedStyle) -> Style {
+    let mut style = Style::default();
+    if let Some(color) = event
+        .get("fg")
+        .or_else(|| event.get("color"))
+        .and_then(Value::as_str)
+        .and_then(|raw| resolve_color(raw, resolved.theme, ColorSupport::TrueColor).ok())
+    {
+        style = style.fg(color);
+    }
+    if let Some(color) = event
+        .get("bg")
+        .and_then(Value::as_str)
+        .and_then(|raw| resolve_color(raw, resolved.theme, ColorSupport::TrueColor).ok())
+    {
+        style = style.bg(color);
+    }
+    if event.get("bold").and_then(Value::as_bool).unwrap_or(false) {
+        style = style.add_modifier(Modifier::BOLD);
+    }
+    if event.get("italic").and_then(Value::as_bool).unwrap_or(false) {
+        style = style.add_modifier(Modifier::ITALIC);
+    }
+    if event.get("underline").and_then(Value::as_bool).unwrap_or(false) {
+        style = style.add_modifier(Modifier::UNDERLINED);
+    }
+    if event.get("dim").and_then(Value::as_bool).unwrap_or(false) {
+        style = style.add_modifier(Modifier::DIM);
+    }
+    if event.get("reverse").and_then(Value::as_bool).unwrap_or(false) {
+        style = style.add_modifier(Modifier::REVERSED);
+    }
+    style
+}
+
 fn render_calendar(
     frame: &mut Frame<'_>,
     area: Rect,
     node: &ComponentSpec,
     resolved: &ResolvedStyle,
 ) {
-    let year = node
-        .props
-        .get("year")
-        .and_then(Value::as_i64)
-        .unwrap_or(2026) as i32;
-    let month_num = node
-        .props
-        .get("month")
-        .and_then(Value::as_u64)
-        .unwrap_or(11)
-        .clamp(1, 12) as u8;
-    let day_num = node
-        .props
-        .get("day")
-        .and_then(Value::as_u64)
-        .unwrap_or(1)
-        .clamp(1, 28) as u8;
+    let year = node.props.get("year").and_then(Value::as_i64).unwrap_or(2026) as i32;
+    let month_num = node.props.get("month").and_then(Value::as_u64).unwrap_or(11) as u8;
+    let day_num = node.props.get("day").and_then(Value::as_u64).unwrap_or(1) as u8;
     let Ok(month) = time::Month::try_from(month_num) else {
         return;
     };
     let Ok(date) = time::Date::from_calendar_date(year, month, day_num) else {
         return;
     };
-    let mut store = CalendarEventStore::today(
-        Style::default()
-            .fg(resolved.theme.accent)
-            .add_modifier(Modifier::BOLD),
-    );
+
+    let today_style = Style::default()
+        .fg(widget_color(node, "today_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.accent))
+        .bg(widget_color(node, "today_bg", resolved, ColorSupport::TrueColor).unwrap_or(Color::Reset))
+        .add_modifier(Modifier::BOLD);
+    let mut store = if node.props.get("show_today").and_then(Value::as_bool).unwrap_or(true) {
+        CalendarEventStore::today(today_style)
+    } else {
+        CalendarEventStore::default()
+    };
+
+    let highlight_style = Style::default()
+        .fg(widget_color(node, "highlight_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_fg))
+        .bg(widget_color(node, "highlight_bg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.primary))
+        .add_modifier(Modifier::BOLD);
     if let Some(highlights) = node.props.get("highlights").and_then(Value::as_array) {
         for item in highlights {
-            if let Some(d) = item.as_u64().and_then(|d| u8::try_from(d).ok()) {
-                if let Ok(hd) = time::Date::from_calendar_date(year, month, d) {
-                    store.add(
-                        hd,
-                        Style::default()
-                            .fg(resolved.theme.selected_fg)
-                            .bg(resolved.theme.primary)
-                            .add_modifier(Modifier::BOLD),
-                    );
+            if let Some(day) = item.as_u64().and_then(|value| u8::try_from(value).ok()) {
+                if let Ok(highlight_date) = time::Date::from_calendar_date(year, month, day) {
+                    store.add(highlight_date, highlight_style);
                 }
             }
         }
     }
-    let mut cal = Monthly::new(date, store).default_style(resolved.style);
-    if node
-        .props
-        .get("show_month")
-        .and_then(Value::as_bool)
-        .unwrap_or(true)
-    {
-        cal = cal.show_month_header(
-            Style::default()
-                .fg(resolved.theme.primary)
-                .add_modifier(Modifier::BOLD),
-        );
-    }
-    if node
-        .props
-        .get("show_weekdays")
-        .and_then(Value::as_bool)
-        .unwrap_or(true)
-    {
-        cal = cal.show_weekdays_header(Style::default().fg(resolved.theme.muted));
-    }
-    if node
-        .props
-        .get("show_surrounding")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        cal = cal.show_surrounding(Style::default().fg(resolved.theme.muted));
-    }
-    frame.render_widget(cal, area);
-}
 
+    if let Some(events) = node.props.get("events").and_then(Value::as_array) {
+        for event in events {
+            if let Some(event_date) = calendar_date_from_event(event, year, month) {
+                store.add(event_date, calendar_event_style(event, resolved));
+            }
+        }
+    }
+
+    let mut calendar = Monthly::new(date, store).default_style(resolved.style);
+    if node.props.get("show_month").and_then(Value::as_bool).unwrap_or(true) {
+        let style = Style::default()
+            .fg(widget_color(node, "month_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.primary))
+            .add_modifier(Modifier::BOLD);
+        calendar = calendar.show_month_header(style);
+    }
+    if node.props.get("show_weekdays").and_then(Value::as_bool).unwrap_or(true) {
+        let style = Style::default().fg(
+            widget_color(node, "weekdays_color", resolved, ColorSupport::TrueColor)
+                .unwrap_or(resolved.theme.muted),
+        );
+        calendar = calendar.show_weekdays_header(style);
+    }
+    if node.props.get("show_surrounding").and_then(Value::as_bool).unwrap_or(false) {
+        let style = Style::default().fg(
+            widget_color(node, "surrounding_color", resolved, ColorSupport::TrueColor)
+                .unwrap_or(resolved.theme.muted),
+        );
+        calendar = calendar.show_surrounding(style);
+    }
+    frame.render_widget(calendar, area);
+}
 fn render_canvas(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -2057,17 +2102,23 @@ fn parse_bounds_pair(val: Option<&Value>, default: [f64; 2]) -> [f64; 2] {
     default
 }
 
+fn optional_scrollbar_symbol(value: Option<&str>) -> Option<&str> {
+    match value {
+        Some("none" | "off" | "hidden") | None => None,
+        Some(symbol) => Some(symbol),
+    }
+}
+
 fn render_scrollbar(
     frame: &mut Frame<'_>,
     area: Rect,
     node: &ComponentSpec,
     resolved: &ResolvedStyle,
 ) {
-    let total = node
-        .props
-        .get("total")
-        .and_then(Value::as_u64)
-        .unwrap_or(10) as usize;
+    let total = node.props.get("total").and_then(Value::as_u64).unwrap_or(10) as usize;
+    if total == 0 || area.width == 0 || area.height == 0 {
+        return;
+    }
     let position = node
         .props
         .get("position")
@@ -2079,14 +2130,61 @@ fn render_scrollbar(
         Some("vertical-left" | "left") => ScrollbarOrientation::VerticalLeft,
         _ => ScrollbarOrientation::VerticalRight,
     };
-    let mut state = ScrollbarState::new(total).position(position);
-    frame.render_stateful_widget(
-        Scrollbar::new(orientation).style(resolved.style),
-        area,
-        &mut state,
-    );
-}
 
+    let is_vertical = matches!(
+        orientation,
+        ScrollbarOrientation::VerticalLeft | ScrollbarOrientation::VerticalRight
+    );
+    let symbol_set = prop_str(node, "symbol_set").unwrap_or_else(|| "auto".into());
+    let symbols = match (symbol_set.as_str(), is_vertical) {
+        ("single", true) => Some(scrollbar_symbols::VERTICAL),
+        ("single", false) => Some(scrollbar_symbols::HORIZONTAL),
+        ("double", true) => Some(scrollbar_symbols::DOUBLE_VERTICAL),
+        ("double", false) => Some(scrollbar_symbols::DOUBLE_HORIZONTAL),
+        _ => None,
+    };
+
+    let mut scrollbar = Scrollbar::new(orientation).style(resolved.style);
+    if let Some(symbols) = symbols {
+        scrollbar = scrollbar.symbols(symbols);
+    }
+    if let Some(symbol) = node.props.get("thumb_symbol").and_then(Value::as_str) {
+        scrollbar = scrollbar.thumb_symbol(symbol);
+    }
+    if node.props.contains_key("track_symbol") {
+        scrollbar = scrollbar.track_symbol(optional_scrollbar_symbol(
+            node.props.get("track_symbol").and_then(Value::as_str),
+        ));
+    }
+    if node.props.contains_key("begin_symbol") {
+        scrollbar = scrollbar.begin_symbol(optional_scrollbar_symbol(
+            node.props.get("begin_symbol").and_then(Value::as_str),
+        ));
+    }
+    if node.props.contains_key("end_symbol") {
+        scrollbar = scrollbar.end_symbol(optional_scrollbar_symbol(
+            node.props.get("end_symbol").and_then(Value::as_str),
+        ));
+    }
+    if let Some(color) = widget_color(node, "thumb_color", resolved, ColorSupport::TrueColor) {
+        scrollbar = scrollbar.thumb_style(Style::default().fg(color));
+    }
+    if let Some(color) = widget_color(node, "track_color", resolved, ColorSupport::TrueColor) {
+        scrollbar = scrollbar.track_style(Style::default().fg(color));
+    }
+    if let Some(color) = widget_color(node, "begin_color", resolved, ColorSupport::TrueColor) {
+        scrollbar = scrollbar.begin_style(Style::default().fg(color));
+    }
+    if let Some(color) = widget_color(node, "end_color", resolved, ColorSupport::TrueColor) {
+        scrollbar = scrollbar.end_style(Style::default().fg(color));
+    }
+
+    let mut state = ScrollbarState::new(total).position(position.min(total.saturating_sub(1)));
+    if let Some(viewport) = node.props.get("viewport_length").and_then(Value::as_u64) {
+        state = state.viewport_content_length(viewport as usize);
+    }
+    frame.render_stateful_widget(scrollbar, area, &mut state);
+}
 fn render_list(
     frame: &mut Frame<'_>,
     area: Rect,
