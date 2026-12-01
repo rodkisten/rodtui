@@ -15,5 +15,7 @@ tree-sitter-language = "0.1"
 
 tree-sitter-highlight = "0.25"
 
+petgraph = "0.8"
+
 [build-dependencies]
 cc = "1"
