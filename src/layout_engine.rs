@@ -1131,7 +1131,6 @@ fn render_center(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 /// Share track selection between intrinsic measurement and rendering.
 fn grid_columns(node: &ComponentSpec, width: u16, gap: u16) -> usize {
     if !node.layout.template_columns.is_empty() {
@@ -1143,6 +1142,8 @@ fn grid_columns(node: &ComponentSpec, width: u16, gap: u16) -> usize {
     })
 }
 
+// Keep the renderer signature consistent with the other recursive renderers.
+#[allow(clippy::too_many_arguments)]
 fn render_grid(
     frame: &mut Frame<'_>,
     area: Rect,
