@@ -92,3 +92,12 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [ ] Runtime source spans and structured runtime diagnostic output.
 - [ ] Selective evaluation and reactive invalidation; current CLI evaluates all globals even with --symbol.
 - Validation: published, CLI compilation and smoke tests pending.
+
+### The Juggling Engine — 2026-12-01
+
+- [x] Reactive Store API with topological ordering, changed-value propagation and atomic rollback.
+- [x] Reject writes to derived symbols, type changes and non-finite float updates.
+- [x] Three unit tests authored for selective updates, rollback and write validation.
+- [ ] Execute tests and Clippy; expose interactive runtime and subscriptions.
+- [ ] Optimize transactional snapshots; currently clones the value map and scans the topological order.
+- Decision: state initializers run once; only derive declarations recompute after writes. The runtime is a library API, not yet connected to widgets or CLI.
