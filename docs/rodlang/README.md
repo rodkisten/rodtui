@@ -211,3 +211,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] End-to-end regression test authored for jq and JSON serialization pipeline.
 - [ ] Regenerate parser, compile, test and Clippy; verify newline token precedence and diagnostics. Native lambda/field shorthand and streaming stages remain pending.
 - Design ambition: simpler than AWK for routine record processing, more ergonomic than jq for typed, reactive multi-format workflows. No performance superiority claim without benchmarks.
+
+### Acrobat foundation — 2026-12-01
+
+- [x] Native equality, ordering and boolean operators, precedence and short-circuit evaluation; static operand checks and regression test authored.
+- [ ] Parser generation, compilation, tests and Clippy; field shorthand, lambda scopes, native collection operators and grouping parentheses remain pending.
+- Equality is structural and type-sensitive; ordering accepts same-type integers, floats or strings. No implicit mixed numeric comparison. Dependency analysis remains conservative even for short-circuited branches.
