@@ -8,6 +8,7 @@ license = "MIT"
 repository = "https://github.com/rodkisten/rodtui"
 
 [dependencies]
+strsim = "0.11"
 reedline = "0.43"
 rodlang = { path = "crates/rodlang" }
 ratatui = "0.30.0"
