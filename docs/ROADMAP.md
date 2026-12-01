@@ -26,3 +26,7 @@ TachyonFX is the selected animation library, subject to compatibility with pinne
 
 - **rodlog diagnostics:** reproduce diagnostic cards from shared primitives rather than bespoke layout code. Required building blocks include block/card chrome, badge, rich text spans, suggestion rows, output regions, separators, status/footer rows, scrolling, compact responsive density, and expandable details.
 - **rodtui itself:** every native widget parity block must ship a static kitchen sink and a declarative JSON/YAML example before being considered covered.
+
+## Root viewport behavior
+
+Interactive application composition now treats content height and terminal viewport height as separate concepts. Fullscreen/inline dashboards may exceed the visible terminal and remain scrollable instead of being destructively compressed. Nested component-specific scrolling remains a separate future concern; root page scrolling must not replace ListState/TableState offsets.

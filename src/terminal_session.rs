@@ -3,7 +3,9 @@
 use std::io::{self, IsTerminal};
 
 use crossterm::{
-    event::{DisableBracketedPaste, EnableBracketedPaste},
+    event::{
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    },
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -47,7 +49,16 @@ impl TerminalSession {
 
         match result {
             Ok(terminal) => {
-                if let Err(error) = execute!(io::stderr(), EnableBracketedPaste) {
+                // Mouse capture lets fullscreen/inline applications receive wheel events.
+                // It is paired with RAII cleanup below just like bracketed paste.
+                if let Err(error) =
+                    execute!(io::stderr(), EnableBracketedPaste, EnableMouseCapture)
+                {
+                    let _ = execute!(
+                        io::stderr(),
+                        DisableMouseCapture,
+                        DisableBracketedPaste
+                    );
                     if fullscreen {
                         let _ = execute!(io::stderr(), LeaveAlternateScreen);
                     }
@@ -82,7 +93,11 @@ impl Drop for TerminalSession {
             let _ = self.terminal.clear();
         }
         let _ = self.terminal.show_cursor();
-        let _ = execute!(io::stderr(), DisableBracketedPaste);
+        let _ = execute!(
+            io::stderr(),
+            DisableMouseCapture,
+            DisableBracketedPaste
+        );
         if self.alternate_screen {
             let _ = execute!(io::stderr(), LeaveAlternateScreen);
         }

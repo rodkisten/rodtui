@@ -9,7 +9,9 @@ use std::{
     io,
 };
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind,
+};
 use ratatui::{
     backend::TestBackend,
     buffer::Buffer,
@@ -83,6 +85,8 @@ pub struct UiRuntimeState {
     pub selections: Vec<usize>,
     pub multi_selected: Vec<BTreeSet<usize>>,
     pub lengths: Vec<usize>,
+    /// Widget kind for each focusable, used to route directional input.
+    pub focus_kinds: Vec<String>,
     /// Maps a visual navigation delta to the logical item index for each focusable.
     ///
     /// Most widgets use +1 because logical and visual order match. A bottom-to-top
@@ -121,6 +125,7 @@ impl UiRuntimeState {
                 self.id_to_focus.insert(id.clone(), idx);
             }
             self.lengths.push(len);
+            self.focus_kinds.push(node.kind.clone());
             self.selections.push(initial);
 
             // Keep keyboard navigation in visual screen order. Ratatui's
@@ -173,13 +178,13 @@ impl UiRuntimeState {
         }];
     }
 
-    pub fn move_selection(&mut self, delta: isize) {
+    pub fn move_selection(&mut self, delta: isize) -> bool {
         if self.lengths.is_empty() || self.focus >= self.lengths.len() {
-            return;
+            return false;
         }
         let len = self.lengths[self.focus];
         if len == 0 {
-            return;
+            return false;
         }
         let current = self.selections[self.focus] as isize;
         let visual_step_sign = self
@@ -190,6 +195,17 @@ impl UiRuntimeState {
         let logical_delta = delta.saturating_mul(visual_step_sign);
         let next = (current + logical_delta).clamp(0, (len - 1) as isize) as usize;
         self.selections[self.focus] = next;
+        next != current as usize
+    }
+
+    /// Whether vertical arrows belong to the focused widget instead of page scrolling.
+    pub fn focus_uses_vertical_navigation(&self) -> bool {
+        self.focus_kinds
+            .get(self.focus)
+            .is_some_and(|kind| matches!(
+                kind.as_str(),
+                "list" | "table" | "select" | "multi_select" | "radio"
+            ))
     }
 
     pub fn toggle_current_multi(&mut self) {
@@ -552,7 +568,107 @@ pub(crate) fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
     total.max(1)
 }
 
-/// Run an [`AppDocument`] interactively in a terminal viewport (inline, fixed, fullscreen, or auto).
+/// Maximum number of cells allocated for the off-screen interactive page.
+const MAX_INTERACTIVE_PAGE_CELLS: usize = 4_000_000;
+
+fn max_page_scroll(content_height: u16, viewport_height: u16) -> u16 {
+    content_height.saturating_sub(viewport_height.max(1))
+}
+
+fn move_page_scroll(scroll: &mut u16, delta: isize, max_scroll: u16) -> bool {
+    let current = isize::try_from(*scroll).unwrap_or(isize::MAX);
+    let max = isize::try_from(max_scroll).unwrap_or(isize::MAX);
+    let next = current.saturating_add(delta).clamp(0, max) as u16;
+    let changed = next != *scroll;
+    *scroll = next;
+    changed
+}
+
+fn set_page_scroll(scroll: &mut u16, value: u16, max_scroll: u16) {
+    *scroll = value.min(max_scroll);
+}
+
+fn interactive_page_height(root: &ComponentSpec, width: u16, viewport_height: u16) -> u16 {
+    let natural = intrinsic_height(root, width).max(viewport_height.max(1));
+    let width = usize::from(width.max(1));
+    let max_height = (MAX_INTERACTIVE_PAGE_CELLS / width)
+        .max(usize::from(viewport_height.max(1)))
+        .min(usize::from(u16::MAX));
+    natural.min(u16::try_from(max_height).unwrap_or(u16::MAX))
+}
+
+fn render_interactive_page(
+    doc: &AppDocument,
+    width: u16,
+    height: u16,
+    support: ColorSupport,
+    base_theme: ThemeName,
+    rt: &mut UiRuntimeState,
+) -> io::Result<Buffer> {
+    let backend = TestBackend::new(width.max(1), height.max(1));
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|frame| {
+        rt.visible_focus_ids.clear();
+        let mut cursor = 0;
+        render_component(
+            frame,
+            frame.area(),
+            &doc.root,
+            Style::default(),
+            base_theme,
+            support,
+            rt,
+            &mut cursor,
+        );
+    })?;
+    Ok(terminal.backend().buffer().clone())
+}
+
+fn copy_page_viewport(source: &Buffer, frame: &mut Frame<'_>, scroll_y: u16) {
+    let source_area = source.area();
+    let target_area = frame.area();
+    let width = target_area.width.min(source_area.width);
+    let target = frame.buffer_mut();
+
+    for dy in 0..target_area.height {
+        let source_y = source_area.y.saturating_add(scroll_y).saturating_add(dy);
+        if source_y >= source_area.bottom() {
+            break;
+        }
+        for dx in 0..width {
+            let source_x = source_area.x.saturating_add(dx);
+            let target_x = target_area.x.saturating_add(dx);
+            let target_y = target_area.y.saturating_add(dy);
+            target[(target_x, target_y)] = source[(source_x, source_y)].clone();
+        }
+    }
+}
+
+fn render_page_scrollbar(
+    frame: &mut Frame<'_>,
+    content_height: u16,
+    scroll_y: u16,
+    theme: ThemeName,
+) {
+    let area = frame.area();
+    if content_height <= area.height || area.width == 0 || area.height < 2 {
+        return;
+    }
+    let palette = theme.palette();
+    let mut state = ScrollbarState::new(usize::from(content_height))
+        .viewport_content_length(usize::from(area.height))
+        .position(usize::from(scroll_y));
+    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(None)
+        .end_symbol(None)
+        .track_symbol(Some("│"))
+        .thumb_symbol("█")
+        .track_style(Style::default().fg(palette.muted))
+        .thumb_style(Style::default().fg(palette.primary));
+    frame.render_stateful_widget(scrollbar, area, &mut state);
+}
+
+/// Run an [`AppDocument`] interactively in a scrollable terminal viewport.
 pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<i32> {
     let (term_w, term_h) = crossterm::terminal::size().unwrap_or((80, 24));
     let (fullscreen, inline_h) = match viewport {
@@ -572,26 +688,37 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
     let support = ColorSupport::detect();
     let base_theme = doc.theme.unwrap_or_default();
     let mut rt = UiRuntimeState::from_document(doc);
+    let mut page_scroll = 0u16;
 
     loop {
-        session.terminal.draw(|frame| {
-            rt.visible_focus_ids.clear();
-            let mut cursor = 0;
-            render_component(
-                frame,
-                frame.area(),
-                &doc.root,
-                Style::default(),
-                base_theme,
-                support,
-                &mut rt,
-                &mut cursor,
-            );
-            if !rt.visible_focus_ids.contains(&rt.focus) {
-                if let Some(&first) = rt.visible_focus_ids.first() {
-                    rt.focus = first;
-                }
+        let (current_w, current_term_h) = crossterm::terminal::size().unwrap_or((term_w, term_h));
+        let viewport_h = if fullscreen {
+            current_term_h.max(1)
+        } else {
+            inline_h.min(current_term_h.max(1)).max(1)
+        };
+        let page_height = interactive_page_height(&doc.root, current_w, viewport_h);
+        let max_scroll = max_page_scroll(page_height, viewport_h);
+        page_scroll = page_scroll.min(max_scroll);
+
+        let page = render_interactive_page(
+            doc,
+            current_w,
+            page_height,
+            support,
+            base_theme,
+            &mut rt,
+        )?;
+
+        if !rt.visible_focus_ids.contains(&rt.focus) {
+            if let Some(&first) = rt.visible_focus_ids.first() {
+                rt.focus = first;
             }
+        }
+
+        session.terminal.draw(|frame| {
+            copy_page_viewport(&page, frame, page_scroll);
+            render_page_scrollbar(frame, page_height, page_scroll, base_theme);
         })?;
 
         match event::read()? {
@@ -603,19 +730,55 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
                     KeyCode::Esc | KeyCode::Char('q') => return Ok(0),
                     KeyCode::Tab => rt.cycle_focus(key.modifiers.contains(KeyModifiers::SHIFT)),
                     KeyCode::BackTab => rt.cycle_focus(true),
-                    KeyCode::Up | KeyCode::Left | KeyCode::Char('k') => rt.move_selection(-1),
-                    KeyCode::Down | KeyCode::Right | KeyCode::Char('j') => rt.move_selection(1),
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        if !rt.focus_uses_vertical_navigation() || !rt.move_selection(-1) {
+                            move_page_scroll(&mut page_scroll, -1, max_scroll);
+                        }
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        if !rt.focus_uses_vertical_navigation() || !rt.move_selection(1) {
+                            move_page_scroll(&mut page_scroll, 1, max_scroll);
+                        }
+                    }
+                    KeyCode::Left => {
+                        rt.move_selection(-1);
+                    }
+                    KeyCode::Right => {
+                        rt.move_selection(1);
+                    }
+                    KeyCode::PageUp => {
+                        move_page_scroll(&mut page_scroll, -isize::try_from(viewport_h.saturating_sub(2).max(1)).unwrap_or(1), max_scroll);
+                    }
+                    KeyCode::PageDown => {
+                        move_page_scroll(&mut page_scroll, isize::try_from(viewport_h.saturating_sub(2).max(1)).unwrap_or(1), max_scroll);
+                    }
+                    KeyCode::Home => set_page_scroll(&mut page_scroll, 0, max_scroll),
+                    KeyCode::End => set_page_scroll(&mut page_scroll, max_scroll, max_scroll),
+                    KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        move_page_scroll(&mut page_scroll, -isize::try_from((viewport_h / 2).max(1)).unwrap_or(1), max_scroll);
+                    }
+                    KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        move_page_scroll(&mut page_scroll, isize::try_from((viewport_h / 2).max(1)).unwrap_or(1), max_scroll);
+                    }
                     KeyCode::Char(' ') => rt.toggle_current_multi(),
                     KeyCode::Enter => return Ok(0),
                     _ => {}
                 }
             }
+            Event::Mouse(mouse) => match mouse.kind {
+                MouseEventKind::ScrollUp => {
+                    move_page_scroll(&mut page_scroll, -3, max_scroll);
+                }
+                MouseEventKind::ScrollDown => {
+                    move_page_scroll(&mut page_scroll, 3, max_scroll);
+                }
+                _ => {}
+            },
             Event::Resize(_, _) => {}
             _ => {}
         }
     }
 }
-
 /// Apply margin and min/max clamping safely without underflow or out-of-bounds rects.
 fn apply_box_constraints(area: Rect, node: &ComponentSpec, style: &ResolvedStyle) -> Rect {
     if area.width == 0 || area.height == 0 {
@@ -2974,6 +3137,37 @@ mod tests {
         assert_eq!(reversed_rt.selections[0], 2);
     }
 
+    #[test]
+    fn page_scroll_clamps_and_tracks_edges() {
+        let mut scroll = 0;
+        assert_eq!(max_page_scroll(100, 24), 76);
+        assert!(move_page_scroll(&mut scroll, 10, 76));
+        assert_eq!(scroll, 10);
+        assert!(move_page_scroll(&mut scroll, 1000, 76));
+        assert_eq!(scroll, 76);
+        assert!(!move_page_scroll(&mut scroll, 1, 76));
+        assert!(move_page_scroll(&mut scroll, -1000, 76));
+        assert_eq!(scroll, 0);
+    }
+
+    #[test]
+    fn interactive_page_keeps_natural_height_when_viewport_shrinks() {
+        let mut root = ComponentSpec::new("column");
+        root.layout.gap = Some(1);
+        root.children = (0..8)
+            .map(|index| {
+                let mut child = ComponentSpec::new("text")
+                    .with_prop("content", Value::from(format!("Panel {index}")));
+                child.layout.height = Some(SizeConstraint::Fixed(4));
+                child
+            })
+            .collect();
+
+        let natural = intrinsic_height(&root, 40);
+        assert!(natural > 12);
+        assert_eq!(interactive_page_height(&root, 40, 12), natural);
+        assert_eq!(interactive_page_height(&root, 40, natural + 5), natural + 5);
+    }
     #[test]
     fn rejects_excessive_static_viewport() {
         let doc = AppDocument::from_component(ComponentSpec::new("text"));
