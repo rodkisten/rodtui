@@ -31,3 +31,50 @@ export fn sum(a: int, b: int) -> int {
 Planned invocation: `rodtui lang call math.rod::sum 2 3`.
 
 > 🚧 Genesis is under construction. Examples describe the intended language, not released functionality.
+
+
+## Development work log — 2026-12-01
+
+Legend: [x] implemented; validation is recorded separately.
+
+### Genesis checklist
+
+- [x] Language specification and directive syntax (`#state`, `#derive`, `#layout`, `#main`).
+- [x] Tree-sitter grammar, corpus, highlighting and incremental Rust parser.
+- [x] UTF-8 spans, Ariadne diagnostics and typo suggestions.
+- [x] CLI `lang check`, `lang ast` (CST), `lang highlight`.
+- [x] Declaration and expression AST; state/derive lowering.
+- [x] Global symbols and reactive reference resolution (E0201/E0202).
+- [x] Petgraph cycle detection (E0203), including self references.
+- [x] Numeric type inference and operator checking (E0301).
+- [x] Remove unused Expression import (43ab8f9).
+- [ ] Expression evaluator: checked integer arithmetic, finite floats, division by zero, string decoding.
+- [ ] Reactive evaluation order, selective invalidation and runtime state.
+- [ ] Complete AST: parameters, function bodies, widgets and properties; expose typed AST in CLI.
+- [ ] Local scopes, function signatures, return checking and entry-point validation.
+- [ ] Compact width-aware diagnostics for mobile terminals.
+- [ ] Commit generated parser and lockfiles; verify formatting, Clippy and CI.
+
+### Execution evidence
+
+| Milestone | Commit | Validation |
+| --- | --- | --- |
+| Parser and diagnostic foundations | 0f6cdc1 | Initial four tests passed on VPS |
+| Declaration AST | 6a16fb5 | Included in 15 passing tests |
+| Expression AST | 8a6754e | Included in 15 passing tests |
+| Global symbols | 4484af3 | Included in 15 passing tests; typo suggestion observed |
+| Cycles and CLI integration | 9472978 | 15/15 tests passed; release installed in 19.16s; cycle, self-cycle and JSON diagnostics observed |
+| Warning cleanup | 43ab8f9 | Published; independent clean Clippy result not yet supplied |
+| Type inference | 0b5db55 | VPS screenshot confirms valid numeric check and E0301 for string/int and bool/int; full 18-test summary not visible |
+
+### Planned after Genesis
+
+- [ ] 0.2 Magic Hat: functions, modules, exports and selective calls.
+- [ ] 0.3 Juggling: reactive state, resources and effects.
+- [ ] 0.4 Ring of Fire: events, external runtimes and permissions.
+- [ ] 0.5 Safety Net: richer type checking, linting, fixes and tests.
+- [ ] 0.6 Carousel: layout IR integration and widgets.
+- [ ] 0.7 Wonderland: LSP, editor integrations and documentation portal.
+- [ ] 1.0 Showtime: stabilization, compatibility and release gates.
+
+Next implementation block: The Engine Room (expression evaluator). Update this log with each implementation block and distinguish published code from executed validation.
