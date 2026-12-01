@@ -12,16 +12,9 @@ fn load(path: &str) -> Result<Store, String> {
     Store::new(&program).map_err(|e| format!("{e:?}"))
 }
 
-// JSON fornece uma sintaxe de entrada inequívoca para valores escalares.
+// O codec compartilhado aceita escalares e coleções JSON.
 fn parse_value(source: &str) -> Result<Value, String> {
-    match serde_json::from_str::<serde_json::Value>(source).map_err(|e| e.to_string())? {
-        serde_json::Value::Null => Ok(Value::Null),
-        serde_json::Value::Bool(b) => Ok(Value::Bool(b)),
-        serde_json::Value::String(s) => Ok(Value::String(s)),
-        serde_json::Value::Number(n) if n.is_i64() => Ok(Value::Int(n.as_i64().ok_or("Invalid integer")?)),
-        serde_json::Value::Number(n) if n.is_f64() => Ok(Value::Float(n.as_f64().ok_or("Invalid float")?)),
-        _ => Err("Expected a scalar JSON value representable by RodLang".into()),
-    }
+    Value::from_json(serde_json::from_str(source).map_err(|e| e.to_string())?)
 }
 
 // Reutiliza a gramática canônica; não introduz um segundo parser.
@@ -226,7 +219,7 @@ mod tests {
     fn parses_scalar_values() {
         assert_eq!(parse_value("42").unwrap(), Value::Int(42));
         assert_eq!(parse_value("1.5").unwrap(), Value::Float(1.5));
-        assert!(parse_value("[]").is_err());
+        assert_eq!(parse_value("[]").unwrap(), Value::Array(vec![]));
     }
 
     #[test]
