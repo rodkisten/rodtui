@@ -11,6 +11,7 @@ pub enum DeclarationKind {
     Layout,
     State,
     Derive,
+    Resource,
     EntryPoint,
 }
 
@@ -86,6 +87,7 @@ fn lower_declaration(node: Node<'_>, source: &str) -> Option<Declaration> {
         "layout_declaration" => DeclarationKind::Layout,
         "state_declaration" => DeclarationKind::State,
         "derive_declaration" => DeclarationKind::Derive,
+        "resource_declaration" => DeclarationKind::Resource,
         "entry_point" => DeclarationKind::EntryPoint,
         _ => return None,
     };
@@ -115,7 +117,7 @@ fn lower_declaration(node: Node<'_>, source: &str) -> Option<Declaration> {
         None
     };
     let mut bindings = Vec::new();
-    if kind == DeclarationKind::State {
+    if matches!(kind, DeclarationKind::State | DeclarationKind::Resource) {
         let mut cursor = node.walk();
         for binding in node.named_children(&mut cursor).filter(|n| n.kind() == "state_binding") {
             let name = binding.child_by_field_name("name")?.utf8_text(source.as_bytes()).ok()?.to_owned();
@@ -179,6 +181,17 @@ mod tests {
         assert_eq!(function.parameters.len(), 2);
         assert_eq!(function.return_type.as_deref(), Some("int"));
         assert!(function.result.is_some());
+    }
+
+    #[test]
+    fn lowers_resource_without_executing_command() {
+        let source = "#resource logs { command = [\"journalctl\", \"-f\"]; format = \"ndjson\"; retain = 100; queue = 32 }";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = Program::lower(&tree, source).unwrap();
+        let resource = &program.declarations[0];
+        assert_eq!(resource.kind, DeclarationKind::Resource);
+        assert_eq!(resource.name.as_deref(), Some("logs"));
+        assert_eq!(resource.bindings.len(), 4);
     }
 
     #[test]
