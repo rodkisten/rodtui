@@ -89,6 +89,9 @@ pub struct CommonStyleArgs {
 /// Shared layout flags attached to every composable widget and layout command.
 #[derive(Debug, Clone, Default, Args)]
 pub struct CommonLayoutArgs {
+    /// Override the parent cross-axis alignment.
+    #[arg(long, value_parser = ["stretch", "start", "center", "end"])]
+    pub align_self: Option<String>,
     /// Width constraint (e.g. 20, 30%, 1fr, min(10), max(40), 2/3, auto).
     #[arg(long)]
     pub width: Option<String>,
@@ -159,6 +162,12 @@ pub struct TextArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct ContainerArgs {
+    #[arg(long, value_parser = ["stretch", "start", "center", "end"])]
+    pub align_items: Option<String>,
+    #[arg(long)]
+    pub row_gap: Option<u16>,
+    #[arg(long)]
+    pub column_gap: Option<u16>,
     /// Optional JSON/YAML document path instead of stdin NDJSON children.
     #[arg(long)]
     pub file: Option<PathBuf>,
@@ -599,6 +608,9 @@ fn apply_common(
     std::mem::swap(&mut spec.style, &mut s);
     spec.style = s.merge(&spec.style);
 
+    if let Some(value) = &layout.align_self {
+        spec.layout.align_self = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
+    }
     if let Some(w) = &layout.width {
         spec.layout.width = Some(SizeConstraint::parse_str(w).map_err(invalid)?);
     }
@@ -704,6 +716,11 @@ pub fn run_container(kind: &str, args: &ContainerArgs) -> io::Result<i32> {
         container
     };
     // Deserialize through the shared IR so CLI and documents use identical names.
+    if let Some(value) = &args.align_items {
+        spec.layout.align_items = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
+    }
+    if let Some(gap) = args.row_gap { spec.layout.row_gap = Some(gap); }
+    if let Some(gap) = args.column_gap { spec.layout.column_gap = Some(gap); }
     if let Some(justify) = &args.justify {
         spec.layout.justify = Some(serde_json::from_value::<JustifyKind>(Value::String(justify.clone())).map_err(|err| invalid(err.to_string()))?);
     }
@@ -719,7 +736,7 @@ pub fn run_container(kind: &str, args: &ContainerArgs) -> io::Result<i32> {
     if let Some(cols) = args.columns {
         spec.layout.columns = Some(cols);
     }
-    spec.layout.min_column_width = args.min_column_width;
+    if let Some(width) = args.min_column_width { spec.layout.min_column_width = Some(width); }
     if let Some(rows) = &args.auto_rows {
         spec.layout.auto_rows = Some(SizeConstraint::parse_str(rows).map_err(invalid)?);
     }

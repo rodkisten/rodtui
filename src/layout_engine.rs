@@ -494,12 +494,14 @@ pub(crate) fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
             .unwrap_or(1),
         "grid" => {
             let gap = resolved.gap_override.or(node.layout.gap).unwrap_or(0);
+            let row_gap = node.layout.row_gap.unwrap_or(gap);
+            let gap = node.layout.column_gap.unwrap_or(gap);
             let cols = grid_columns(node, inner_w, gap);
             let cell_width = inner_w.saturating_sub(gap.saturating_mul((cols - 1) as u16)) / cols as u16;
             // Borrow each row of children; measuring does not clone the tree.
             let mut height = 0u16;
             for (index, row) in node.children.chunks(cols).enumerate() {
-                if index > 0 { height = height.saturating_add(gap); }
+                if index > 0 { height = height.saturating_add(row_gap); }
                 // Fixed tracks define the viewport's natural height as well as rendering.
                 let row_height = match &node.layout.auto_rows {
                     Some(SizeConstraint::Fixed(cells)) => *cells,
@@ -1075,7 +1077,7 @@ fn render_linear(
         if show {
             if let Some(region) = region_iter.next() {
                 render_component(
-                    frame, *region, child, inherited, base_theme, support, rt, cursor,
+                    frame, cross_rect(*region, child, direction, node.layout.align_items), child, inherited, base_theme, support, rt, cursor,
                 );
             }
         } else {
@@ -1181,6 +1183,8 @@ fn render_grid(
     if node.children.is_empty() {
         return;
     }
+    let row_gap = node.layout.row_gap.unwrap_or(gap);
+    let gap = node.layout.column_gap.unwrap_or(gap);
     let col_constraints: Vec<Constraint> = if !node.layout.template_columns.is_empty() {
         node.layout
             .template_columns
@@ -1203,7 +1207,7 @@ fn render_grid(
         None => vec![Constraint::Fill(1); num_rows],
     };
     // Start alignment prevents fixed or intrinsic tracks stretching into spare space.
-    let row_rects = Layout::vertical(row_constraints).flex(ratatui::layout::Flex::Start).spacing(gap).split(area);
+    let row_rects = Layout::vertical(row_constraints).flex(ratatui::layout::Flex::Start).spacing(row_gap).split(area);
 
     let mut child_iter = node.children.iter();
     for row_rect in row_rects.iter() {
@@ -2359,4 +2363,23 @@ mod tests {
         assert!(rendered.contains("November 2026"));
         assert!(rendered.contains("50%"));
     }
+}
+
+/// Use native Ratatui constraints and Flex to place a child on the cross axis.
+fn cross_rect(area: Rect, child: &ComponentSpec, direction: Direction, parent: Option<crate::ir::CrossAlign>) -> Rect {
+    use crate::ir::CrossAlign;
+    let align = child.layout.align_self.or(parent).unwrap_or(CrossAlign::Stretch);
+    if align == CrossAlign::Stretch { return area; }
+    let (axis, available, explicit, min, max) = if direction == Direction::Horizontal {
+        (Direction::Vertical, area.height, child.layout.height.as_ref(), child.layout.min_height, child.layout.max_height)
+    } else {
+        (Direction::Horizontal, area.width, child.layout.width.as_ref(), child.layout.min_width, child.layout.max_width)
+    };
+    let natural = if axis == Direction::Vertical { intrinsic_height(child, area.width) } else { available };
+    let constraint = explicit.filter(|size| !matches!(size, SizeConstraint::Auto)).map_or(Constraint::Length(natural), |size| size.to_ratatui(available));
+    let measured = Layout::default().direction(axis).flex(ratatui::layout::Flex::Start).constraints([constraint]).split(area)[0];
+    let size = if axis == Direction::Vertical { measured.height } else { measured.width };
+    let size = size.max(min.unwrap_or(0)).min(max.unwrap_or(available)).min(available);
+    let flex = match align { CrossAlign::Start => ratatui::layout::Flex::Start, CrossAlign::Center => ratatui::layout::Flex::Center, CrossAlign::End => ratatui::layout::Flex::End, CrossAlign::Stretch => ratatui::layout::Flex::Legacy };
+    Layout::default().direction(axis).flex(flex).constraints([Constraint::Length(size)]).split(area)[0]
 }

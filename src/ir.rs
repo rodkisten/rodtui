@@ -355,10 +355,25 @@ pub enum VisibilitySpec {
     Expression(String),
 }
 
+/// Cross-axis placement; stretch preserves the original allocated rectangle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CrossAlign { Stretch, Start, Center, End }
+
 /// Shared layout properties present on every [`ComponentSpec`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutProps {
+    /// Independent grid track spacing, falling back to the common gap.
+    #[serde(default, alias = "row-gap", skip_serializing_if = "Option::is_none")]
+    pub row_gap: Option<u16>,
+    #[serde(default, alias = "column-gap", skip_serializing_if = "Option::is_none")]
+    pub column_gap: Option<u16>,
+    /// Cross-axis distribution for linear containers.
+    #[serde(default, alias = "align-items", skip_serializing_if = "Option::is_none")]
+    pub align_items: Option<CrossAlign>,
+    #[serde(default, alias = "align-self", skip_serializing_if = "Option::is_none")]
+    pub align_self: Option<CrossAlign>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<SizeConstraint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
