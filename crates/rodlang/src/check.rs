@@ -6,7 +6,7 @@ use crate::{
 };
 use tree_sitter::{Node, Tree};
 
-const DIRECTIVES: &[&str] = &["#layout", "#main", "#state", "#derive"];
+const DIRECTIVES: &[&str] = &["#layout", "#main", "#state", "#derive", "#resource"];
 
 /// A árvore e o texto são emprestados. Os diagnósticos retornados possuem
 /// suas mensagens e offsets, portanto podem sobreviver à árvore original.
