@@ -21,11 +21,12 @@ module.exports = grammar({
     widget: $ => seq(field('name', $.identifier), optional(choice($.string, $.reference)), repeat($.property), optional($.layout_body)),
     property: $ => seq(field('name', $.identifier), optional(seq('=', $._expression))),
     entry_point: $ => seq('#main', $.identifier, repeat($._separator)),
-    _expression: $ => choice($.string, $.number, $.reference, $.identifier, $.binary_expression, $.pipeline_expression, $.call_expression, $.array_expression, $.object_expression, $.index_expression, $.member_expression, $.boolean, $.null_value),
+    _expression: $ => choice($.string, $.number, $.reference, $.identifier, $.binary_expression, $.pipeline_expression, $.call_expression, $.array_expression, $.object_expression, $.index_expression, $.member_expression, $.record_expression, $.boolean, $.null_value),
     array_expression: $ => seq('[', repeat('\n'), optional(seq($._expression, repeat(seq(',', repeat('\n'), $._expression)), optional(','), repeat('\n'))), ']'),
     object_expression: $ => seq('{', repeat('\n'), optional(seq($.object_pair, repeat(seq(',', repeat('\n'), $.object_pair)), optional(','), repeat('\n'))), '}'),
     object_pair: $ => seq(field('key', choice($.identifier, $.string)), ':', field('value', $._expression)),
     index_expression: $ => prec.left(8, seq(field('target', $._expression), '[', field('index', $._expression), ']')),
+    record_expression: $ => seq('.', field('member', $.identifier)),
     member_expression: $ => prec.left(8, seq(field('target', $._expression), '.', field('member', $.identifier))),
     // O token inclui a quebra de linha somente quando seguido de |>.
     // Assim, uma nova declaração não vira continuação do pipeline.
