@@ -154,3 +154,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Pure exported function invocation API with isolated locals, argument and return validation, no unrelated global evaluation.
 - [ ] Compile/test; static function diagnostics, CLI call, call expressions, string concatenation and module resolution remain pending.
 - Function calls currently require exact scalar types and named arguments; no implicit numeric coercion.
+
+### Magic Wand — 2026-12-01
+
+- [x] CLI call FILE::FUNCTION with dynamic Clap flags, required named scalar arguments and function-specific help.
+- [x] JSON result on stdout; no unrelated global evaluation.
+- [ ] Compile and integration-test dynamic flags/help; structured errors, stdin/JSON arguments and call expressions pending.
