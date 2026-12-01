@@ -215,3 +215,7 @@ Next: [post-layout roadmap](ROADMAP.md). No new compilation performed in this do
 ## 2026-11-30 · Native widget options, first slice
 
 Gauge and LineGauge now accept fractional ratio; Gauge supports native Unicode rendering. Tabs accepts native divider and left/right padding. Shared IR retains options. TachyonFX selected for future motion work. Compilation and kitchen sink verification pending. Sparkline and independent styles remain next.
+
+## Native widget parity · selection and indicator colors
+
+User screenshot confirmed release build, installation, fractional gauges, tab decorations and NDJSON for 600f3a7. Added independent filled/unfilled indicator colors and tab highlight colors, and removed redundant value from ratio emission. Native rendering retained. New changes await compilation; invalid optional colors currently fall back to theme defaults. Sparkline and custom line symbols remain pending.

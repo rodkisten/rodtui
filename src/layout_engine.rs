@@ -1257,6 +1257,12 @@ fn render_grid(
     }
 }
 
+/// Resolve an optional widget-specific color without changing inherited styles.
+fn widget_color(node: &ComponentSpec, key: &str, resolved: &ResolvedStyle, support: ColorSupport) -> Option<Color> {
+    node.props.get(key).and_then(Value::as_str)
+        .and_then(|value| resolve_color(value, resolved.theme, support).ok())
+}
+
 fn render_gauge(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -1273,11 +1279,15 @@ fn render_gauge(
         render_plain_gauge(frame, area, pct, &label);
         return;
     }
-    let gauge_style = if resolved.style.fg.is_some() {
+    let mut gauge_style = if resolved.style.fg.is_some() {
         resolved.style
     } else {
         resolved.style.fg(resolved.theme.primary)
     };
+    // Resolve semantic colors through the existing theme and capability resolver.
+    if let Some(color) = widget_color(node, "filled_color", resolved, support) {
+        gauge_style = gauge_style.fg(color);
+    }
     frame.render_widget(
         Gauge::default()
             .ratio(resolve_gauge_ratio(node, rt))
@@ -1305,16 +1315,22 @@ fn render_line_gauge(
         render_plain_gauge(frame, area, pct, &label);
         return;
     }
-    let line_style = if resolved.style.fg.is_some() {
+    let mut line_style = if resolved.style.fg.is_some() {
         resolved.style
     } else {
         resolved.style.fg(resolved.theme.primary)
     };
+    if let Some(color) = widget_color(node, "filled_color", resolved, support) {
+        line_style = line_style.fg(color);
+    }
+    let unfilled = widget_color(node, "unfilled_color", resolved, support)
+        .map_or_else(Style::default, |color| Style::default().fg(color));
     frame.render_widget(
         LineGauge::default()
             .ratio(ratio)
             .label(label)
-            .filled_style(line_style),
+            .filled_style(line_style)
+            .unfilled_style(unfilled),
         area,
     );
 }
@@ -1975,8 +1991,8 @@ fn render_tabs(
     rt.visible_focus_ids.push(idx);
     let active = rt.selections.get(idx).copied().unwrap_or(0);
     let highlight = Style::default()
-        .fg(resolved.theme.selected_fg)
-        .bg(resolved.theme.selected_bg)
+        .fg(widget_color(node, "highlight_fg", resolved, ColorSupport::detect()).unwrap_or(resolved.theme.selected_fg))
+        .bg(widget_color(node, "highlight_bg", resolved, ColorSupport::detect()).unwrap_or(resolved.theme.selected_bg))
         .add_modifier(Modifier::BOLD);
     // Owned strings let the native widget retain optional decorations until rendering.
     let mut widget = Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>())

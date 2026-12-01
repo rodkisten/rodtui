@@ -250,6 +250,12 @@ pub struct SeparatorArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct GaugeArgs {
+    /// Foreground color of the filled portion.
+    #[arg(long)]
+    pub filled_color: Option<String>,
+    /// Foreground color of the unfilled portion of a line gauge.
+    #[arg(long)]
+    pub unfilled_color: Option<String>,
     /// Fractional progress between zero and one.
     #[arg(long, conflicts_with = "value")]
     pub ratio: Option<f64>,
@@ -297,6 +303,12 @@ pub struct ListWidgetArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct TabsArgs {
+    /// Selected tab foreground color.
+    #[arg(long)]
+    pub highlight_fg: Option<String>,
+    /// Selected tab background color.
+    #[arg(long)]
+    pub highlight_bg: Option<String>,
     /// Custom native tab separator.
     #[arg(long)]
     pub divider: Option<String>,
@@ -828,8 +840,13 @@ pub fn run_gauge(kind: &str, args: &GaugeArgs) -> io::Result<i32> {
         spec.props.insert("ratio".into(), json!(ratio));
     }
     if args.use_unicode { spec.props.insert("use_unicode".into(), Value::Bool(true)); }
-    spec.props
-        .insert("value".into(), Value::Number(args.value.into()));
+    // Emit exactly one progress representation, preserving fractional precision.
+    if args.ratio.is_none() {
+        spec.props.insert("value".into(), Value::Number(args.value.into()));
+    }
+    for (key, value) in [("filled_color", &args.filled_color), ("unfilled_color", &args.unfilled_color)] {
+        if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
+    }
     if let Some(label) = &args.label {
         spec.props
             .insert("label".into(), Value::String(label.clone()));
@@ -863,6 +880,10 @@ pub fn run_list(args: &ListWidgetArgs) -> io::Result<i32> {
 
 pub fn run_tabs(args: &TabsArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new("tabs");
+    // Serialize selection colors independently from the base widget style.
+    for (key, value) in [("highlight_fg", &args.highlight_fg), ("highlight_bg", &args.highlight_bg)] {
+        if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
+    }
     // Keep optional strings in the shared IR so emitted documents retain them.
     for (key, value) in [("divider", &args.divider), ("padding_left", &args.padding_left), ("padding_right", &args.padding_right)] {
         if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
