@@ -101,6 +101,19 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
             _ => Err(EvalError::InvalidOperands),
         },
         ExpressionKind::Call { name, arguments } => {
+            if crate::collection::keyed(name) {
+                let [input, body] = arguments.as_slice() else { return Err(EvalError::InvalidCall(format!("{name} expects input and key expression"))); };
+                let Value::Array(items) = evaluate_in(input, values, program, depth + 1)? else { return Err(EvalError::InvalidOperands); };
+                let mut scope = values.clone();
+                let mut pairs = Vec::with_capacity(items.len());
+                for item in items {
+                    scope.insert("@record".into(), item);
+                    let key = evaluate_in(body, &scope, program, depth + 1)?;
+                    let item = scope.remove("@record").ok_or(EvalError::InvalidOperands)?;
+                    pairs.push((key, item));
+                }
+                return crate::collection::organize(name, pairs);
+            }
             if matches!(name.as_str(), "filter" | "map") {
                 let [input, body] = arguments.as_slice() else {
                     return Err(EvalError::InvalidCall(format!("{name} expects input and expression")));
