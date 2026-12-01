@@ -54,12 +54,17 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, diagnostics: &mu
         ExpressionKind::Null => Type::Null,
         ExpressionKind::Identifier(_) => Type::Unknown,
         ExpressionKind::Reference(name) => types.get(name.as_str()).copied().unwrap_or(Type::Unknown),
+        ExpressionKind::Call { arguments, .. } => {
+            for arg in arguments { infer(arg, types, diagnostics); }
+            Type::Unknown
+        }
         ExpressionKind::Binary { operator, left, right } => {
             // O empréstimo dos filhos evita clonar a AST durante a análise.
             let lhs = infer(left, types, diagnostics);
             let rhs = infer(right, types, diagnostics);
             match (lhs, rhs) {
                 (Type::Unknown, _) | (_, Type::Unknown) => Type::Unknown,
+                (Type::String, Type::String) if *operator == crate::expression::BinaryOperator::Add => Type::String,
                 (Type::Int, Type::Int) => Type::Int,
                 (Type::Int | Type::Float, Type::Int | Type::Float) => Type::Float,
                 _ => {
