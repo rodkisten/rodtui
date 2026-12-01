@@ -101,3 +101,10 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [ ] Execute tests and Clippy; expose interactive runtime and subscriptions.
 - [ ] Optimize transactional snapshots; currently clones the value map and scans the topological order.
 - Decision: state initializers run once; only derive declarations recompute after writes. The runtime is a library API, not yet connected to widgets or CLI.
+
+### The Talking Tent — 2026-12-01
+
+- [x] Reedline REPL adapter with optional initial file, :load, :get, :set, :state, :help and :quit.
+- [x] JSON scalar input and changed-symbol output; failed loads preserve previous store.
+- [ ] Compile and run tests; verify Reedline dependency compatibility and terminal behavior.
+- [ ] Custom prompt, persistent history, completion, highlighting, :deps and :watch.
