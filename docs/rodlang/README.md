@@ -147,3 +147,10 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Tab completion displays all four loaded symbols after `:get `; full-prefix completion regression resolved in interactive use.
 - [ ] Improve expression diagnostics, token-level completion and syntax highlighting. Full test and Clippy summaries not supplied.
 - Next major milestone: Magic Hat, typed function AST and invocation.
+
+### Magic Hat foundation — 2026-12-01
+
+- [x] Typed function AST: parameters, optional return annotation and return expression.
+- [x] Pure exported function invocation API with isolated locals, argument and return validation, no unrelated global evaluation.
+- [ ] Compile/test; static function diagnostics, CLI call, call expressions, string concatenation and module resolution remain pending.
+- Function calls currently require exact scalar types and named arguments; no implicit numeric coercion.
