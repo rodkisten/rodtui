@@ -8,3 +8,4 @@ pub mod syntax;
 pub mod parser;
 pub mod check;
 pub mod highlight;
+pub mod ast;
