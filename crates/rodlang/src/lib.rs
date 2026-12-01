@@ -13,3 +13,4 @@ pub mod expression;
 pub mod semantic;
 pub mod dependency;
 pub mod types;
+pub mod eval;
