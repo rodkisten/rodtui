@@ -48,7 +48,7 @@ Legend: [x] implemented; validation is recorded separately.
 - [x] Petgraph cycle detection (E0203), including self references.
 - [x] Numeric type inference and operator checking (E0301).
 - [x] Remove unused Expression import (43ab8f9).
-- [ ] Expression evaluator: checked integer arithmetic, finite floats, division by zero, string decoding.
+- [x] Expression evaluator: checked integer arithmetic, finite floats, division by zero, string decoding.
 - [ ] Reactive evaluation order, selective invalidation and runtime state.
 - [ ] Complete AST: parameters, function bodies, widgets and properties; expose typed AST in CLI.
 - [ ] Local scopes, function signatures, return checking and entry-point validation.
@@ -77,4 +77,10 @@ Legend: [x] implemented; validation is recorded separately.
 - [ ] 0.7 Wonderland: LSP, editor integrations and documentation portal.
 - [ ] 1.0 Showtime: stabilization, compatibility and release gates.
 
-Next implementation block: The Engine Room (expression evaluator). Update this log with each implementation block and distinguish published code from executed validation.
+Next implementation block: expose evaluator in CLI, add runtime diagnostics and reactive invalidation. Update this log with each implementation block and distinguish published code from executed validation.
+
+### The Engine Room — 2026-12-01
+
+- Implemented pure global evaluation, checked integer arithmetic, finite float results, JSON string escapes and dependency passes.
+- Added two tests for forward dependencies, division by zero and overflow. Published; execution not yet verified.
+- Pending: CLI eval, structured runtime diagnostics, topological evaluation and selective invalidation. Integer division truncates toward zero; mixed arithmetic promotes to f64.
