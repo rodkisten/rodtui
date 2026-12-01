@@ -20,6 +20,7 @@ pub enum ExpressionKind {
     Null,
     Identifier(String),
     Reference(String),
+    Call { name: String, arguments: Vec<Expression> },
     Binary {
         operator: BinaryOperator,
         // Box armazena os filhos no heap: sem essa indireção, o enum
@@ -67,6 +68,14 @@ fn lower(node: Node<'_>, source: &str, depth: usize) -> Option<Expression> {
             let mut cursor = node.walk();
             let name = node.named_children(&mut cursor).find(|n| n.kind() == "identifier")?;
             ExpressionKind::Reference(name.utf8_text(source.as_bytes()).ok()?.to_owned())
+        }
+        "call_expression" => {
+            let name = node.child_by_field_name("name")?;
+            let mut cursor = node.walk();
+            let arguments = node.named_children(&mut cursor)
+                .filter(|n| *n != name && n.kind() != "comment")
+                .map(|n| lower(n, source, depth + 1)).collect::<Option<Vec<_>>>()?;
+            ExpressionKind::Call { name: name.utf8_text(source.as_bytes()).ok()?.to_owned(), arguments }
         }
         "binary_expression" => {
             // A gramática já resolveu a precedência. Basta preservar
