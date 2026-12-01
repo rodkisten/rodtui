@@ -30,3 +30,7 @@ Standalone rod executable and rodtui lang -e shorthand, root dot in record expre
 ## The River (validation pending)
 
 `rod -s -i ndjson 'filter(.active) |> map(.name)' -o raw` and the equivalent `rodtui lang query` accept incremental NDJSON. Top-level stages must be filter/map or identity. JSON and NDJSON output emit compact JSON per record; raw emits strings directly. Blank lines are skipped; errors include physical line number; records are limited to 8 MiB including newline. Output flushes per record; earlier output remains on later errors. Nested expressions may allocate, so this is not a global memory budget. Global aggregation and sorting are not streaming stages yet.
+
+## Watermill (validation pending)
+
+Streaming now supports `take(n)` and `skip(n)` with independent per-stage counters. Limits are evaluated before reading; take(0) consumes nothing and exhausted take terminates the pipeline even if downstream filters discard its final record. The plan evaluates filter/map directly against the current record instead of wrapping singleton arrays. Top-level aggregation remains unsupported.
