@@ -281,3 +281,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Typed synchronous event sink, stdout adapter, preserved I/O errors, reactive Resource integration test authored.
 - [ ] Compile/test/Clippy; move driver into library for production resource runtime; scheduler, cancellation and UI bindings.
+
+### Conductor I — 2026-12-01
+
+- [x] Streaming engine extracted into public `rodlang::stream::{run, write}`; CLI delegates to library; tests relocated.
+- [ ] Validate grammar generation, library and CLI compilation/tests; scheduler remains pending.
