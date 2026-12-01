@@ -88,17 +88,39 @@ impl Store {
     /// Retorna os nomes cujos valores realmente mudaram.
     /// A cópia temporária permite rollback integral em caso de erro.
     pub fn set(&mut self, name: &str, value: Value) -> Result<Vec<String>, StoreError> {
-        if !self.states.contains(name) { return Err(StoreError::UnknownState); }
-        let previous = &self.values[name];
-        if std::mem::discriminant(previous) != std::mem::discriminant(&value)
-            || !value.is_finite() {
-            return Err(StoreError::TypeMismatch);
+        self.set_many([(name.to_owned(), value)])
+    }
+
+    /// Aplica um lote atômico; nomes repetidos usam o último valor.
+    /// IntoIterator aceita arrays, Vec e mapas sem exigir uma coleção específica.
+    pub fn set_many<I>(&mut self, updates: I) -> Result<Vec<String>, StoreError>
+    where
+        I: IntoIterator<Item = (String, Value)>,
+    {
+        // Valida todas as entradas antes de alterar o snapshot.
+        let mut pending = BTreeMap::new();
+        for (name, value) in updates {
+            if !self.states.contains(&name) { return Err(StoreError::UnknownState); }
+            if std::mem::discriminant(&self.values[&name]) != std::mem::discriminant(&value)
+                || !value.is_finite() {
+                return Err(StoreError::TypeMismatch);
+            }
+            pending.insert(name, value);
         }
-        if previous == &value { return Ok(Vec::new()); }
+        pending.retain(|name, value| self.values.get(name) != Some(value));
+        if pending.is_empty() { return Ok(Vec::new()); }
         let mut next = self.values.clone();
-        next.insert(name.to_owned(), value);
-        let mut changed = vec![name.to_owned()];
-        let mut dirty = self.dependents.get(name).cloned().unwrap_or_default();
+        let mut changed = Vec::new();
+        let mut dirty = BTreeSet::new();
+        for (name, value) in pending {
+            if let Some(children) = self.dependents.get(&name) {
+                dirty.extend(children.iter().cloned());
+            }
+            changed.push(name.clone());
+            next.insert(name, value);
+        }
+        // A união dos dependentes evita recalcular um consumidor compartilhado
+        // antes de todos os produtores receberem os valores do mesmo evento.
         for symbol in &self.order {
             if !dirty.remove(symbol) { continue; }
             let expression = &self.derived[symbol];
@@ -141,6 +163,22 @@ mod tests {
         assert_eq!(store.set("count", Value::Int(3)).unwrap(), vec!["count", "doubled", "total"]);
         assert_eq!(store.values()["total"], Value::Int(7));
         assert!(store.set("count", Value::Int(3)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn batch_avoids_intermediate_invalid_state() {
+        let mut store = store("#state { a = 1; b = 2 }\n#derive delta = $b - $a\n#derive ratio = 10 / $delta");
+        let changed = store.set_many([("a".to_owned(), Value::Int(2)), ("b".to_owned(), Value::Int(4))]).unwrap();
+        assert_eq!(changed, vec!["a", "b", "delta", "ratio"]);
+        assert_eq!(store.values()["ratio"], Value::Int(5));
+    }
+
+    #[test]
+    fn batch_rolls_back_all_writes() {
+        let mut store = store("#state { a = 1; b = 2 }\n#derive delta = $b - $a\n#derive ratio = 10 / $delta");
+        let before = store.values().clone();
+        assert_eq!(store.set_many([("a".to_owned(), Value::Int(3)), ("b".to_owned(), Value::Int(3))]), Err(StoreError::Evaluation(EvalError::DivisionByZero)));
+        assert_eq!(store.values(), &before);
     }
 
     #[test]
