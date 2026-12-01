@@ -7,11 +7,12 @@ module.exports = grammar({
   rules: {
     source_file: $ => seq(repeat(choice($._separator, $.declaration)), optional($.entry_point)),
     _separator: _ => choice('\n', ';'),
-    declaration: $ => choice($.function_declaration, $.layout_declaration, $.state_declaration, $.derive_declaration),
+    declaration: $ => choice($.function_declaration, $.layout_declaration, $.state_declaration, $.derive_declaration, $.resource_declaration),
     function_declaration: $ => seq(optional('export'), 'fn', field('name', $.identifier), $.parameters, optional(seq('->', $.identifier)), $.function_body),
     layout_declaration: $ => seq(optional('export'), '#layout', field('name', $.identifier), optional($.parameters), $.layout_body),
     // As diretivas têm tokens explícitos: não são nomes de widgets.
     state_declaration: $ => seq('#state', '{', repeat($._separator), optional(seq($.state_binding, repeat(seq(repeat1($._separator), $.state_binding)), repeat($._separator))), '}'),
+    resource_declaration: $ => seq('#resource', field('name', $.identifier), '{', repeat($._separator), optional(seq($.state_binding, repeat(seq(repeat1($._separator), $.state_binding)), repeat($._separator))), '}'),
     state_binding: $ => seq(field('name', $.identifier), '=', $._expression),
     derive_declaration: $ => seq('#derive', field('name', $.identifier), '=', $._expression),
     parameters: $ => seq('(', optional(seq($.parameter, repeat(seq(',', $.parameter)))), ')'),
