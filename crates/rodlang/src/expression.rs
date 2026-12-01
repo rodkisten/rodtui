@@ -20,6 +20,10 @@ pub enum ExpressionKind {
     Null,
     Identifier(String),
     Reference(String),
+    Array(Vec<Expression>),
+    Object(Vec<(String, Expression)>),
+    Index { target: Box<Expression>, index: Box<Expression> },
+    Member { target: Box<Expression>, member: String },
     Call { name: String, arguments: Vec<Expression> },
     Binary {
         operator: BinaryOperator,
@@ -69,6 +73,30 @@ fn lower(node: Node<'_>, source: &str, depth: usize) -> Option<Expression> {
             let name = node.named_children(&mut cursor).find(|n| n.kind() == "identifier")?;
             ExpressionKind::Reference(name.utf8_text(source.as_bytes()).ok()?.to_owned())
         }
+        "array_expression" => {
+            let mut cursor = node.walk();
+            ExpressionKind::Array(node.named_children(&mut cursor).filter(|n| n.kind() != "comment")
+                .map(|n| lower(n, source, depth + 1)).collect::<Option<Vec<_>>>()?)
+        }
+        "object_expression" => {
+            let mut cursor = node.walk();
+            let mut pairs = Vec::new();
+            for pair in node.named_children(&mut cursor).filter(|n| n.kind() == "object_pair") {
+                let key = pair.child_by_field_name("key")?;
+                let raw = key.utf8_text(source.as_bytes()).ok()?;
+                let key = if key.kind() == "string" { serde_json::from_str(raw).ok()? } else { raw.to_owned() };
+                pairs.push((key, lower(pair.child_by_field_name("value")?, source, depth + 1)?));
+            }
+            ExpressionKind::Object(pairs)
+        }
+        "index_expression" => ExpressionKind::Index {
+            target: Box::new(lower(node.child_by_field_name("target")?, source, depth + 1)?),
+            index: Box::new(lower(node.child_by_field_name("index")?, source, depth + 1)?),
+        },
+        "member_expression" => ExpressionKind::Member {
+            target: Box::new(lower(node.child_by_field_name("target")?, source, depth + 1)?),
+            member: node.child_by_field_name("member")?.utf8_text(source.as_bytes()).ok()?.to_owned(),
+        },
         "call_expression" => {
             let name = node.child_by_field_name("name")?;
             let mut cursor = node.walk();
