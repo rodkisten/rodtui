@@ -67,6 +67,12 @@ fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, d
                 });
             }
         }
+        ExpressionKind::Call { name, arguments } => {
+            if symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
+                diagnostics.push(Diagnostic { code: "E0204".into(), severity: Severity::Error, message: format!("Unknown function {name}"), span: expression.span, suggestion: None });
+            }
+            for arg in arguments { resolve(arg, symbols, diagnostics); }
+        }
         ExpressionKind::Binary { left, right, .. } => {
             resolve(left, symbols, diagnostics);
             resolve(right, symbols, diagnostics);
