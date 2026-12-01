@@ -1,6 +1,8 @@
 //! Adaptador CLI: mantém Clap e I/O fora da biblioteca RodLang.
 #[path = "lang_repl.rs"]
 mod repl;
+#[path = "lang_call.rs"]
+mod call;
 use clap::{Args, Subcommand};
 use rodlang::{check::syntax_diagnostics, diagnostic, parser::RodParser};
 use std::io::{self, IsTerminal, Read, Write};
@@ -13,6 +15,9 @@ pub struct LangArgs {
 
 #[derive(Debug, Subcommand)]
 enum LangCommand {
+    /// Invoke an exported function with signature-derived flags.
+    #[command(disable_help_flag = true)]
+    Call { target: String, #[arg(trailing_var_arg = true, allow_hyphen_values = true)] arguments: Vec<String> },
     /// Open an interactive reactive session.
     Repl { file: Option<String> },
     /// Check syntax and semantics without executing the program.
@@ -62,10 +67,11 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
     if let LangCommand::Repl { file } = &args.command {
         return repl::run(file.as_deref());
     }
+    if let LangCommand::Call { target, arguments } = &args.command { return call::run(target, arguments); }
     // O match empresta os campos do enum, sem transferir ownership.
     let file = match &args.command {
         LangCommand::Eval { file, .. } | LangCommand::Check { file, .. } | LangCommand::Ast { file } | LangCommand::Highlight { file, .. } => file,
-        LangCommand::Repl { .. } => unreachable!("handled above"),
+        LangCommand::Call { .. } | LangCommand::Repl { .. } => unreachable!("handled above"),
     };
     let source = read_source(file)?;
     // Highlighting tem seu próprio parser interno; não analisamos duas vezes.
@@ -150,7 +156,7 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
             }
             writeln!(out)?;
         }
-        LangCommand::Repl { .. } => unreachable!("handled above"),
+        LangCommand::Call { .. } | LangCommand::Repl { .. } => unreachable!("handled above"),
         LangCommand::Highlight { .. } => unreachable!("handled above"),
         LangCommand::Ast { .. } => {
             writeln!(io::stdout().lock(), "{}", tree.root_node().to_sexp())?;
