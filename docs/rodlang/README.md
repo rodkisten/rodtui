@@ -135,3 +135,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - VPS screenshot confirms compilation in 15.12s and successful absolute-path load.
 - Fixed missing :get guidance (previous patch only changed :watch); shared symbol diagnostics and command typo suggestions.
 - Added explicit Reedline Tab completion menu and Emacs binding; terminal interaction and compilation pending.
+
+### Completion regression
+
+- VPS screenshot confirms release build in 16.04s, loaded state and Tab menu opening, but no completion records after :get.
+- Replaced generic completer with explicit full-prefix suggestions and byte spans; regression test authored. Compilation and terminal validation pending.
