@@ -1403,7 +1403,11 @@ fn render_sparkline(
             .map(|a| a.iter().filter_map(Value::as_u64).collect())
             .unwrap_or_default()
     };
+    // Let Ratatui own sample placement, including clipping at the viewport edge.
     let mut widget = Sparkline::default().data(&data).style(resolved.style);
+    if node.props.get("direction").and_then(Value::as_str) == Some("right-to-left") {
+        widget = widget.direction(ratatui::widgets::RenderDirection::RightToLeft);
+    }
     if let Some(max) = node.props.get("max").and_then(Value::as_u64) {
         widget = widget.max(max);
     }

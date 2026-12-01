@@ -334,6 +334,9 @@ pub struct TabsArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct SparklineArgs {
+    /// Sample rendering direction.
+    #[arg(long, value_parser = ["left-to-right", "right-to-left"])]
+    pub direction: Option<String>,
     /// Numeric sample values (comma-separated or repeated).
     #[arg(long, value_delimiter = ',')]
     pub data: Vec<u64>,
@@ -900,6 +903,10 @@ pub fn run_tabs(args: &TabsArgs) -> io::Result<i32> {
 
 pub fn run_sparkline(args: &SparklineArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new("sparkline");
+    // Preserve the direction in the shared component document.
+    if let Some(direction) = &args.direction {
+        spec.props.insert("direction".into(), Value::String(direction.clone()));
+    }
     spec.props.insert(
         "data".into(),
         Value::Array(args.data.iter().copied().map(Value::from).collect()),

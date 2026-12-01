@@ -219,3 +219,7 @@ Gauge and LineGauge now accept fractional ratio; Gauge supports native Unicode r
 ## Native widget parity · selection and indicator colors
 
 User screenshot confirmed release build, installation, fractional gauges, tab decorations and NDJSON for 600f3a7. Added independent filled/unfilled indicator colors and tab highlight colors, and removed redundant value from ratio emission. Native rendering retained. New changes await compilation; invalid optional colors currently fall back to theme defaults. Sparkline and custom line symbols remain pending.
+
+## Native widget parity · Sparkline direction
+
+User confirmed the 8f2307c release build, colors, tabs and ratio emission. Mise shim shadowing was diagnosed; absolute installed binary works. Added Sparkline direction to CLI and shared IR using native rendering. Compilation pending; upstream documentation endpoint unavailable during this block. Custom sets and missing samples deferred until pinned API verification.
