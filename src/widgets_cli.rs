@@ -1167,7 +1167,9 @@ pub fn run_gauge(kind: &str, args: &GaugeArgs) -> io::Result<i32> {
 
     if args.use_unicode {
         if is_line {
-            return Err(invalid("--use-unicode is supported by gauge, not line-gauge"));
+            return Err(invalid(
+                "--use-unicode is supported by gauge, not line-gauge",
+            ));
         }
         spec.props.insert("use_unicode".into(), Value::Bool(true));
     }

@@ -1807,11 +1807,9 @@ fn render_gauge(
         .get("filled_style")
         .map(|value| rich_style_from_value(value, resolved, support))
         .unwrap_or_default();
-    filled_style = filled_style.fg(
-        widget_color(node, "filled_color", resolved, support)
-            .or(filled_style.fg)
-            .unwrap_or(resolved.theme.primary),
-    );
+    filled_style = filled_style.fg(widget_color(node, "filled_color", resolved, support)
+        .or(filled_style.fg)
+        .unwrap_or(resolved.theme.primary));
     if let Some(color) = widget_color(node, "filled_bg", resolved, support) {
         filled_style = filled_style.bg(color);
     }
@@ -1829,7 +1827,8 @@ fn render_gauge(
 
     if let Some(value) = node.props.get("label_rich") {
         widget = widget.label(rich_span_from_value(value, resolved, support));
-    } else if let Some(label) = resolve_prop_text(node, "label", rt).filter(|label| !label.is_empty())
+    } else if let Some(label) =
+        resolve_prop_text(node, "label", rt).filter(|label| !label.is_empty())
     {
         widget = widget.label(label);
     }
@@ -1859,11 +1858,9 @@ fn render_line_gauge(
         .get("filled_style")
         .map(|value| rich_style_from_value(value, resolved, support))
         .unwrap_or_default();
-    filled_style = filled_style.fg(
-        widget_color(node, "filled_color", resolved, support)
-            .or(filled_style.fg)
-            .unwrap_or(resolved.theme.primary),
-    );
+    filled_style = filled_style.fg(widget_color(node, "filled_color", resolved, support)
+        .or(filled_style.fg)
+        .unwrap_or(resolved.theme.primary));
     if let Some(color) = widget_color(node, "filled_bg", resolved, support) {
         filled_style = filled_style.bg(color);
     }
@@ -1888,7 +1885,8 @@ fn render_line_gauge(
 
     if let Some(value) = node.props.get("label_rich") {
         widget = widget.label(rich_line_from_value(value, resolved, support));
-    } else if let Some(label) = resolve_prop_text(node, "label", rt).filter(|label| !label.is_empty())
+    } else if let Some(label) =
+        resolve_prop_text(node, "label", rt).filter(|label| !label.is_empty())
     {
         widget = widget.label(label);
     }
@@ -3193,14 +3191,10 @@ fn render_tabs(
         .map(|value| rich_style_from_value(value, resolved, support))
         .unwrap_or_else(|| {
             Style::default()
-                .fg(
-                    widget_color(node, "highlight_fg", resolved, support)
-                        .unwrap_or(resolved.theme.selected_fg),
-                )
-                .bg(
-                    widget_color(node, "highlight_bg", resolved, support)
-                        .unwrap_or(resolved.theme.selected_bg),
-                )
+                .fg(widget_color(node, "highlight_fg", resolved, support)
+                    .unwrap_or(resolved.theme.selected_fg))
+                .bg(widget_color(node, "highlight_bg", resolved, support)
+                    .unwrap_or(resolved.theme.selected_bg))
                 .add_modifier(Modifier::BOLD)
         });
 
