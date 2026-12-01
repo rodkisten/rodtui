@@ -20,6 +20,8 @@ pub fn analyze(program: &Program) -> Vec<Diagnostic> {
     let functions: BTreeMap<_, _> = program.declarations.iter().filter_map(|d| Some((d.name.as_deref()?, d.function.as_ref()?))).collect();
     let mut expressions = BTreeMap::new();
     for declaration in &program.declarations {
+        // Configuração de recursos não é estado global.
+        if declaration.kind == crate::ast::DeclarationKind::Resource { continue; }
         if let (Some(name), Some(expression)) = (&declaration.name, &declaration.expression) {
             expressions.entry(name.as_str()).or_insert(expression);
         }
@@ -46,6 +48,8 @@ pub fn analyze(program: &Program) -> Vec<Diagnostic> {
     }
     // Cada função possui um mapa local independente dos símbolos globais.
     for declaration in &program.declarations {
+        // Configuração de recursos não é estado global.
+        if declaration.kind == crate::ast::DeclarationKind::Resource { continue; }
         let Some(function) = &declaration.function else { continue; };
         let mut locals = BTreeMap::new();
         for parameter in &function.parameters {
