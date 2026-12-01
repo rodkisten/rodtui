@@ -250,3 +250,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Incremental NDJSON input, per-record output flush, 8 MiB record limit, filter/map pipeline validation, shared stream flag and regression test authored.
 - [ ] Compile/test/Clippy, live pipe verification, streaming take/skip/reduce, nested expression budgets, cancellation and benchmarks.
+
+### Watermill — 2026-12-01
+
+- [x] Borrowed streaming stage plan, independent take/skip counters, early termination, direct record evaluation and regression test authored.
+- [ ] Compile/test/Clippy, live pipe checks, streaming reductions/windows and resource budgets.
