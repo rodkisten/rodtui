@@ -174,3 +174,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Local name resolution and typo suggestions (E0205); reject global capture in function bodies.
 - [x] Regression tests authored for contracts and local scopes.
 - [ ] Regenerate grammar and execute tests/Clippy; unannotated return inference and CLI call static preflight remain pending.
+
+### Data Circus design — 2026-12-01
+
+- [x] Documented AWK-inspired streaming and jq/yq-style structured processing proposal in [data-processing.md](data-processing.md).
+- [ ] Implement structured values, shared codecs/jaq adapter, typed pipelines, record streaming and reactive integration. Existing Magic Hat validation and module work remain pending.
