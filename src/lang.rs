@@ -22,6 +22,15 @@ enum LangCommand {
         #[arg(long)]
         no_color: bool,
     },
+    /// Evaluate global state and derived expressions as JSON.
+    Eval {
+        file: String,
+        /// Return only the named global value.
+        #[arg(long)]
+        symbol: Option<String>,
+        #[arg(long)]
+        no_color: bool,
+    },
     /// Inspect the concrete syntax tree (CST).
     Ast { file: String },
     /// Highlight RodLang source using the Circus palette.
@@ -48,7 +57,7 @@ fn read_source(file: &str) -> io::Result<String> {
 pub fn run(args: &LangArgs) -> io::Result<i32> {
     // O match empresta os campos do enum, sem transferir ownership.
     let file = match &args.command {
-        LangCommand::Check { file, .. } | LangCommand::Ast { file } | LangCommand::Highlight { file, .. } => file,
+        LangCommand::Eval { file, .. } | LangCommand::Check { file, .. } | LangCommand::Ast { file } | LangCommand::Highlight { file, .. } => file,
     };
     let source = read_source(file)?;
     // Highlighting tem seu próprio parser interno; não analisamos duas vezes.
@@ -63,7 +72,7 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
     let tree = parser.parse(&source).ok_or_else(|| io::Error::other("Parsing failed"))?;
     let mut diagnostics = syntax_diagnostics(&tree, &source);
     // Só analisamos semântica quando a sintaxe está íntegra.
-    if matches!(&args.command, LangCommand::Check { .. }) && !tree.root_node().has_error() {
+    if matches!(&args.command, LangCommand::Check { .. } | LangCommand::Eval { .. }) && !tree.root_node().has_error() {
         let program = rodlang::ast::Program::lower(&tree, &source)
             .ok_or_else(|| io::Error::other("Could not lower syntax tree"))?;
         diagnostics.extend(rodlang::semantic::analyze(&program));
@@ -89,6 +98,49 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
                     writeln!(out, "RodLang: check OK")?;
                 }
             }
+        }
+        LangCommand::Eval { symbol, no_color, .. } => {
+            // Não avaliamos programas que falharam na análise estática.
+            if status != 0 {
+                let stderr = io::stderr();
+                let color = !no_color && stderr.is_terminal() && std::env::var_os("NO_COLOR").is_none();
+                let mut out = stderr.lock();
+                for item in &diagnostics {
+                    diagnostic::render(item, file, &source, &mut out, color)?;
+                }
+                return Ok(1);
+            }
+            let program = rodlang::ast::Program::lower(&tree, &source)
+                .ok_or_else(|| io::Error::other("Could not lower syntax tree"))?;
+            let values = match rodlang::eval::evaluate_globals(&program) {
+                Ok(values) => values,
+                Err(error) => {
+                    use rodlang::eval::EvalError;
+                    let (code, message) = match error {
+                        EvalError::DivisionByZero => ("E0401", "Division by zero"),
+                        EvalError::Overflow => ("E0402", "Numeric overflow"),
+                        EvalError::InvalidOperands => ("E0403", "Invalid operands"),
+                        EvalError::InvalidString => ("E0404", "Invalid string escape"),
+                        EvalError::UnknownReference(_) | EvalError::UnresolvedDependencies =>
+                            ("E0405", "Unresolved dependencies"),
+                    };
+                    writeln!(io::stderr().lock(), "[{code}] Error: {message}")?;
+                    return Ok(1);
+                }
+            };
+            // Selecionamos o valor antes de escrever para não produzir JSON parcial
+            // quando o símbolo solicitado não existe.
+            let mut out = io::stdout().lock();
+            if let Some(name) = symbol {
+                let Some(value) = values.get(name) else {
+                    writeln!(io::stderr().lock(), "[E0406] Error: Unknown symbol {name}")?;
+                    return Ok(1);
+                };
+                serde_json::to_writer_pretty(&mut out, value).map_err(io::Error::other)?;
+            } else {
+                serde_json::to_writer_pretty(&mut out, &values).map_err(io::Error::other)?;
+            }
+            writeln!(out)?;
         }
         LangCommand::Highlight { .. } => unreachable!("handled above"),
         LangCommand::Ast { .. } => {
