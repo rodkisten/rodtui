@@ -9,6 +9,8 @@ pub enum Type {
     String,
     Bool,
     Null,
+    Array,
+    Object,
     Unknown,
 }
 
@@ -83,6 +85,14 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
         ExpressionKind::Null => Type::Null,
         ExpressionKind::Identifier(name) => types.get(name.as_str()).copied().unwrap_or(Type::Unknown),
         ExpressionKind::Reference(name) => types.get(name.as_str()).copied().unwrap_or(Type::Unknown),
+        ExpressionKind::Array(items) => { for item in items { infer(item, types, functions, diagnostics); } Type::Array }
+        ExpressionKind::Object(pairs) => { for (_, item) in pairs { infer(item, types, functions, diagnostics); } Type::Object }
+        ExpressionKind::Index { target, index } => {
+            infer(target, types, functions, diagnostics);
+            infer(index, types, functions, diagnostics);
+            Type::Unknown
+        }
+        ExpressionKind::Member { target, .. } => { infer(target, types, functions, diagnostics); Type::Unknown }
         ExpressionKind::Call { name, arguments } => {
             let actual: Vec<_> = arguments.iter().map(|arg| infer(arg, types, functions, diagnostics)).collect();
             let Some(signature) = functions.get(name.as_str()) else { return Type::Unknown; };
