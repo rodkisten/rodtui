@@ -260,3 +260,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Streaming terminal count/sum/avg, running scan_count/scan_sum/scan_avg, terminal plan validation, EOF/early termination finalization, regression tests authored.
 - [ ] Compile/test/Clippy, allocation optimization, windows, benchmarks and streaming CSV/text.
+
+### Sliding Carousel — 2026-12-01
+
+- [x] Bounded sliding window stage, full-window emission, VecDeque storage and moving-average regression test authored.
+- [ ] Compile/test/Clippy, byte budgets, partial/tumbling/time windows, optimized rolling aggregates and benchmarks.
