@@ -545,12 +545,22 @@ pub struct CalendarArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct CanvasArgs {
-    /// Declarative shape JSON objects (repeatable), e.g. '{"type":"circle","x":50,"y":50,"radius":20}'.
-    #[arg(long = "shape", value_name = "JSON")]
+    /// Declarative shape JSON objects. Repeat for multiple shapes.
+    #[arg(long = "shape-json", visible_alias = "shape", action = clap::ArgAction::Append, value_name = "JSON")]
     pub shapes: Vec<String>,
-    /// Marker mode: braille, dot, block, bar.
-    #[arg(long, default_value = "braille")]
+    /// Canvas marker resolution.
+    #[arg(
+        long,
+        default_value = "braille",
+        value_parser = ["dot", "block", "bar", "braille", "half-block", "quadrant", "sextant", "octant"]
+    )]
     pub marker: String,
+    /// Background color or semantic token for the whole canvas.
+    #[arg(long)]
+    pub background_color: Option<String>,
+    /// Default resolution for map shapes.
+    #[arg(long, default_value = "high", value_parser = ["low", "high"])]
+    pub map_resolution: String,
     /// X bounds as MIN,MAX.
     #[arg(long, default_value = "0,100")]
     pub x_bounds: String,
@@ -1290,14 +1300,19 @@ pub fn run_calendar(args: &CalendarArgs) -> io::Result<i32> {
 pub fn run_canvas(args: &CanvasArgs) -> io::Result<i32> {
     let mut shapes = Vec::new();
     for raw in &args.shapes {
-        let val: Value = serde_json::from_str(raw)
-            .map_err(|e| invalid(format!("invalid canvas shape JSON: {e}")))?;
-        shapes.push(val);
+        shapes.push(parse_json_object(raw, "--shape-json")?);
     }
     let mut spec = ComponentSpec::new("canvas");
     spec.props.insert("shapes".into(), Value::Array(shapes));
-    spec.props
-        .insert("marker".into(), Value::String(args.marker.clone()));
+    spec.props.insert("marker".into(), Value::String(args.marker.clone()));
+    spec.props.insert(
+        "map_resolution".into(),
+        Value::String(args.map_resolution.clone()),
+    );
+    if let Some(color) = &args.background_color {
+        spec.props
+            .insert("background_color".into(), Value::String(color.clone()));
+    }
     spec.props
         .insert("x_bounds".into(), parse_f64_pair(&args.x_bounds)?);
     spec.props
@@ -1305,7 +1320,6 @@ pub fn run_canvas(args: &CanvasArgs) -> io::Result<i32> {
     apply_common(&mut spec, &args.style, &args.layout)?;
     finish_component(spec, &args.mode, None, None)
 }
-
 pub fn run_scrollbar(args: &ScrollbarArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new("scrollbar");
     spec.props.insert(

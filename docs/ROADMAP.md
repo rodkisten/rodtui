@@ -21,3 +21,8 @@ Each milestone must include JSON/YAML parity, educational English Rust comments,
 ## Motion dependency decision
 
 TachyonFX is the selected animation library, subject to compatibility with pinned Ratatui and MSRV. Integrate in the motion milestone, not in widget parity.
+
+## Consumer validation targets
+
+- **rodlog diagnostics:** reproduce diagnostic cards from shared primitives rather than bespoke layout code. Required building blocks include block/card chrome, badge, rich text spans, suggestion rows, output regions, separators, status/footer rows, scrolling, compact responsive density, and expandable details.
+- **rodtui itself:** every native widget parity block must ship a static kitchen sink and a declarative JSON/YAML example before being considered covered.

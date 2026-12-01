@@ -19,7 +19,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         calendar::{CalendarEventStore, Monthly},
-        canvas::{Canvas, Circle, Line as CanvasLine, Map, MapResolution, Points, Rectangle},
+        canvas::{Canvas, Circle, FilledLine, Line as CanvasLine, Map, MapResolution, Points, Rectangle},
         Axis, Bar, BarChart, BarGroup, Block, Borders, Chart, Clear, Dataset, Fill, Gauge,
         GraphType, LegendPosition, LineGauge, List, ListItem, ListState, Paragraph, Row, Scrollbar,
         ScrollbarOrientation, ScrollbarState, Sparkline, Table, TableState, Tabs, Wrap,
@@ -1595,7 +1595,7 @@ fn render_bar_chart(
     }
     frame.render_widget(chart, area);
 }
-fn chart_marker(raw: Option<&str>) -> Marker {
+fn native_marker(raw: Option<&str>) -> Marker {
     match raw.unwrap_or("braille") {
         "dot" => Marker::Dot,
         "block" => Marker::Block,
@@ -1712,7 +1712,7 @@ fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolve
                         Some("area") => GraphType::Area,
                         _ => GraphType::Line,
                     };
-                    let marker = chart_marker(dataset.get("marker").and_then(Value::as_str));
+                    let marker = native_marker(dataset.get("marker").and_then(Value::as_str));
                     let color = dataset
                         .get("color")
                         .and_then(Value::as_str)
@@ -1871,12 +1871,7 @@ fn render_canvas(
 ) {
     let x_bounds = parse_bounds_pair(node.props.get("x_bounds"), [0.0, 100.0]);
     let y_bounds = parse_bounds_pair(node.props.get("y_bounds"), [0.0, 100.0]);
-    let marker = match prop_str(node, "marker").as_deref() {
-        Some("dot") => Marker::Dot,
-        Some("block") => Marker::Block,
-        Some("bar") => Marker::Bar,
-        _ => Marker::Braille,
-    };
+    let marker = native_marker(node.props.get("marker").and_then(Value::as_str));
     let shapes = node
         .props
         .get("shapes")
@@ -1884,98 +1879,145 @@ fn render_canvas(
         .cloned()
         .unwrap_or_default();
     let theme = resolved.theme;
+    let default_map_resolution = match node.props.get("map_resolution").and_then(Value::as_str) {
+        Some("low") => MapResolution::Low,
+        _ => MapResolution::High,
+    };
+    let background = node
+        .props
+        .get("background_color")
+        .and_then(Value::as_str)
+        .and_then(|raw| resolve_color(raw, theme, ColorSupport::TrueColor).ok());
 
-    let canvas = Canvas::default()
+    // Sort by an optional numeric layer while preserving input order within each layer.
+    // Context::layer() is native Ratatui behavior, not a RodTUI compositor.
+    let mut indexed_shapes: Vec<(usize, i64, Value)> = shapes
+        .into_iter()
+        .enumerate()
+        .map(|(index, shape)| {
+            let layer = shape.get("layer").and_then(Value::as_i64).unwrap_or(0);
+            (index, layer, shape)
+        })
+        .collect();
+    indexed_shapes.sort_by_key(|(index, layer, _)| (*layer, *index));
+
+    let paint = move |ctx: &mut ratatui::widgets::canvas::Context<'_>| {
+        let mut active_layer: Option<i64> = None;
+        let mut active_marker = marker;
+        for (_, layer, shape) in &indexed_shapes {
+            if active_layer.is_some_and(|current| current != *layer) {
+                ctx.layer();
+            }
+            active_layer = Some(*layer);
+
+            let requested_marker = shape
+                .get("marker")
+                .and_then(Value::as_str)
+                .map(|raw| native_marker(Some(raw)))
+                .unwrap_or(marker);
+            if requested_marker != active_marker {
+                ctx.marker(requested_marker);
+                active_marker = requested_marker;
+            }
+
+            let kind = shape.get("type").and_then(Value::as_str).unwrap_or("");
+            let color = shape
+                .get("color")
+                .and_then(Value::as_str)
+                .and_then(|raw| resolve_color(raw, theme, ColorSupport::TrueColor).ok())
+                .unwrap_or(theme.primary);
+            match kind {
+                "line" => {
+                    ctx.draw(&CanvasLine {
+                        x1: shape.get("x1").and_then(Value::as_f64).unwrap_or(0.0),
+                        y1: shape.get("y1").and_then(Value::as_f64).unwrap_or(0.0),
+                        x2: shape.get("x2").and_then(Value::as_f64).unwrap_or(0.0),
+                        y2: shape.get("y2").and_then(Value::as_f64).unwrap_or(0.0),
+                        color,
+                    });
+                }
+                "filled-line" | "filled_line" | "area-line" => {
+                    ctx.draw(&FilledLine {
+                        x1: shape.get("x1").and_then(Value::as_f64).unwrap_or(0.0),
+                        y1: shape.get("y1").and_then(Value::as_f64).unwrap_or(0.0),
+                        x2: shape.get("x2").and_then(Value::as_f64).unwrap_or(0.0),
+                        y2: shape.get("y2").and_then(Value::as_f64).unwrap_or(0.0),
+                        fill_to_y: shape.get("fill_to_y").and_then(Value::as_f64).unwrap_or(0.0),
+                        color,
+                    });
+                }
+                "rectangle" | "rect" => {
+                    ctx.draw(&Rectangle {
+                        x: shape.get("x").and_then(Value::as_f64).unwrap_or(0.0),
+                        y: shape.get("y").and_then(Value::as_f64).unwrap_or(0.0),
+                        width: shape.get("width").and_then(Value::as_f64).unwrap_or(10.0),
+                        height: shape.get("height").and_then(Value::as_f64).unwrap_or(10.0),
+                        color,
+                    });
+                }
+                "circle" => {
+                    ctx.draw(&Circle {
+                        x: shape.get("x").and_then(Value::as_f64).unwrap_or(50.0),
+                        y: shape.get("y").and_then(Value::as_f64).unwrap_or(50.0),
+                        radius: shape.get("radius").and_then(Value::as_f64).unwrap_or(10.0),
+                        color,
+                    });
+                }
+                "points" => {
+                    let coords: Vec<(f64, f64)> = shape
+                        .get("coords")
+                        .and_then(Value::as_array)
+                        .map(|values| {
+                            values
+                                .iter()
+                                .filter_map(|point| {
+                                    let pair = point.as_array()?;
+                                    Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    ctx.draw(&Points { coords: &coords, color });
+                }
+                "label" | "text" => {
+                    let x = shape.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                    let y = shape.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                    let text = shape.get("text").and_then(Value::as_str).unwrap_or("").to_owned();
+                    let mut style = Style::default().fg(color);
+                    if shape.get("bold").and_then(Value::as_bool).unwrap_or(false) {
+                        style = style.add_modifier(Modifier::BOLD);
+                    }
+                    if shape.get("italic").and_then(Value::as_bool).unwrap_or(false) {
+                        style = style.add_modifier(Modifier::ITALIC);
+                    }
+                    if shape.get("underline").and_then(Value::as_bool).unwrap_or(false) {
+                        style = style.add_modifier(Modifier::UNDERLINED);
+                    }
+                    ctx.print(x, y, Span::styled(text, style));
+                }
+                "map" => {
+                    let resolution = match shape.get("resolution").and_then(Value::as_str) {
+                        Some("low") => MapResolution::Low,
+                        Some("high") => MapResolution::High,
+                        _ => default_map_resolution,
+                    };
+                    ctx.draw(&Map { resolution, color });
+                }
+                _ => {}
+            }
+        }
+    };
+
+    let mut canvas = Canvas::default()
         .marker(marker)
         .x_bounds(x_bounds)
         .y_bounds(y_bounds)
-        .paint(move |ctx| {
-            for shape in &shapes {
-                let kind = shape.get("type").and_then(Value::as_str).unwrap_or("");
-                let color = shape
-                    .get("color")
-                    .and_then(Value::as_str)
-                    .and_then(|c| resolve_color(c, theme, ColorSupport::TrueColor).ok())
-                    .unwrap_or(theme.primary);
-                match kind {
-                    "line" => {
-                        let x1 = shape.get("x1").and_then(Value::as_f64).unwrap_or(0.0);
-                        let y1 = shape.get("y1").and_then(Value::as_f64).unwrap_or(0.0);
-                        let x2 = shape.get("x2").and_then(Value::as_f64).unwrap_or(0.0);
-                        let y2 = shape.get("y2").and_then(Value::as_f64).unwrap_or(0.0);
-                        ctx.draw(&CanvasLine {
-                            x1,
-                            y1,
-                            x2,
-                            y2,
-                            color,
-                        });
-                    }
-                    "rectangle" | "rect" => {
-                        let x = shape.get("x").and_then(Value::as_f64).unwrap_or(0.0);
-                        let y = shape.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-                        let width = shape.get("width").and_then(Value::as_f64).unwrap_or(10.0);
-                        let height = shape.get("height").and_then(Value::as_f64).unwrap_or(10.0);
-                        ctx.draw(&Rectangle {
-                            x,
-                            y,
-                            width,
-                            height,
-                            color,
-                        });
-                    }
-                    "circle" => {
-                        let x = shape.get("x").and_then(Value::as_f64).unwrap_or(50.0);
-                        let y = shape.get("y").and_then(Value::as_f64).unwrap_or(50.0);
-                        let radius = shape.get("radius").and_then(Value::as_f64).unwrap_or(10.0);
-                        ctx.draw(&Circle {
-                            x,
-                            y,
-                            radius,
-                            color,
-                        });
-                    }
-                    "points" => {
-                        let coords: Vec<(f64, f64)> = shape
-                            .get("coords")
-                            .and_then(Value::as_array)
-                            .map(|arr| {
-                                arr.iter()
-                                    .filter_map(|p| {
-                                        let a = p.as_array()?;
-                                        Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        ctx.draw(&Points {
-                            coords: &coords,
-                            color,
-                        });
-                    }
-                    "label" => {
-                        let x = shape.get("x").and_then(Value::as_f64).unwrap_or(0.0);
-                        let y = shape.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-                        let text = shape
-                            .get("text")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        ctx.print(x, y, Span::styled(text, Style::default().fg(color)));
-                    }
-                    "map" => {
-                        ctx.draw(&Map {
-                            resolution: MapResolution::Low,
-                            color,
-                        });
-                    }
-                    _ => {}
-                }
-            }
-        });
+        .paint(paint);
+    if let Some(background) = background {
+        canvas = canvas.background_color(background);
+    }
     frame.render_widget(canvas, area);
 }
-
 fn parse_bounds_pair(val: Option<&Value>, default: [f64; 2]) -> [f64; 2] {
     if let Some(arr) = val.and_then(Value::as_array) {
         if arr.len() >= 2 {

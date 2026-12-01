@@ -1,6 +1,6 @@
 # Ratatui parity
 
-Pinned dependency: Ratatui 0.30.0. Functional parity is a goal, not a completed claim.
+Pinned dependency: Ratatui 0.30.2 (exact Cargo pin). Functional parity is a goal, not a completed claim.
 
 | Area | Status |
 |---|---|
@@ -12,6 +12,7 @@ Pinned dependency: Ratatui 0.30.0. Functional parity is a goal, not a completed 
 | LineGauge | Ratio, filled/unfilled styles and symbols exposed; label styling audit pending |
 | BarChart | Native Bar/BarGroup rendering, groups, gaps, direction, bar sets, global styles and per-bar text/styles exposed; fine-grained Line styling audit pending |
 | Chart/Dataset/Axis | Multiple datasets, line/scatter/bar/area, fill baseline, all current markers, colors, bounds, labels/alignment, legend positions and legend constraints exposed; rich Line styling remains pending |
+| Canvas | Native line, FilledLine, rectangle, circle, points, labels, maps, layers, background color, map resolution and all 0.30.2 marker families exposed; custom Shape trait remains Rust-SDK-only by design |
 | Widget options, styles, text spans, stateful rendering, buffers, backend capabilities | Detailed per-option inventory pending |
 
 Next: audit the pinned API against CLI, JSON, YAML and SDK, recording missing options and test evidence. Layout extensions are not native Ratatui features. See [roadmap](../ROADMAP.md).
