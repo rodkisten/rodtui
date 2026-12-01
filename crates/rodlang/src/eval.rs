@@ -128,6 +128,9 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
                 return Ok(Value::Array(output));
             }
             let args = arguments.iter().map(|arg| evaluate_in(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
+            if crate::collection::arity(name).is_some() {
+                return crate::collection::call(name, args);
+            }
             if matches!(name.as_str(), "jq" | "jq_all") {
                 return crate::query::call(name, &args).map_err(EvalError::InvalidCall);
             }
@@ -183,7 +186,7 @@ fn compare(op: BinaryOperator, left: &Value, right: &Value) -> Result<Value, Eva
     }))
 }
 
-fn arithmetic(op: BinaryOperator, left: Value, right: Value) -> Result<Value, EvalError> {
+pub(crate) fn arithmetic(op: BinaryOperator, left: Value, right: Value) -> Result<Value, EvalError> {
     use BinaryOperator::*;
     match (left, right) {
         (Value::String(mut a), Value::String(b)) if op == Add => { a.push_str(&b); Ok(Value::String(a)) }
