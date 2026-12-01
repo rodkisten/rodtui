@@ -128,6 +128,14 @@ mod tests {
     }
 
     #[test]
+    fn collection_predicate_tracks_external_state() {
+        let mut store = store("#state { minimum = 2 }\n#derive result = [{count: 1}, {count: 3}] |> filter(.count >= $minimum) |> map(.count)");
+        assert_eq!(store.values()["result"], Value::Array(vec![Value::Int(3)]));
+        store.set("minimum", Value::Int(1)).unwrap();
+        assert_eq!(store.values()["result"], Value::Array(vec![Value::Int(1), Value::Int(3)]));
+    }
+
+    #[test]
     fn updates_only_changed_dependencies() {
         let mut store = store("#state { count = 2 }\n#derive doubled = $count * 2\n#derive total = $doubled + 1\n#derive other = 42");
         assert_eq!(store.set("count", Value::Int(3)).unwrap(), vec!["count", "doubled", "total"]);
