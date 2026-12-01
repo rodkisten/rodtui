@@ -69,6 +69,14 @@ impl Store {
         &self.values
     }
 
+    /// Inspeciona dependências diretas sem expor o grafo interno.
+    pub fn dependencies(&self, name: &str) -> Option<Vec<&str>> {
+        self.values.get(name)?;
+        Some(self.dependents.iter()
+            .filter(|(_, children)| children.contains(name))
+            .map(|(parent, _)| parent.as_str()).collect())
+    }
+
     /// Retorna os nomes cujos valores realmente mudaram.
     /// A cópia temporária permite rollback integral em caso de erro.
     pub fn set(&mut self, name: &str, value: Value) -> Result<Vec<String>, StoreError> {
