@@ -179,3 +179,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Documented AWK-inspired streaming and jq/yq-style structured processing proposal in [data-processing.md](data-processing.md).
 - [ ] Implement structured values, shared codecs/jaq adapter, typed pipelines, record streaming and reactive integration. Existing Magic Hat validation and module work remain pending.
+
+### Treasure Chest foundation — 2026-12-01
+
+- [x] Recursive array/object runtime values, shared JSON conversion, nested finite-number validation and regression tests authored.
+- [x] REPL JSON input accepts collections; store validates nested floats.
+- [ ] Collection literal grammar, static collection types, typed function arguments, ordered insertion semantics and codec CLI remain pending. Objects currently use BTreeMap (sorted keys). Build/tests not yet executed.
