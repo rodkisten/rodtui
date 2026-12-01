@@ -241,6 +241,8 @@ pub(crate) fn arithmetic(op: BinaryOperator, left: Value, right: Value) -> Resul
 pub fn evaluate_globals(program: &Program) -> Result<BTreeMap<String, Value>, EvalError> {
     let mut pending = BTreeMap::new();
     for declaration in &program.declarations {
+        // Configuração de recursos não é estado global.
+        if declaration.kind == crate::ast::DeclarationKind::Resource { continue; }
         if let (Some(name), Some(expression)) = (&declaration.name, &declaration.expression) {
             pending.insert(name.as_str(), expression);
         }
