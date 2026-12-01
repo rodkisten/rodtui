@@ -205,3 +205,110 @@ the report, not a secret deliberately interpolated into visible UI copy.
 **Next:** Generate a first-class flow JSON Schema from the component registry,
 then add structured menu items and grouped/disabled choices as the next full
 component vertical slice.
+
+## 2026-11-30 · Initial layout milestone
+
+Implemented: native constraints and Flex, responsive grid and auto rows, text overflow, cross-axis alignment, independent gaps, initial intrinsic sizing, weighted grow/shrink/basis, horizontal wrapping and cell aspect ratios. User visually validated alignment, intrinsic sizing and weighted flex. The wrapping commit initially failed compilation (E0609); the validation was moved to LayoutProps in 7e57e77. Rebuild and visual confirmation remain pending. Do not merge before green checks. Layout maintenance only: vertical wrap, auto wrapped height, parent sizes, grapheme handling and complex intrinsic sizing are deferred unless needed to fix a real defect.
+
+Next: [post-layout roadmap](ROADMAP.md). No new compilation performed in this documentation block.
+
+## 2026-11-30 · Native widget options, first slice
+
+Gauge and LineGauge now accept fractional ratio; Gauge supports native Unicode rendering. Tabs accepts native divider and left/right padding. Shared IR retains options. TachyonFX selected for future motion work. Compilation and kitchen sink verification pending. Sparkline and independent styles remain next.
+
+## Native widget parity · selection and indicator colors
+
+User screenshot confirmed release build, installation, fractional gauges, tab decorations and NDJSON for 600f3a7. Added independent filled/unfilled indicator colors and tab highlight colors, and removed redundant value from ratio emission. Native rendering retained. New changes await compilation; invalid optional colors currently fall back to theme defaults. Sparkline and custom line symbols remain pending.
+
+## Native widget parity · Sparkline direction
+
+User confirmed the 8f2307c release build, colors, tabs and ratio emission. Mise shim shadowing was diagnosed; absolute installed binary works. Added Sparkline direction to CLI and shared IR using native rendering. Compilation pending; upstream documentation endpoint unavailable during this block. Custom sets and missing samples deferred until pinned API verification.
+
+## 2026-11-30 · Sparkline gaps and LineGauge symbols
+
+User validation confirmed the release build and right-to-left Sparkline rendering from commit 7afaf56. This block adds native Sparkline absent samples, absent symbol/style, three-level and nine-level bar sets, plus native LineGauge filled/unfilled symbols. The CLI keeps the existing numeric `--data` surface and adds repeatable `--sample VALUE|null` for nullable data. Ratatui remains responsible for rendering. Compilation and visual verification of this block are pending.
+
+## 2026-11-30 · Sparkline CSV samples
+
+User validation confirmed native absent samples and LineGauge symbols from commit 76d9406. The preferred nullable-series CLI is now `--samples 1,3,null,0,7`, using Clap's comma delimiter. The singular `--sample` remains a visible alias and may still be repeated, so existing scripts keep working. The older numeric-only `--data` contract is unchanged.
+
+
+## 2026-12-01 · Sparkline CSV validation
+
+Validated on a real mobile SSH terminal after commit de80300. The full local update script completed successfully: tests passed, `cargo check` passed, the release profile compiled, and the binary was installed to `~/.local/bin/rodtui`. The Sparkline kitchen sink rendered nullable samples distinctly, including the configured absent symbol/color, native bar set, right-to-left direction, and the LineGauge symbol customization. NDJSON emission preserved `null`, `bar_set`, and `absent_symbol`.
+
+The preferred nullable series syntax remains `--samples 1,3,null,0,7,4`; the singular `--sample` alias is retained for compatibility.
+
+## 2026-12-01 · Native BarChart groups and per-bar styling
+
+Expanded BarChart parity using Ratatui's native Bar, BarGroup, and BarChart APIs. The CLI now prefers CSV for simple bars via `--bars A:1,B:2` while preserving `--bar` as a visible alias. Native group gap, bar symbol sets, grouped datasets, global bar/value/label colors, rich per-bar text/styles, and rich group JSON are represented in the shared IR. Existing flat `bars` documents remain valid as an unlabeled first group. Compilation and terminal validation of this block are pending.
+
+## 2026-12-01 · BarChart validated and Chart parity expanded
+
+User validation confirmed the native BarChart block on a real mobile SSH terminal: local tests/check/release installation passed, CSV bars rendered, BarGroup labels/gaps rendered, rich per-bar colors/text rendered, and NDJSON preserved grouped data. Chart now exposes multiple datasets, preferred CSV point input, all current native marker families including custom chars, line/scatter/bar/area graph types, area fill baseline, dataset colors, native axis labels/alignment/styles, all legend positions including hidden, and native legend visibility constraints. Automatic bounds now derive from dataset values when explicit bounds are omitted. Compilation and terminal validation of the Chart changes are pending.
+
+## 2026-12-01 · Ratatui target aligned and Canvas parity expanded
+
+The lockfile already resolved Ratatui 0.30.2 while Cargo.toml declared the compatible range starting at 0.30.0. Because current Chart and Canvas parity work relies on 0.30.2 APIs, Cargo.toml now pins `=0.30.2` and the parity documentation names that exact target. Canvas now exposes all 0.30.2 marker families, native background color, low/high map resolution, native Context layers, per-shape marker switches, FilledLine, labels with basic modifiers, and the existing line/rectangle/circle/points/map primitives. The rodlog diagnostic-card screenshot was also recorded as a consumer validation target. Compilation and visual validation of Chart and Canvas remain pending.
+
+## 2026-12-01 · Command enum size regression fixed
+
+Strict Clippy validation after the Chart/Canvas parity block reported `large_enum_variant`: `ChartArgs` had grown to at least 1160 bytes while the next-largest `Commands` payload (`ContainerArgs`) was about 856 bytes. `Commands::Chart` is now boxed. This is an internal representation change only: Clap provides `Args` and `FromArgMatches` implementations for `Box<T>`, so the `rodtui chart` CLI and dispatch contract remain unchanged. No lint suppression was added. Re-run fmt, Clippy, tests and release build to validate the fix and the pending Chart/Canvas block.
+
+## 2026-12-01 · Chart/Canvas validated; native List and Table state expanded
+
+Real mobile SSH validation confirmed the Chart and Canvas block after boxing ChartArgs: tests/check/release installation passed, multi-dataset Chart rendering worked, area/scatter overlays and legends rendered, Canvas layers/background/maps rendered, and NDJSON preserved the new properties. The octant Canvas marker displayed replacement glyphs in the tested iPhone terminal/font, so octant support is retained for parity but documented as terminal-font dependent rather than treated as a geometry failure.
+
+List now exposes Ratatui 0.30.2 direction, highlight spacing, highlight symbol, repeated highlight symbol, scroll padding and selection colors through CLI/IR. The legacy interactive Table command now exposes column spacing, native table flex, footer, selected column, Left/Right column navigation, and independent column/cell highlight colors. The declarative Table renderer now mirrors native widths, footer, column spacing, flex, row/column/cell highlight styles, selection symbol/spacing, selected column and persistent row offset. Commands::Table is boxed to keep the top-level enum compact as this surface grows. Compilation and terminal validation of this block are pending.
+
+
+## 2026-12-01 · List kitchen sink interaction corrected
+
+The first List stateful kitchen sink had mistakenly passed `--static`, so the previous screenshot validated native rendering and initial state but not keyboard interaction. The primary List example now runs through the real inline interactive runtime with a fixed five-row viewport; the multi-line example remains static on purpose for deterministic rendering coverage. No Rust runtime change was required because List was already focusable and handled navigation through the shared interactive event loop.
+
+
+## 2026-12-01 · Bottom-to-top List navigation fixed
+
+Real interactive validation exposed a runtime mismatch: Ratatui's `ListDirection::BottomToTop` reverses visual placement while RodTUI's shared event loop was still applying navigation deltas directly to logical item indices. This made Up/Down and j/k feel inverted on screen. Each focusable now stores a visual-to-logical navigation sign; bottom-to-top list/select/multi-select widgets use -1 while all other focusables use +1. A regression test covers both normal and reversed visual order. No key-specific special case or lint suppression was added.
+
+## 2026-12-01 · Calendar event styles and full Scrollbar skinning
+
+Calendar parity now exposes CalendarEventStore-backed rich events in addition to the legacy highlight-day list. Events can target an ISO date or a day in the displayed month and carry foreground/background plus bold/italic/underline/dim/reverse modifiers. Today styling can be disabled or themed independently; month, weekday, highlight, and surrounding-day colors are independently configurable. The CLI now rejects impossible reference dates rather than silently clamping day values.
+
+Scrollbar parity now exposes viewport_content_length for proportional thumbs, the native single/double symbol sets, custom begin/end/track/thumb symbols (including explicit hidden track/endcaps), and independent styles for every scrollbar part. Standalone Scrollbar remains state-driven rather than directly focusable, matching Ratatui's separation of widget and ScrollbarState. Compilation and terminal validation are pending.
+
+
+## 2026-12-01 · Calendar and Scrollbar validated on mobile terminal
+
+Real mobile SSH validation confirmed the Calendar/Scrollbar parity block. The local update completed successfully through release compilation and installation. Calendar rendered the December 2026 month header, weekday header, adjacent-month days, legacy highlighted dates, independently styled rich events, and the current/reference-day styling as configured. The second calendar variant confirmed header visibility controls.
+
+Scrollbar validation confirmed vertical and horizontal orientations, proportional thumb sizing from `viewport_length`, native symbol-set rendering, custom colors, and NDJSON preservation of `orientation`, `position`, `symbol_set`, `total`, and `viewport_length`. The standalone scrollbar remains state-driven as intended. The recurring `_termius_si_precmd: function definition file not found` message is external to RodTUI and was not changed here.
+
+## 2026-12-01 · Scrollable virtual page for interactive dashboards
+
+Mobile fullscreen validation exposed a structural viewport problem: when the iOS keyboard reduced terminal height, RodTUI recomputed the root layout directly inside the smaller frame, collapsing fixed-height dashboard panels and clipping their content instead of preserving a tall document. Interactive rendering now uses a bounded off-screen TestBackend page at the root's intrinsic height and copies a vertical slice into the real terminal frame. The page therefore retains its natural layout while the visible terminal acts as a viewport.
+
+Global page scrolling supports mouse wheel, PageUp/PageDown, Home/End, Ctrl-U/Ctrl-D, and Up/Down or j/k when the focused widget does not consume vertical navigation (or has reached its selection edge). Tabs keep Left/Right selection while Up/Down scrolls the page. An automatic native vertical scrollbar appears on the right only when the page exceeds the viewport. Mouse capture is enabled and restored by TerminalSession RAII. Allocation is bounded to four million off-screen cells. Regression tests cover scroll clamping and preservation of natural page height.
+
+
+## 2026-12-01 · Virtual page TestBackend never-type fix
+
+Local compilation of the virtual-page scrolling runtime exposed an error-type mismatch: Ratatui 0.30.2's TestBackend is infallible, so Terminal::new and Terminal::draw return Result values whose error type is the never type rather than std::io::Error. render_interactive_page now returns Buffer directly and destructures those infallible results using the same pattern already used by render_static. No unwrap, lint suppression, or synthetic error conversion was added.
+
+## 2026-12-01 · Paragraph rich lines and Block multi-title parity
+
+With formatting, Clippy, unit tests, and PTY interaction green on the previous checkpoint, the next parity block expands Ratatui Paragraph and Block primitives. Text now accepts rich Line JSON with independently styled spans, line alignment, all standard Ratatui text modifiers, native wrap trimming, and native horizontal/vertical Paragraph scroll offsets. Intrinsic-height measurement understands rich lines so virtual-page sizing remains stable.
+
+Container chrome now supports the native Block title position, multiple top/bottom titles, independently aligned rich titles, and simple title foreground/background styles while preserving the existing border-title surface. Rich title and line JSON share the same style vocabulary. Compilation and visual validation of this block are pending.
+
+## 2026-12-01 · Native Gauge labels/styles and rich Tabs parity
+
+The previous rich Text/Block checkpoint is green across formatting, Clippy, unit tests, PTY tests, and release build. Gauge/LineGauge now preserve Ratatui's native label behavior: when no label is supplied the widget renders its own percentage; supplied plain labels are no longer rewritten by RodTUI, and rich Span/Line labels are supported. Gauge style and filled bar style are now separate, while LineGauge exposes independent filled/unfilled foreground, background, and full Style JSON. LineGauge-only flags are rejected on Gauge rather than silently ignored.
+
+Tabs now accepts rich Line titles, rich Span dividers, rich Line padding, full highlight Style JSON, and native deselection through select(None). Runtime selection state tracks whether a focusable selection is active so a deselected Tabs widget remains visually deselected until Left/Right navigation activates the first/last tab. A regression test covers that transition.
+
+## 2026-12-01 · Rich ListItem and Table Row/Cell parity
+
+The rich-text vocabulary now reaches native ListItem, Row and Cell. The composable List CLI accepts repeatable `--item-json` objects with styled spans or multiple lines while retaining ListState selection, multi-select markers, direction, highlight spacing and scroll offset. Declarative Table rows may now be plain arrays or native-style row objects with `cells`, row style, explicit height, top margin and bottom margin; each cell may contain text, spans or multiple rich lines.
+
+The legacy interactive `rodtui table` selector also accepts repeatable `--row-json`. Rich rows are projected to plain text for fuzzy matching and machine-readable output, while authored Row/Cell styles render when the filter query is empty. During an active fuzzy query, match highlighting intentionally takes priority over authored span styling so matched graphemes remain unambiguous. This keeps filtering semantics and output compatibility intact without maintaining a parallel hidden data model. The preceding Gauge/Tabs checkpoint was preserved by rebasing this block onto the current branch head.

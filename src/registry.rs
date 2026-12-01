@@ -297,6 +297,10 @@ pub struct TableArgs {
     #[arg(value_name = "ROW", num_args = 0..)]
     pub rows: Vec<String>,
 
+    /// Rich native Row JSON. Repeat for styled cells, multi-line content, margins and height.
+    #[arg(long = "row-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub row_json: Vec<String>,
+
     /// Read additional rows from a delimited file; repeat for multiple files.
     #[arg(long, short = 'f', value_name = "PATH")]
     pub input_file: Vec<PathBuf>,
@@ -316,6 +320,37 @@ pub struct TableArgs {
     /// Explicit column widths in characters (comma-separated, e.g. `12,24,10`).
     #[arg(long, value_delimiter = ',')]
     pub widths: Vec<u16>,
+    /// Native spacing between columns.
+    #[arg(long, default_value_t = 2)]
+    pub column_spacing: u16,
+
+    /// Native Ratatui flex policy for extra horizontal space.
+    #[arg(long, value_parser = ["legacy", "start", "center", "end", "space-between", "space-around", "space-evenly"])]
+    pub flex: Option<String>,
+
+    /// Initial selected column; Left/Right update it interactively.
+    #[arg(long)]
+    pub selected_column: Option<usize>,
+
+    /// Optional footer row separated using --delimiter.
+    #[arg(long)]
+    pub footer: Option<String>,
+
+    /// Selected column foreground color.
+    #[arg(long)]
+    pub column_highlight_fg: Option<CliColor>,
+
+    /// Selected column background color.
+    #[arg(long)]
+    pub column_highlight_bg: Option<CliColor>,
+
+    /// Selected cell foreground color.
+    #[arg(long)]
+    pub cell_highlight_fg: Option<CliColor>,
+
+    /// Selected cell background color.
+    #[arg(long)]
+    pub cell_highlight_bg: Option<CliColor>,
 
     /// Heading shown above the table.
     #[arg(long, short, default_value = "Table")]
@@ -392,8 +427,6 @@ pub enum TableOutput {
     Csv,
     Index,
 }
-
-
 
 /// Terminal viewport behavior. Inline mode is deliberately the default.
 #[derive(Debug, Clone, Args)]

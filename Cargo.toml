@@ -8,7 +8,7 @@ license = "MIT"
 repository = "https://github.com/rodkisten/rodtui"
 
 [dependencies]
-ratatui = "0.30.0"
+ratatui = "=0.30.2"
 crossterm = "0.29"
 clap = { version = "4.5", features = ["derive"] }
 nucleo-matcher = "0.3"
@@ -20,6 +20,7 @@ jaq-core = "3.1.2"
 jaq-std = "3.0.4"
 jaq-json = "2.0.3"
 unicode-width = "0.2"
+time = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }

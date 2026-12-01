@@ -1,0 +1,29 @@
+version: 1
+type: chart
+props:
+  legend_position: top-right
+  legend_width_constraint: 40%
+  legend_height_constraint: 50%
+  x_title: time
+  y_title: percent
+  x_labels: ["0", "2", "4"]
+  y_labels: ["0", "50", "100"]
+  x_labels_align: center
+  y_labels_align: right
+  x_axis_color: muted
+  y_axis_color: muted
+  datasets:
+    - name: CPU
+      kind: line
+      marker: braille
+      color: success
+      points: [[0, 20], [1, 35], [2, 31], [3, 58], [4, 46]]
+    - name: RAM
+      kind: area
+      marker: half-block
+      color: info
+      fill_to_y: 0
+      points: [[0, 42], [1, 45], [2, 50], [3, 54], [4, 60]]
+layout:
+  width: 48
+  height: 14

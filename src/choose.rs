@@ -5,10 +5,12 @@
 
 use std::{borrow::Cow, collections::HashMap, io, process::Command};
 
+use crate::registry::{ListLayout, PreviewPosition};
 use crossterm::{
     event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
     terminal::size,
 };
+use ratatui::widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap};
 use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
     style::{Modifier, Style},
@@ -17,8 +19,6 @@ use ratatui::{
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
-use crate::registry::{ListLayout, PreviewPosition};
-use ratatui::widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap};
 
 use crate::{
     choice::{ChoiceOutcome, ChoiceState},
@@ -103,7 +103,6 @@ fn shell_escape(input: &str) -> String {
     }
 }
 
-
 pub fn choose(args: &ChooseArgs, state: ChoiceState) -> io::Result<ChooseResult> {
     if args.select_1 {
         return Ok(match state.visible_indices().len() {
@@ -134,7 +133,11 @@ fn interactive_choose(args: &ChooseArgs, state: ChoiceState) -> io::Result<Choos
 }
 
 /// Reuse an existing viewport across hierarchical menu transitions.
-pub(crate) fn choose_in_session(args: &ChooseArgs, state: ChoiceState, session: &mut TerminalSession) -> io::Result<ChooseResult> {
+pub(crate) fn choose_in_session(
+    args: &ChooseArgs,
+    state: ChoiceState,
+    session: &mut TerminalSession,
+) -> io::Result<ChooseResult> {
     choose_with_navigation(args, state, session, None)
 }
 
@@ -159,7 +162,19 @@ pub(crate) fn choose_with_navigation(
             Some(preview_cache.get_or_run(cmd, item).to_owned())
         });
         session.terminal.draw(|frame| {
-            if menu.is_some() { render(frame, args, &state, geometry, theme, &mut list_state, menu); } else { render_choose(frame, args, &state, geometry, theme, &mut list_state, preview_text.as_deref()); }
+            if menu.is_some() {
+                render(frame, args, &state, geometry, theme, &mut list_state, menu);
+            } else {
+                render_choose(
+                    frame,
+                    args,
+                    &state,
+                    geometry,
+                    theme,
+                    &mut list_state,
+                    preview_text.as_deref(),
+                );
+            }
         })?;
 
         match event::read()? {
@@ -172,12 +187,20 @@ pub(crate) fn choose_with_navigation(
                     KeyCode::Up => state.previous(),
                     KeyCode::Left if menu.is_some() => return Ok(ChooseResult::Back),
                     KeyCode::Right if menu.is_some() => {
-                        if let Some(outcome) = state.accept().filter(|outcome| menu.is_none_or(|rows| !rows[outcome.selected[0].original_index].disabled)) {
+                        if let Some(outcome) = state.accept().filter(|outcome| {
+                            menu.is_none_or(|rows| {
+                                !rows[outcome.selected[0].original_index].disabled
+                            })
+                        }) {
                             return Ok(ChooseResult::Accepted(outcome));
                         }
                     }
-                    KeyCode::Enter if menu.is_some() && state.visible_indices().is_empty() => {},
-                    KeyCode::Enter if menu.is_some() && state.accept().is_some_and(|outcome| menu.unwrap()[outcome.selected[0].original_index].disabled) => {},
+                    KeyCode::Enter if menu.is_some() && state.visible_indices().is_empty() => {}
+                    KeyCode::Enter
+                        if menu.is_some()
+                            && state.accept().is_some_and(|outcome| {
+                                menu.unwrap()[outcome.selected[0].original_index].disabled
+                            }) => {}
                     KeyCode::Enter => {
                         return Ok(state
                             .accept()
@@ -432,30 +455,57 @@ fn render(
     }
 
     // Split the available list area only when previews are enabled for this level.
-    let list_area = if let Some(rows) = menu.filter(|rows| rows.iter().any(|row| row.preview.is_some())) {
-        let available = body_chunks[1];
-        if available.height >= 5 && available.width >= 20 {
-            let wide = available.width >= 60;
-            let panels = Layout::default()
-                .direction(if wide { Direction::Horizontal } else { Direction::Vertical })
-                .constraints(if wide { [Constraint::Percentage(55), Constraint::Percentage(45)] }
-                    else { [Constraint::Min(2), Constraint::Length(4)] })
-                .split(available);
-            let current = state.visible_indices().get(state.cursor()).map(|index| &rows[*index]);
-            let preview = current.and_then(|row| row.preview.or_else(|| (!row.description.is_empty()).then_some(row.description))).unwrap_or("No matches");
-            // Preserve line breaks but sanitize terminal control characters.
-            let lines: Vec<_> = preview.lines().map(|line| Line::from(display_record(line))).collect();
-            frame.render_widget(
-                Paragraph::new(lines)
-                    .block(Block::default().title(" Details ").borders(Borders::ALL)
-                        .border_style(Style::default().fg(theme.border)))
-                    .style(Style::default().fg(theme.muted))
-                    .wrap(ratatui::widgets::Wrap { trim: false }),
-                panels[1],
-            );
-            panels[0]
-        } else { available }
-    } else { body_chunks[1] };
+    let list_area =
+        if let Some(rows) = menu.filter(|rows| rows.iter().any(|row| row.preview.is_some())) {
+            let available = body_chunks[1];
+            if available.height >= 5 && available.width >= 20 {
+                let wide = available.width >= 60;
+                let panels = Layout::default()
+                    .direction(if wide {
+                        Direction::Horizontal
+                    } else {
+                        Direction::Vertical
+                    })
+                    .constraints(if wide {
+                        [Constraint::Percentage(55), Constraint::Percentage(45)]
+                    } else {
+                        [Constraint::Min(2), Constraint::Length(4)]
+                    })
+                    .split(available);
+                let current = state
+                    .visible_indices()
+                    .get(state.cursor())
+                    .map(|index| &rows[*index]);
+                let preview = current
+                    .and_then(|row| {
+                        row.preview
+                            .or_else(|| (!row.description.is_empty()).then_some(row.description))
+                    })
+                    .unwrap_or("No matches");
+                // Preserve line breaks but sanitize terminal control characters.
+                let lines: Vec<_> = preview
+                    .lines()
+                    .map(|line| Line::from(display_record(line)))
+                    .collect();
+                frame.render_widget(
+                    Paragraph::new(lines)
+                        .block(
+                            Block::default()
+                                .title(" Details ")
+                                .borders(Borders::ALL)
+                                .border_style(Style::default().fg(theme.border)),
+                        )
+                        .style(Style::default().fg(theme.muted))
+                        .wrap(ratatui::widgets::Wrap { trim: false }),
+                    panels[1],
+                );
+                panels[0]
+            } else {
+                available
+            }
+        } else {
+            body_chunks[1]
+        };
 
     let rows = state.visible_indices().iter().map(|original_index| {
         let selected = state.is_selected(*original_index);
@@ -478,13 +528,47 @@ fn render(
         if let Some(rows) = menu {
             let row = &rows[*original_index];
             let muted = Style::default().fg(theme.muted);
-            let label_style = if row.disabled { muted.add_modifier(Modifier::DIM) } else { Style::default() };
+            let label_style = if row.disabled {
+                muted.add_modifier(Modifier::DIM)
+            } else {
+                Style::default()
+            };
             return ListItem::new(Line::from(vec![
-                Span::styled(if row.group.is_empty() { String::new() } else { format!("{} · ", display_record(row.group)) }, muted),
-                Span::styled(if row.icon.is_empty() { String::new() } else { format!("{} ", display_record(row.icon)) }, Style::default().fg(theme.title)),
+                Span::styled(
+                    if row.group.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{} · ", display_record(row.group))
+                    },
+                    muted,
+                ),
+                Span::styled(
+                    if row.icon.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{} ", display_record(row.icon))
+                    },
+                    Style::default().fg(theme.title),
+                ),
                 Span::styled(display_record(row.label), label_style),
-                Span::styled(if row.description.is_empty() { String::new() } else { format!("  {}", display_record(row.description)) }, muted),
-                Span::styled(if row.disabled { "  ⊘" } else if row.children { "  ›" } else { "" }, muted),
+                Span::styled(
+                    if row.description.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  {}", display_record(row.description))
+                    },
+                    muted,
+                ),
+                Span::styled(
+                    if row.disabled {
+                        "  ⊘"
+                    } else if row.children {
+                        "  ›"
+                    } else {
+                        ""
+                    },
+                    muted,
+                ),
             ]));
         }
         let item = ListItem::new(Line::from(vec![
@@ -872,7 +956,6 @@ fn highlight_indexed_spans(
 
     spans
 }
-
 
 /// Select instruction copy that fits the resolved component width.
 fn instruction_text<'a>(

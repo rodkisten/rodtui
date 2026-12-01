@@ -28,6 +28,10 @@ Ratatui is an excellent Rust rendering toolkit. Gum is an excellent model for co
 
 ## Planned experience
 
+
+TODO 
+
+
 ```sh
 rodtui choose Deploy Build Test
 rodtui confirm "Deploy to production?"
@@ -263,6 +267,8 @@ Never silently execute arbitrary shell commands from untrusted YAML/JSON. Action
 
 - [Architecture](ARCHITECTURE.md)
 - [Progress](docs/PROGRESS.md)
+- [Current roadmap](docs/ROADMAP.md)
+- [Ratatui parity inventory](docs/architecture/ratatui-parity.md)
 - [`choose` guide](docs/CHOOSE.md)
 - [Forms guide](docs/FORMS.md)
 - [Declarative runtime guide](docs/DECLARATIVE.md)
