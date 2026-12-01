@@ -204,3 +204,10 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Shared jaq adapter extracted from data CLI; legacy flattening retained in CLI wrapper.
 - [x] jq(input, filter) requires exactly one emission; jq_all collects zero or more emissions without flattening arrays. Static arity/filter type checks, reserved names and regression tests authored.
 - [ ] Build/test/Clippy, compile cache, cancellation, memory/time budgets and streaming. Current 100000-emission cap is not a complete resource limit; JSON bridge remains. Orb installation token failed (404); GitHub connector fallback.
+
+### Roller Coaster — 2026-12-01
+
+- [x] Native left-associative pipeline grammar, including newline before |>; lowers to existing Call AST with input as first argument.
+- [x] End-to-end regression test authored for jq and JSON serialization pipeline.
+- [ ] Regenerate parser, compile, test and Clippy; verify newline token precedence and diagnostics. Native lambda/field shorthand and streaming stages remain pending.
+- Design ambition: simpler than AWK for routine record processing, more ergonomic than jq for typed, reactive multi-format workflows. No performance superiority claim without benchmarks.
