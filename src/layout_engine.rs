@@ -405,11 +405,7 @@ fn color_to_sgr(color: Color, fg: bool) -> Option<String> {
 }
 
 // Keep overflow policy shared by measurement and the native Paragraph renderer.
-fn rich_style_from_value(
-    value: &Value,
-    resolved: &ResolvedStyle,
-    support: ColorSupport,
-) -> Style {
+fn rich_style_from_value(value: &Value, resolved: &ResolvedStyle, support: ColorSupport) -> Style {
     let mut style = Style::default();
     let object = value.as_object();
 
@@ -1073,14 +1069,9 @@ pub fn render_component(
                 .border_style(resolved.border_style);
         }
         let title_style = Style::default()
-            .fg(
-                widget_color(node, "title_fg", &resolved, support)
-                    .unwrap_or(resolved.style.fg.unwrap_or(resolved.theme.foreground)),
-            )
-            .bg(
-                widget_color(node, "title_bg", &resolved, support)
-                    .unwrap_or(Color::Reset),
-            );
+            .fg(widget_color(node, "title_fg", &resolved, support)
+                .unwrap_or(resolved.style.fg.unwrap_or(resolved.theme.foreground)))
+            .bg(widget_color(node, "title_bg", &resolved, support).unwrap_or(Color::Reset));
         block = block
             .title_style(title_style)
             .title_position(block_title_position(
@@ -1218,7 +1209,8 @@ pub fn render_component(
                         .collect::<Vec<_>>(),
                 )
             } else {
-                let rendered_text = if matches!(node.layout.overflow, Some(OverflowMode::Ellipsis)) {
+                let rendered_text = if matches!(node.layout.overflow, Some(OverflowMode::Ellipsis))
+                {
                     // Each logical line has its own horizontal overflow boundary.
                     content
                         .split('\n')
