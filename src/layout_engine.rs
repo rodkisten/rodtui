@@ -2192,6 +2192,25 @@ fn truncate_to_width(text: &str, max_width: usize) -> String {
     out
 }
 
+/// Use native Ratatui constraints and Flex to place a child on the cross axis.
+fn cross_rect(area: Rect, child: &ComponentSpec, direction: Direction, parent: Option<crate::ir::CrossAlign>) -> Rect {
+    use crate::ir::CrossAlign;
+    let align = child.layout.align_self.or(parent).unwrap_or(CrossAlign::Stretch);
+    if align == CrossAlign::Stretch { return area; }
+    let (axis, available, explicit, min, max) = if direction == Direction::Horizontal {
+        (Direction::Vertical, area.height, child.layout.height.as_ref(), child.layout.min_height, child.layout.max_height)
+    } else {
+        (Direction::Horizontal, area.width, child.layout.width.as_ref(), child.layout.min_width, child.layout.max_width)
+    };
+    let natural = if axis == Direction::Vertical { intrinsic_height(child, area.width) } else { available };
+    let constraint = explicit.filter(|size| !matches!(size, SizeConstraint::Auto)).map_or(Constraint::Length(natural), |size| size.to_ratatui(available));
+    let measured = Layout::default().direction(axis).flex(ratatui::layout::Flex::Start).constraints([constraint]).split(area)[0];
+    let size = if axis == Direction::Vertical { measured.height } else { measured.width };
+    let size = size.max(min.unwrap_or(0)).min(max.unwrap_or(available)).min(available);
+    let flex = match align { CrossAlign::Start => ratatui::layout::Flex::Start, CrossAlign::Center => ratatui::layout::Flex::Center, CrossAlign::End => ratatui::layout::Flex::End, CrossAlign::Stretch => ratatui::layout::Flex::Legacy };
+    Layout::default().direction(axis).flex(flex).constraints([Constraint::Length(size)]).split(area)[0]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2363,23 +2382,4 @@ mod tests {
         assert!(rendered.contains("November 2026"));
         assert!(rendered.contains("50%"));
     }
-}
-
-/// Use native Ratatui constraints and Flex to place a child on the cross axis.
-fn cross_rect(area: Rect, child: &ComponentSpec, direction: Direction, parent: Option<crate::ir::CrossAlign>) -> Rect {
-    use crate::ir::CrossAlign;
-    let align = child.layout.align_self.or(parent).unwrap_or(CrossAlign::Stretch);
-    if align == CrossAlign::Stretch { return area; }
-    let (axis, available, explicit, min, max) = if direction == Direction::Horizontal {
-        (Direction::Vertical, area.height, child.layout.height.as_ref(), child.layout.min_height, child.layout.max_height)
-    } else {
-        (Direction::Horizontal, area.width, child.layout.width.as_ref(), child.layout.min_width, child.layout.max_width)
-    };
-    let natural = if axis == Direction::Vertical { intrinsic_height(child, area.width) } else { available };
-    let constraint = explicit.filter(|size| !matches!(size, SizeConstraint::Auto)).map_or(Constraint::Length(natural), |size| size.to_ratatui(available));
-    let measured = Layout::default().direction(axis).flex(ratatui::layout::Flex::Start).constraints([constraint]).split(area)[0];
-    let size = if axis == Direction::Vertical { measured.height } else { measured.width };
-    let size = size.max(min.unwrap_or(0)).min(max.unwrap_or(available)).min(available);
-    let flex = match align { CrossAlign::Start => ratatui::layout::Flex::Start, CrossAlign::Center => ratatui::layout::Flex::Center, CrossAlign::End => ratatui::layout::Flex::End, CrossAlign::Stretch => ratatui::layout::Flex::Legacy };
-    Layout::default().direction(axis).flex(flex).constraints([Constraint::Length(size)]).split(area)[0]
 }
