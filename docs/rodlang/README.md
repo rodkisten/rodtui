@@ -223,3 +223,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Record field shorthand `.field`, native lazy-body `filter` and `map`, static arity/input/predicate checks, reactive external dependency regression test authored.
 - [ ] Validate parser/build/tests/Clippy; explicit lambdas, static record-context validation, borrowed evaluation scope and scalar record shorthand remain pending.
 - Record context uses an internal unspellable map key; environment cloned once per operator. Missing fields fail, filter requires bool, order preserved. No jaq execution for these operators.
+
+### Grand Aggregator — 2026-12-01
+
+- [x] Native sum, avg, count, take, skip, reverse; shared arity registry and static checks; unit tests authored.
+- [ ] Validate accumulated parser and Rust changes; group_by, summarize, sorting, lambdas and streaming remain pending.
+- Empty sum is 0, empty avg is null; negative pagination rejected, integer overflow reported, mixed numeric sums use existing arithmetic promotion.
