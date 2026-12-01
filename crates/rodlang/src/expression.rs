@@ -97,6 +97,16 @@ fn lower(node: Node<'_>, source: &str, depth: usize) -> Option<Expression> {
             target: Box::new(lower(node.child_by_field_name("target")?, source, depth + 1)?),
             member: node.child_by_field_name("member")?.utf8_text(source.as_bytes()).ok()?.to_owned(),
         },
+        "pipeline_expression" => {
+            // Desugaring: x |> f(y) equivale a f(x, y).
+            // Reutilizamos a resolução de nomes, tipos e dependências
+            // de Call, sem duplicar a lógica no avaliador.
+            let input = lower(node.child_by_field_name("input")?, source, depth + 1)?;
+            let stage = lower(node.child_by_field_name("stage")?, source, depth + 1)?;
+            let ExpressionKind::Call { name, mut arguments } = stage.kind else { return None; };
+            arguments.insert(0, input);
+            ExpressionKind::Call { name, arguments }
+        }
         "call_expression" => {
             let name = node.child_by_field_name("name")?;
             let mut cursor = node.walk();
@@ -134,6 +144,15 @@ fn lower(node: Node<'_>, source: &str, depth: usize) -> Option<Expression> {
 mod tests {
     use super::*;
     use crate::parser::RodParser;
+
+    #[test]
+    fn lowers_pipeline_to_nested_calls() {
+        let source = "#derive result = [1, 2]\n  |> jq(\"map(. * 2)\")\n  |> json_stringify()";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = crate::ast::Program::lower(&tree, source).unwrap();
+        let values = crate::eval::evaluate_globals(&program).unwrap();
+        assert_eq!(values["result"], crate::eval::Value::String("[2,4]".into()));
+    }
 
     #[test]
     fn preserves_operator_precedence() {
