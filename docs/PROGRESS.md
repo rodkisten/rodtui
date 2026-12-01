@@ -265,3 +265,8 @@ List now exposes Ratatui 0.30.2 direction, highlight spacing, highlight symbol, 
 ## 2026-12-01 · List kitchen sink interaction corrected
 
 The first List stateful kitchen sink had mistakenly passed `--static`, so the previous screenshot validated native rendering and initial state but not keyboard interaction. The primary List example now runs through the real inline interactive runtime with a fixed five-row viewport; the multi-line example remains static on purpose for deterministic rendering coverage. No Rust runtime change was required because List was already focusable and handled navigation through the shared interactive event loop.
+
+
+## 2026-12-01 · Bottom-to-top List navigation fixed
+
+Real interactive validation exposed a runtime mismatch: Ratatui's `ListDirection::BottomToTop` reverses visual placement while RodTUI's shared event loop was still applying navigation deltas directly to logical item indices. This made Up/Down and j/k feel inverted on screen. Each focusable now stores a visual-to-logical navigation sign; bottom-to-top list/select/multi-select widgets use -1 while all other focusables use +1. A regression test covers both normal and reversed visual order. No key-specific special case or lint suppression was added.

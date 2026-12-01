@@ -83,6 +83,12 @@ pub struct UiRuntimeState {
     pub selections: Vec<usize>,
     pub multi_selected: Vec<BTreeSet<usize>>,
     pub lengths: Vec<usize>,
+    /// Maps a visual navigation delta to the logical item index for each focusable.
+    ///
+    /// Most widgets use +1 because logical and visual order match. A bottom-to-top
+    /// List uses -1 because Ratatui reverses visual placement without reversing the
+    /// underlying items.
+    pub visual_step_signs: Vec<isize>,
     pub visible_focus_ids: Vec<usize>,
     pub id_to_focus: BTreeMap<String, usize>,
     pub widget_values: Vec<Vec<String>>,
@@ -116,6 +122,21 @@ impl UiRuntimeState {
             }
             self.lengths.push(len);
             self.selections.push(initial);
+
+            // Keep keyboard navigation in visual screen order. Ratatui's
+            // BottomToTop ListDirection reverses placement only, so Down must
+            // decrement the logical item index and Up must increment it.
+            let visual_step_sign = if matches!(
+                node.kind.as_str(),
+                "list" | "select" | "multi_select"
+            ) && node.props.get("direction").and_then(Value::as_str) == Some("bottom-to-top")
+            {
+                -1
+            } else {
+                1
+            };
+            self.visual_step_signs.push(visual_step_sign);
+
             self.multi_selected.push(BTreeSet::new());
             self.widget_values.push(items);
             self.scroll_offsets.push(0);
@@ -161,7 +182,13 @@ impl UiRuntimeState {
             return;
         }
         let current = self.selections[self.focus] as isize;
-        let next = (current + delta).clamp(0, (len - 1) as isize) as usize;
+        let visual_step_sign = self
+            .visual_step_signs
+            .get(self.focus)
+            .copied()
+            .unwrap_or(1);
+        let logical_delta = delta.saturating_mul(visual_step_sign);
+        let next = (current + logical_delta).clamp(0, (len - 1) as isize) as usize;
         self.selections[self.focus] = next;
     }
 
@@ -2814,6 +2841,39 @@ mod tests {
                 assert!(UnicodeWidthStr::width(out.as_str()) <= 32);
             }
         }
+    }
+
+    #[test]
+    fn list_navigation_follows_visual_direction() {
+        let normal = ComponentSpec::new("list")
+            .with_prop("items", serde_json::json!(["Alpha", "Beta", "Gamma"]))
+            .with_prop("selected", Value::from(1));
+        let normal_doc = AppDocument::from_component(normal);
+        let mut normal_rt = UiRuntimeState::from_document(&normal_doc);
+
+        // Down moves from Beta to Gamma when visual and logical order match.
+        normal_rt.move_selection(1);
+        assert_eq!(normal_rt.selections[0], 2);
+        normal_rt.move_selection(-1);
+        assert_eq!(normal_rt.selections[0], 1);
+
+        let reversed = ComponentSpec::new("list")
+            .with_prop("items", serde_json::json!(["Alpha", "Beta", "Gamma"]))
+            .with_prop("selected", Value::from(1))
+            .with_prop("direction", Value::from("bottom-to-top"));
+        let reversed_doc = AppDocument::from_component(reversed);
+        let mut reversed_rt = UiRuntimeState::from_document(&reversed_doc);
+
+        // Ratatui renders Gamma, Beta, Alpha from top to bottom. Therefore
+        // visually moving Down from Beta must select Alpha (logical index 0).
+        reversed_rt.move_selection(1);
+        assert_eq!(reversed_rt.selections[0], 0);
+
+        // Moving Up returns to Beta and then Gamma (logical index 2).
+        reversed_rt.move_selection(-1);
+        assert_eq!(reversed_rt.selections[0], 1);
+        reversed_rt.move_selection(-1);
+        assert_eq!(reversed_rt.selections[0], 2);
     }
 
     #[test]
