@@ -16,7 +16,7 @@ module.exports = grammar({
     derive_declaration: $ => seq('#derive', field('name', $.identifier), '=', $._expression),
     parameters: $ => seq('(', optional(seq($.parameter, repeat(seq(',', $.parameter)))), ')'),
     parameter: $ => seq(field('name', $.identifier), ':', field('type', $.identifier)),
-    function_body: $ => seq('{', repeat($._separator), optional(seq('return', $._expression)), repeat($._separator), '}'),
+    function_body: $ => seq('{', repeat($._separator), optional(seq('return', $._expression, repeat($._separator))), '}'),
     layout_body: $ => seq('{', repeat($._separator), optional(seq($.widget, repeat(seq(repeat1($._separator), $.widget)), repeat($._separator))), '}'),
     widget: $ => seq(field('name', $.identifier), optional(choice($.string, $.reference)), repeat($.property), optional($.layout_body)),
     property: $ => seq(field('name', $.identifier), optional(seq('=', $._expression))),
