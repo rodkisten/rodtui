@@ -104,9 +104,50 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
             crate::function::call_positional(program, name, args, depth + 1)
                 .map_err(|e| match e { crate::function::CallError::Evaluation(inner) => inner, other => EvalError::InvalidCall(format!("{other:?}")) })
         }
-        ExpressionKind::Binary { operator, left, right } =>
-            arithmetic(*operator, evaluate_in(left, values, program, depth + 1)?, evaluate_in(right, values, program, depth + 1)?),
+        ExpressionKind::Binary { operator, left, right } => {
+            use BinaryOperator::*;
+            let lhs = evaluate_in(left, values, program, depth + 1)?;
+            // Curto-circuito: o lado direito só é executado quando necessário.
+            if matches!(operator, And | Or) {
+                let Value::Bool(flag) = lhs else { return Err(EvalError::InvalidOperands); };
+                if (*operator == And && !flag) || (*operator == Or && flag) {
+                    return Ok(Value::Bool(flag));
+                }
+                return match evaluate_in(right, values, program, depth + 1)? {
+                    Value::Bool(value) => Ok(Value::Bool(value)),
+                    _ => Err(EvalError::InvalidOperands),
+                };
+            }
+            let rhs = evaluate_in(right, values, program, depth + 1)?;
+            if matches!(operator, Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual) {
+                return compare(*operator, &lhs, &rhs);
+            }
+            arithmetic(*operator, lhs, rhs)
+        }
     }
+}
+
+// Compara inteiros sem convertê-los para f64, preservando todos os bits.
+// Tipos numéricos diferentes exigem conversão explícita nesta fase.
+fn compare(op: BinaryOperator, left: &Value, right: &Value) -> Result<Value, EvalError> {
+    use BinaryOperator::*;
+    use std::cmp::Ordering;
+    if matches!(op, Equal | NotEqual) {
+        return Ok(Value::Bool((left == right) == (op == Equal)));
+    }
+    let order = match (left, right) {
+        (Value::Int(a), Value::Int(b)) => Some(a.cmp(b)),
+        (Value::Float(a), Value::Float(b)) => a.partial_cmp(b),
+        (Value::String(a), Value::String(b)) => Some(a.cmp(b)),
+        _ => None,
+    }.ok_or(EvalError::InvalidOperands)?;
+    Ok(Value::Bool(match op {
+        Less => order == Ordering::Less,
+        LessEqual => order != Ordering::Greater,
+        Greater => order == Ordering::Greater,
+        GreaterEqual => order != Ordering::Less,
+        _ => return Err(EvalError::InvalidOperands),
+    }))
 }
 
 fn arithmetic(op: BinaryOperator, left: Value, right: Value) -> Result<Value, EvalError> {
@@ -121,6 +162,7 @@ fn arithmetic(op: BinaryOperator, left: Value, right: Value) -> Result<Value, Ev
                 Subtract => a.checked_sub(b),
                 Multiply => a.checked_mul(b),
                 Divide => a.checked_div(b),
+                _ => return Err(EvalError::InvalidOperands),
             };
             result.map(Value::Int).ok_or(EvalError::Overflow)
         }
@@ -136,7 +178,7 @@ fn arithmetic(op: BinaryOperator, left: Value, right: Value) -> Result<Value, Ev
             let a = number(a)?;
             let b = number(b)?;
             if op == Divide && b == 0.0 { return Err(EvalError::DivisionByZero); }
-            let result = match op { Add => a+b, Subtract => a-b, Multiply => a*b, Divide => a/b };
+            let result = match op { Add => a+b, Subtract => a-b, Multiply => a*b, Divide => a/b, _ => return Err(EvalError::InvalidOperands) };
             if result.is_finite() { Ok(Value::Float(result)) } else { Err(EvalError::Overflow) }
         }
     }
@@ -198,6 +240,17 @@ mod tests {
         let tree = RodParser::new().unwrap().parse(source).unwrap();
         let values = evaluate_globals(&Program::lower(&tree, source).unwrap()).unwrap();
         assert_eq!(values["total"], Value::Int(42));
+    }
+
+    #[test]
+    fn comparisons_and_short_circuit() {
+        let source = "#derive ok = 2 + 3 >= 5 && true\n#derive safe = false && 1 / 0 == 0\n#derive other = true || 1 / 0 == 0";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let values = evaluate_globals(&Program::lower(&tree, source).unwrap()).unwrap();
+        assert_eq!(values["ok"], Value::Bool(true));
+        assert_eq!(values["safe"], Value::Bool(false));
+        assert_eq!(values["other"], Value::Bool(true));
+        assert_eq!(compare(BinaryOperator::Greater, &Value::Int(i64::MAX), &Value::Int(i64::MAX - 1)), Ok(Value::Bool(true)));
     }
 
     #[test]
