@@ -13,6 +13,8 @@ Pinned dependency: Ratatui 0.30.2 (exact Cargo pin). Functional parity is a goal
 | BarChart | Native Bar/BarGroup rendering, groups, gaps, direction, bar sets, global styles and per-bar text/styles exposed; fine-grained Line styling audit pending |
 | Chart/Dataset/Axis | Multiple datasets, line/scatter/bar/area, fill baseline, all current markers, colors, bounds, labels/alignment, legend positions and legend constraints exposed; rich Line styling remains pending |
 | Canvas | Native line, FilledLine, rectangle, circle, points, labels, maps, layers, background color, map resolution and all 0.30.2 marker families exposed; custom Shape trait remains Rust-SDK-only by design |
+| List/ListState | Direction, stateful row selection/offset, highlight symbol/spacing, repeat symbol, scroll padding and selection colors exposed; rich multi-line ListItem styling remains pending |
+| Table/TableState | Stateful rows, selected column/cell highlighting, widths, footer, column spacing, flex, highlight symbol/spacing and offset persistence exposed across interactive/declarative surfaces; rich Row/Cell styling remains pending |
 | Widget options, styles, text spans, stateful rendering, buffers, backend capabilities | Detailed per-option inventory pending |
 
 Next: audit the pinned API against CLI, JSON, YAML and SDK, recording missing options and test evidence. Layout extensions are not native Ratatui features. See [roadmap](../ROADMAP.md).

@@ -299,6 +299,27 @@ pub struct ListWidgetArgs {
     /// Message shown when the list is empty.
     #[arg(long)]
     pub empty_text: Option<String>,
+    /// Render top-to-bottom or bottom-to-top.
+    #[arg(long, default_value = "top-to-bottom", value_parser = ["top-to-bottom", "bottom-to-top"])]
+    pub direction: String,
+    /// Native selection prefix.
+    #[arg(long, default_value = "❯ ")]
+    pub highlight_symbol: String,
+    /// When Ratatui reserves space for the selection prefix.
+    #[arg(long, default_value = "always", value_parser = ["always", "when-selected", "never"])]
+    pub highlight_spacing: String,
+    /// Repeat the highlight symbol across multi-line items.
+    #[arg(long)]
+    pub repeat_highlight_symbol: bool,
+    /// Number of neighboring items Ratatui should try to keep visible.
+    #[arg(long, default_value_t = 0)]
+    pub scroll_padding: usize,
+    /// Selected item foreground color or semantic token.
+    #[arg(long)]
+    pub highlight_fg: Option<String>,
+    /// Selected item background color or semantic token.
+    #[arg(long)]
+    pub highlight_bg: Option<String>,
     #[command(flatten)]
     pub style: CommonStyleArgs,
     #[command(flatten)]
@@ -992,12 +1013,33 @@ pub fn run_list(args: &ListWidgetArgs) -> io::Result<i32> {
     if args.multi {
         spec.props.insert("multi".into(), Value::Bool(true));
     }
-    if let Some(sel) = args.selected {
-        spec.props.insert("selected".into(), Value::from(sel));
+    if let Some(selected) = args.selected {
+        spec.props.insert("selected".into(), Value::from(selected));
     }
     if let Some(empty) = &args.empty_text {
-        spec.props
-            .insert("empty_text".into(), Value::String(empty.clone()));
+        spec.props.insert("empty_text".into(), Value::String(empty.clone()));
+    }
+    spec.props.insert("direction".into(), Value::String(args.direction.clone()));
+    spec.props.insert(
+        "highlight_symbol".into(),
+        Value::String(args.highlight_symbol.clone()),
+    );
+    spec.props.insert(
+        "highlight_spacing".into(),
+        Value::String(args.highlight_spacing.clone()),
+    );
+    spec.props.insert(
+        "repeat_highlight_symbol".into(),
+        Value::Bool(args.repeat_highlight_symbol),
+    );
+    spec.props.insert("scroll_padding".into(), Value::from(args.scroll_padding));
+    for (key, value) in [
+        ("highlight_fg", &args.highlight_fg),
+        ("highlight_bg", &args.highlight_bg),
+    ] {
+        if let Some(value) = value {
+            spec.props.insert(key.into(), Value::String(value.clone()));
+        }
     }
     apply_common(&mut spec, &args.style, &args.layout)?;
     finish_component(spec, &args.mode, None, None)

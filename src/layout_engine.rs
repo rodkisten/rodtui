@@ -21,8 +21,9 @@ use ratatui::{
         calendar::{CalendarEventStore, Monthly},
         canvas::{Canvas, Circle, FilledLine, Line as CanvasLine, Map, MapResolution, Points, Rectangle},
         Axis, Bar, BarChart, BarGroup, Block, Borders, Chart, Clear, Dataset, Fill, Gauge,
-        GraphType, LegendPosition, LineGauge, List, ListItem, ListState, Paragraph, Row, Scrollbar,
-        ScrollbarOrientation, ScrollbarState, Sparkline, Table, TableState, Tabs, Wrap,
+        GraphType, HighlightSpacing, LegendPosition, LineGauge, List, ListDirection, ListItem,
+        ListState, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Sparkline,
+        Table, TableState, Tabs, Wrap,
     },
     Frame, Terminal,
 };
@@ -2131,16 +2132,44 @@ fn render_list(
     let mut state = ListState::default()
         .with_selected(selected)
         .with_offset(rt.scroll_offsets.get(idx).copied().unwrap_or(0));
-    frame.render_stateful_widget(
-        List::new(list_items)
-            .style(resolved.style)
-            .highlight_style(highlight_style)
-            .highlight_symbol("❯ "),
-        area,
-        &mut state,
-    );
+    let mut list = List::new(list_items)
+        .style(resolved.style)
+        .highlight_style(
+            Style::default()
+                .fg(widget_color(node, "highlight_fg", resolved, ColorSupport::TrueColor).unwrap_or_else(|| highlight_style.fg.unwrap_or(resolved.theme.selected_fg)))
+                .bg(widget_color(node, "highlight_bg", resolved, ColorSupport::TrueColor).unwrap_or_else(|| highlight_style.bg.unwrap_or(resolved.theme.selected_bg)))
+                .add_modifier(if is_focused { Modifier::BOLD } else { Modifier::UNDERLINED }),
+        )
+        .highlight_symbol(prop_str(node, "highlight_symbol").unwrap_or_else(|| "❯ ".into()))
+        .highlight_spacing(parse_highlight_spacing(node.props.get("highlight_spacing").and_then(Value::as_str)))
+        .repeat_highlight_symbol(node.props.get("repeat_highlight_symbol").and_then(Value::as_bool).unwrap_or(false))
+        .scroll_padding(node.props.get("scroll_padding").and_then(Value::as_u64).unwrap_or(0) as usize);
+    if node.props.get("direction").and_then(Value::as_str) == Some("bottom-to-top") {
+        list = list.direction(ListDirection::BottomToTop);
+    }
+    frame.render_stateful_widget(list, area, &mut state);
     if let Some(slot) = rt.scroll_offsets.get_mut(idx) {
         *slot = state.offset();
+    }
+}
+
+fn parse_highlight_spacing(raw: Option<&str>) -> HighlightSpacing {
+    match raw.unwrap_or("always") {
+        "never" => HighlightSpacing::Never,
+        "when-selected" => HighlightSpacing::WhenSelected,
+        _ => HighlightSpacing::Always,
+    }
+}
+
+fn parse_native_flex(raw: Option<&str>) -> Flex {
+    match raw.unwrap_or("start") {
+        "legacy" => Flex::Legacy,
+        "center" => Flex::Center,
+        "end" => Flex::End,
+        "space-between" => Flex::SpaceBetween,
+        "space-around" => Flex::SpaceAround,
+        "space-evenly" => Flex::SpaceEvenly,
+        _ => Flex::Start,
     }
 }
 
@@ -2156,59 +2185,97 @@ fn render_table(
         .props
         .get("headers")
         .and_then(Value::as_array)
-        .map(|arr| arr.iter().map(value_to_string).collect())
+        .map(|values| values.iter().map(value_to_string).collect())
         .unwrap_or_default();
     let rows_data: Vec<Vec<String>> = node
         .props
         .get("rows")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .map(|r| {
-                    r.as_array()
+        .map(|values| {
+            values
+                .iter()
+                .map(|row| {
+                    row.as_array()
                         .map(|cells| cells.iter().map(value_to_string).collect())
-                        .unwrap_or_else(|| vec![value_to_string(r)])
+                        .unwrap_or_else(|| vec![value_to_string(row)])
                 })
                 .collect()
         })
         .unwrap_or_default();
 
-    let col_count = headers
-        .len()
-        .max(rows_data.iter().map(Vec::len).max().unwrap_or(1));
-    let widths = vec![Constraint::Fill(1); col_count.max(1)];
+    let col_count = headers.len().max(rows_data.iter().map(Vec::len).max().unwrap_or(1));
+    let widths: Vec<Constraint> = node
+        .props
+        .get("widths")
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .map(|value| {
+                    let raw = value_to_string(value);
+                    SizeConstraint::parse_str(&raw)
+                        .map(|size| size.to_ratatui(area.width))
+                        .unwrap_or(Constraint::Fill(1))
+                })
+                .collect()
+        })
+        .filter(|widths: &Vec<Constraint>| !widths.is_empty())
+        .unwrap_or_else(|| vec![Constraint::Fill(1); col_count.max(1)]);
+
     let header = Row::new(headers.iter().map(String::as_str)).style(
         Style::default()
             .fg(resolved.theme.primary)
             .add_modifier(Modifier::BOLD),
     );
+    let footer = node.props.get("footer").and_then(Value::as_array).map(|values| {
+        Row::new(values.iter().map(value_to_string).collect::<Vec<_>>())
+            .style(Style::default().fg(resolved.theme.muted))
+    });
 
     let idx = *cursor;
     *cursor += 1;
     rt.visible_focus_ids.push(idx);
     let selected = rt.selections.get(idx).copied();
-    let highlight = if rt.focus == idx {
+    let is_focused = rt.focus == idx;
+    let row_highlight = if is_focused {
         Style::default()
-            .fg(resolved.theme.selected_fg)
-            .bg(resolved.theme.selected_bg)
+            .fg(widget_color(node, "row_highlight_fg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_fg))
+            .bg(widget_color(node, "row_highlight_bg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_bg))
     } else {
         Style::default().add_modifier(Modifier::UNDERLINED)
     };
-    let rows = rows_data
-        .iter()
-        .map(|r| Row::new(r.iter().map(String::as_str)));
-    let mut state = TableState::default().with_selected(selected);
-    frame.render_stateful_widget(
-        Table::new(rows, widths)
-            .header(header)
-            .style(resolved.style)
-            .row_highlight_style(highlight)
-            .highlight_symbol("❯ "),
-        area,
-        &mut state,
-    );
-}
+    let column_highlight = Style::default()
+        .fg(widget_color(node, "column_highlight_fg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.accent));
+    let cell_highlight = Style::default()
+        .fg(widget_color(node, "cell_highlight_fg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_fg))
+        .bg(widget_color(node, "cell_highlight_bg", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.selected_bg))
+        .add_modifier(Modifier::BOLD);
 
+    let rows = rows_data.iter().map(|row| Row::new(row.iter().map(String::as_str)));
+    let selected_column = node.props.get("selected_column").and_then(Value::as_u64).map(|value| value as usize);
+    let mut state = TableState::default()
+        .with_selected(selected)
+        .with_selected_column(selected_column)
+        .with_offset(rt.scroll_offsets.get(idx).copied().unwrap_or(0));
+
+    let mut table = Table::new(rows, widths)
+        .header(header)
+        .style(resolved.style)
+        .column_spacing(node.props.get("column_spacing").and_then(Value::as_u64).unwrap_or(1) as u16)
+        .flex(parse_native_flex(node.props.get("flex").and_then(Value::as_str)))
+        .row_highlight_style(row_highlight)
+        .column_highlight_style(column_highlight)
+        .cell_highlight_style(cell_highlight)
+        .highlight_symbol(prop_str(node, "highlight_symbol").unwrap_or_else(|| "❯ ".into()))
+        .highlight_spacing(parse_highlight_spacing(node.props.get("highlight_spacing").and_then(Value::as_str)));
+    if let Some(footer) = footer {
+        table = table.footer(footer);
+    }
+    frame.render_stateful_widget(table, area, &mut state);
+    if let Some(slot) = rt.scroll_offsets.get_mut(idx) {
+        *slot = state.offset();
+    }
+}
 fn render_tabs(
     frame: &mut Frame<'_>,
     area: Rect,

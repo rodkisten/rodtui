@@ -254,3 +254,9 @@ The lockfile already resolved Ratatui 0.30.2 while Cargo.toml declared the compa
 ## 2026-12-01 · Command enum size regression fixed
 
 Strict Clippy validation after the Chart/Canvas parity block reported `large_enum_variant`: `ChartArgs` had grown to at least 1160 bytes while the next-largest `Commands` payload (`ContainerArgs`) was about 856 bytes. `Commands::Chart` is now boxed. This is an internal representation change only: Clap provides `Args` and `FromArgMatches` implementations for `Box<T>`, so the `rodtui chart` CLI and dispatch contract remain unchanged. No lint suppression was added. Re-run fmt, Clippy, tests and release build to validate the fix and the pending Chart/Canvas block.
+
+## 2026-12-01 · Chart/Canvas validated; native List and Table state expanded
+
+Real mobile SSH validation confirmed the Chart and Canvas block after boxing ChartArgs: tests/check/release installation passed, multi-dataset Chart rendering worked, area/scatter overlays and legends rendered, Canvas layers/background/maps rendered, and NDJSON preserved the new properties. The octant Canvas marker displayed replacement glyphs in the tested iPhone terminal/font, so octant support is retained for parity but documented as terminal-font dependent rather than treated as a geometry failure.
+
+List now exposes Ratatui 0.30.2 direction, highlight spacing, highlight symbol, repeated highlight symbol, scroll padding and selection colors through CLI/IR. The legacy interactive Table command now exposes column spacing, native table flex, footer, selected column, Left/Right column navigation, and independent column/cell highlight colors. The declarative Table renderer now mirrors native widths, footer, column spacing, flex, row/column/cell highlight styles, selection symbol/spacing, selected column and persistent row offset. Commands::Table is boxed to keep the top-level enum compact as this surface grows. Compilation and terminal validation of this block are pending.

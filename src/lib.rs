@@ -80,7 +80,7 @@ pub enum Commands {
     /// Transform structured JSON or JSONL data without opening a terminal.
     Data(data::DataArgs),
     /// Render and select structured table rows.
-    Table(TableArgs),
+    Table(Box<TableArgs>),
     /// Navigate a structured hierarchical menu.
     Menu(menu::MenuArgs),
     /// Render a declarative layout.

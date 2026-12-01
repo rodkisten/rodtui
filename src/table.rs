@@ -19,7 +19,7 @@ use nucleo_matcher::{
     Config, Matcher, Utf32Str,
 };
 use ratatui::{
-    layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
+    layout::{Alignment, Constraint, Direction, Flex, Layout, Margin, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{
@@ -331,7 +331,9 @@ pub fn table(args: &TableArgs, mut state: TableStateModel) -> io::Result<TableRe
         geometry.height,
         "interactive table requires stderr connected to a terminal",
     )?;
-    let mut table_state = TableState::default().with_selected(selected_cursor(&state));
+    let mut table_state = TableState::default()
+        .with_selected(selected_cursor(&state))
+        .with_selected_column(args.selected_column);
 
     loop {
         session.terminal.draw(|frame| {
@@ -346,6 +348,8 @@ pub fn table(args: &TableArgs, mut state: TableStateModel) -> io::Result<TableRe
                     KeyCode::Up | KeyCode::Char('p') if control => state.previous(),
                     KeyCode::Down => state.next(),
                     KeyCode::Up => state.previous(),
+                    KeyCode::Right => table_state.select_next_column(),
+                    KeyCode::Left => table_state.select_previous_column(),
                     KeyCode::Enter => {
                         return Ok(state
                             .accept()
@@ -444,6 +448,19 @@ fn selected_cursor(state: &TableStateModel) -> Option<usize> {
     (!state.visible_indices().is_empty()).then_some(state.cursor())
 }
 
+fn parse_table_flex(raw: &str) -> Option<Flex> {
+    match raw {
+        "legacy" => Some(Flex::Legacy),
+        "start" => Some(Flex::Start),
+        "center" => Some(Flex::Center),
+        "end" => Some(Flex::End),
+        "space-between" => Some(Flex::SpaceBetween),
+        "space-around" => Some(Flex::SpaceAround),
+        "space-evenly" => Some(Flex::SpaceEvenly),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone)]
 struct TableGeometry {
     width: u16,
@@ -478,7 +495,7 @@ impl TableGeometry {
 
         let border = args.block.border.inset();
         let prompt_w = UnicodeWidthStr::width(args.prompt.as_str()) as u16;
-        let col_gaps = (col_count.saturating_sub(1) as u16).saturating_mul(2);
+        let col_gaps = (col_count.saturating_sub(1) as u16).saturating_mul(args.column_spacing);
         let cols_total: u16 = col_widths.iter().sum::<u16>().saturating_add(col_gaps);
 
         let natural_width = cols_total
@@ -707,7 +724,7 @@ fn render_table(
             });
 
         let mut table_widget = Table::new(rows, constraints)
-            .column_spacing(2)
+            .column_spacing(args.column_spacing)
             .highlight_symbol(Span::styled(
                 args.prompt.as_str(),
                 Style::default()
@@ -722,6 +739,30 @@ fn render_table(
                     .add_modifier(Modifier::BOLD),
             );
 
+        if let Some(flex) = args.flex.as_deref().and_then(parse_table_flex) {
+            table_widget = table_widget.flex(flex);
+        }
+        let mut column_style = Style::default();
+        if let Some(color) = args.column_highlight_fg {
+            column_style = column_style.fg(color.0);
+        }
+        if let Some(color) = args.column_highlight_bg {
+            column_style = column_style.bg(color.0);
+        }
+        if column_style != Style::default() {
+            table_widget = table_widget.column_highlight_style(column_style);
+        }
+        let mut cell_style = Style::default();
+        if let Some(color) = args.cell_highlight_fg {
+            cell_style = cell_style.fg(color.0);
+        }
+        if let Some(color) = args.cell_highlight_bg {
+            cell_style = cell_style.bg(color.0);
+        }
+        if cell_style != Style::default() {
+            table_widget = table_widget.cell_highlight_style(cell_style);
+        }
+
         if !args.no_header {
             let header_cells = state.headers().iter().map(|h| {
                 Cell::from(h.as_str()).style(
@@ -732,6 +773,10 @@ fn render_table(
             });
             let bottom_margin = u16::from(!args.no_separator);
             table_widget = table_widget.header(Row::new(header_cells).bottom_margin(bottom_margin));
+        }
+        if let Some(footer) = &args.footer {
+            let delimiter = parse_delimiter(&args.delimiter).unwrap_or_else(|_| ",".into());
+            table_widget = table_widget.footer(Row::new(split_record(footer, &delimiter)));
         }
 
         frame.render_stateful_widget(table_widget, body_chunks[1], table_state);

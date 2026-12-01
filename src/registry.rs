@@ -316,6 +316,37 @@ pub struct TableArgs {
     /// Explicit column widths in characters (comma-separated, e.g. `12,24,10`).
     #[arg(long, value_delimiter = ',')]
     pub widths: Vec<u16>,
+    /// Native spacing between columns.
+    #[arg(long, default_value_t = 2)]
+    pub column_spacing: u16,
+
+    /// Native Ratatui flex policy for extra horizontal space.
+    #[arg(long, value_parser = ["legacy", "start", "center", "end", "space-between", "space-around", "space-evenly"])]
+    pub flex: Option<String>,
+
+    /// Initial selected column; Left/Right update it interactively.
+    #[arg(long)]
+    pub selected_column: Option<usize>,
+
+    /// Optional footer row separated using --delimiter.
+    #[arg(long)]
+    pub footer: Option<String>,
+
+    /// Selected column foreground color.
+    #[arg(long)]
+    pub column_highlight_fg: Option<CliColor>,
+
+    /// Selected column background color.
+    #[arg(long)]
+    pub column_highlight_bg: Option<CliColor>,
+
+    /// Selected cell foreground color.
+    #[arg(long)]
+    pub cell_highlight_fg: Option<CliColor>,
+
+    /// Selected cell background color.
+    #[arg(long)]
+    pub cell_highlight_bg: Option<CliColor>,
 
     /// Heading shown above the table.
     #[arg(long, short, default_value = "Table")]
