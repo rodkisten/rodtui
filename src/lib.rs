@@ -132,7 +132,11 @@ pub enum Commands {
     /// Render or emit a bar chart.
     BarChart(widgets_cli::BarChartArgs),
     /// Render or emit a multi-series cartesian chart.
-    Chart(widgets_cli::ChartArgs),
+    ///
+    /// Chart has a deliberately rich argument surface. Boxing only this payload
+    /// keeps the public command enum compact without changing parsing semantics;
+    /// Clap implements `Args` and `FromArgMatches` for `Box<T>`.
+    Chart(Box<widgets_cli::ChartArgs>),
     /// Render or emit a monthly calendar widget.
     Calendar(widgets_cli::CalendarArgs),
     /// Render or emit a declarative geometric canvas.

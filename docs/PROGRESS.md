@@ -250,3 +250,7 @@ User validation confirmed the native BarChart block on a real mobile SSH termina
 ## 2026-12-01 · Ratatui target aligned and Canvas parity expanded
 
 The lockfile already resolved Ratatui 0.30.2 while Cargo.toml declared the compatible range starting at 0.30.0. Because current Chart and Canvas parity work relies on 0.30.2 APIs, Cargo.toml now pins `=0.30.2` and the parity documentation names that exact target. Canvas now exposes all 0.30.2 marker families, native background color, low/high map resolution, native Context layers, per-shape marker switches, FilledLine, labels with basic modifiers, and the existing line/rectangle/circle/points/map primitives. The rodlog diagnostic-card screenshot was also recorded as a consumer validation target. Compilation and visual validation of Chart and Canvas remain pending.
+
+## 2026-12-01 · Command enum size regression fixed
+
+Strict Clippy validation after the Chart/Canvas parity block reported `large_enum_variant`: `ChartArgs` had grown to at least 1160 bytes while the next-largest `Commands` payload (`ContainerArgs`) was about 856 bytes. `Commands::Chart` is now boxed. This is an internal representation change only: Clap provides `Args` and `FromArgMatches` implementations for `Box<T>`, so the `rodtui chart` CLI and dispatch contract remain unchanged. No lint suppression was added. Re-run fmt, Clippy, tests and release build to validate the fix and the pending Chart/Canvas block.
