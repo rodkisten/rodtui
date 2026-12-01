@@ -22,7 +22,7 @@ use ratatui::{
         canvas::{
             Canvas, Circle, FilledLine, Line as CanvasLine, Map, MapResolution, Points, Rectangle,
         },
-        Axis, Bar, BarChart, BarGroup, Block, Borders, Chart, Clear, Dataset, Fill, Gauge,
+        Axis, Bar, BarChart, BarGroup, Block, Borders, Cell, Chart, Clear, Dataset, Fill, Gauge,
         GraphType, HighlightSpacing, LegendPosition, LineGauge, List, ListDirection, ListItem,
         ListState, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Sparkline,
         Table, TableState, Tabs, TitlePosition, Wrap,
