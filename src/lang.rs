@@ -134,6 +134,7 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
                         EvalError::DivisionByZero => ("E0401", "Division by zero"),
                         EvalError::Overflow => ("E0402", "Numeric overflow"),
                         EvalError::InvalidOperands => ("E0403", "Invalid operands"),
+                        EvalError::InvalidCall(_) => ("E0407", "Invalid function call"),
                         EvalError::InvalidString => ("E0404", "Invalid string escape"),
                         EvalError::UnknownReference(_) | EvalError::UnresolvedDependencies =>
                             ("E0405", "Unresolved dependencies"),
