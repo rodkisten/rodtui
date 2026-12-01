@@ -1,0 +1,116 @@
+//! Expressões tipadas da gramática Genesis.
+use crate::syntax::Span;
+use serde::{Deserialize, Serialize};
+use tree_sitter::Node;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Expression {
+    pub span: Span,
+    pub kind: ExpressionKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum ExpressionKind {
+    Integer(i64),
+    Float(f64),
+    // Preservamos o literal original até definir a semântica de escapes.
+    StringLiteral(String),
+    Boolean(bool),
+    Null,
+    Identifier(String),
+    Reference(String),
+    Binary {
+        operator: BinaryOperator,
+        // Box armazena os filhos no heap: sem essa indireção, o enum
+        // recursivo teria tamanho infinito em tempo de compilação.
+        left: Box<Expression>,
+        right: Box<Expression>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BinaryOperator {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+}
+
+impl Expression {
+    /// Converte um nó de expressão, sem executar ou resolver referências.
+    /// O limite de profundidade protege esta primeira implementação recursiva.
+    pub fn lower(node: Node<'_>, source: &str) -> Option<Self> {
+        lower(node, source, 0)
+    }
+}
+
+fn lower(node: Node<'_>, source: &str, depth: usize) -> Option<Expression> {
+    if depth >= 128 || node.has_error() {
+        return None;
+    }
+    let span = Span { start: node.start_byte(), end: node.end_byte() };
+    let text = span.slice(source)?;
+    let kind = match node.kind() {
+        "number" if text.contains('.') => {
+            let value: f64 = text.parse().ok()?;
+            if !value.is_finite() { return None; }
+            ExpressionKind::Float(value)
+        }
+        "number" => ExpressionKind::Integer(text.parse().ok()?),
+        "string" => ExpressionKind::StringLiteral(text.to_owned()),
+        "boolean" => ExpressionKind::Boolean(text == "true"),
+        "null_value" => ExpressionKind::Null,
+        "identifier" => ExpressionKind::Identifier(text.to_owned()),
+        "reference" => {
+            let mut cursor = node.walk();
+            let name = node.named_children(&mut cursor).find(|n| n.kind() == "identifier")?;
+            ExpressionKind::Reference(name.utf8_text(source.as_bytes()).ok()?.to_owned())
+        }
+        "binary_expression" => {
+            // A gramática já resolveu a precedência. Basta preservar
+            // a ordem dos filhos e mapear o token para um enum Rust.
+            let mut cursor = node.walk();
+            let children: Vec<_> = node.children(&mut cursor)
+                .filter(|n| n.kind() != "comment").collect();
+            let [left, operator, right] = children.as_slice() else { return None; };
+            let operator = match operator.kind() {
+                "+" => BinaryOperator::Add,
+                "-" => BinaryOperator::Subtract,
+                "*" => BinaryOperator::Multiply,
+                "/" => BinaryOperator::Divide,
+                _ => return None,
+            };
+            ExpressionKind::Binary {
+                operator,
+                left: Box::new(lower(*left, source, depth + 1)?),
+                right: Box::new(lower(*right, source, depth + 1)?),
+            }
+        }
+        _ => return None,
+    };
+    Some(Expression { span, kind })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::RodParser;
+
+    #[test]
+    fn preserves_operator_precedence() {
+        let source = "#derive total = 1 + 2 * 3";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let node = tree.root_node().named_child(0).unwrap()
+            .named_child(0).unwrap().named_child(1).unwrap();
+        let expression = Expression::lower(node, source).unwrap();
+        let ExpressionKind::Binary { operator, right, .. } = expression.kind else {
+            panic!("expected binary expression");
+        };
+        assert_eq!(operator, BinaryOperator::Add);
+        assert!(matches!(right.kind, ExpressionKind::Binary {
+            operator: BinaryOperator::Multiply, ..
+        }));
+    }
+}
