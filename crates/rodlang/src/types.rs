@@ -96,6 +96,18 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
         ExpressionKind::Member { target, .. } => { infer(target, types, functions, diagnostics); Type::Unknown }
         ExpressionKind::Call { name, arguments } => {
             let actual: Vec<_> = arguments.iter().map(|arg| infer(arg, types, functions, diagnostics)).collect();
+            if let Some(arity) = crate::scalar::arity(name) {
+                if actual.len() != arity {
+                    report(diagnostics, "E0304", format!("{name} expects {arity} arguments"), expression.span);
+                }
+                return match name.as_str() {
+                    "int" | "length" => Type::Int,
+                    "float" => Type::Float,
+                    "contains" => Type::Bool,
+                    "split" => Type::Array,
+                    _ => Type::String,
+                };
+            }
             if let Some(arity) = crate::collection::arity(name) {
                 if actual.len() != arity {
                     report(diagnostics, "E0304", format!("{name} expects {arity} arguments"), expression.span);
