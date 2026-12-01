@@ -87,7 +87,7 @@ impl Store {
         if !self.states.contains(name) { return Err(StoreError::UnknownState); }
         let previous = &self.values[name];
         if std::mem::discriminant(previous) != std::mem::discriminant(&value)
-            || matches!(&value, Value::Float(n) if !n.is_finite()) {
+            || !value.is_finite() {
             return Err(StoreError::TypeMismatch);
         }
         if previous == &value { return Ok(Vec::new()); }
