@@ -1,0 +1,121 @@
+//! Avaliador puro de expressões Genesis.
+use crate::{ast::Program, expression::{BinaryOperator, Expression, ExpressionKind}};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Value {
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    String(String),
+    Null,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EvalError {
+    UnknownReference(String),
+    InvalidOperands,
+    DivisionByZero,
+    Overflow,
+    InvalidString,
+    UnresolvedDependencies,
+}
+
+/// O mapa possui os valores, enquanto o avaliador apenas os empresta.
+/// Nenhum comando externo é executado durante a avaliação.
+pub fn evaluate(expression: &Expression, values: &BTreeMap<String, Value>) -> Result<Value, EvalError> {
+    match &expression.kind {
+        ExpressionKind::Integer(n) => Ok(Value::Int(*n)),
+        ExpressionKind::Float(n) => Ok(Value::Float(*n)),
+        ExpressionKind::Boolean(b) => Ok(Value::Bool(*b)),
+        ExpressionKind::Null => Ok(Value::Null),
+        ExpressionKind::StringLiteral(s) => serde_json::from_str::<String>(s)
+            .map(Value::String).map_err(|_| EvalError::InvalidString),
+        ExpressionKind::Identifier(name) | ExpressionKind::Reference(name) =>
+            values.get(name).cloned().ok_or_else(|| EvalError::UnknownReference(name.clone())),
+        ExpressionKind::Binary { operator, left, right } =>
+            arithmetic(*operator, evaluate(left, values)?, evaluate(right, values)?),
+    }
+}
+
+fn arithmetic(op: BinaryOperator, left: Value, right: Value) -> Result<Value, EvalError> {
+    use BinaryOperator::*;
+    match (left, right) {
+        (Value::Int(a), Value::Int(b)) => {
+            // checked_* evita overflow tanto em debug quanto em release.
+            if op == Divide && b == 0 { return Err(EvalError::DivisionByZero); }
+            let result = match op {
+                Add => a.checked_add(b),
+                Subtract => a.checked_sub(b),
+                Multiply => a.checked_mul(b),
+                Divide => a.checked_div(b),
+            };
+            result.map(Value::Int).ok_or(EvalError::Overflow)
+        }
+        (a, b) => {
+            // A promoção para f64 segue a regra do analisador estático.
+            fn number(value: Value) -> Result<f64, EvalError> {
+                match value {
+                    Value::Int(n) => Ok(n as f64),
+                    Value::Float(n) => Ok(n),
+                    _ => Err(EvalError::InvalidOperands),
+                }
+            }
+            let a = number(a)?;
+            let b = number(b)?;
+            if op == Divide && b == 0.0 { return Err(EvalError::DivisionByZero); }
+            let result = match op { Add => a+b, Subtract => a-b, Multiply => a*b, Divide => a/b };
+            if result.is_finite() { Ok(Value::Float(result)) } else { Err(EvalError::Overflow) }
+        }
+    }
+}
+
+/// Avalia os símbolos globais em passagens até resolver as dependências.
+/// A ausência de progresso encerra a avaliação, inclusive em ciclos.
+pub fn evaluate_globals(program: &Program) -> Result<BTreeMap<String, Value>, EvalError> {
+    let mut pending = BTreeMap::new();
+    for declaration in &program.declarations {
+        if let (Some(name), Some(expression)) = (&declaration.name, &declaration.expression) {
+            pending.insert(name.as_str(), expression);
+        }
+        for binding in &declaration.bindings {
+            pending.insert(binding.name.as_str(), &binding.expression);
+        }
+    }
+    let mut values = BTreeMap::new();
+    while !pending.is_empty() {
+        let mut resolved = Vec::new();
+        for (&name, expression) in &pending {
+            match evaluate(expression, &values) {
+                Ok(value) => { values.insert(name.to_owned(), value); resolved.push(name); }
+                Err(EvalError::UnknownReference(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if resolved.is_empty() { return Err(EvalError::UnresolvedDependencies); }
+        for name in resolved { pending.remove(name); }
+    }
+    Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::RodParser;
+
+    #[test]
+    fn evaluates_forward_dependencies() {
+        let source = "#derive total = $count * 2\n#state { count = 21 }";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let values = evaluate_globals(&Program::lower(&tree, source).unwrap()).unwrap();
+        assert_eq!(values["total"], Value::Int(42));
+    }
+
+    #[test]
+    fn rejects_zero_and_overflow() {
+        assert_eq!(arithmetic(BinaryOperator::Divide, Value::Int(1), Value::Int(0)), Err(EvalError::DivisionByZero));
+        assert_eq!(arithmetic(BinaryOperator::Add, Value::Int(i64::MAX), Value::Int(1)), Err(EvalError::Overflow));
+    }
+}
