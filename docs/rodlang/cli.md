@@ -34,3 +34,7 @@ Standalone rod executable and rodtui lang -e shorthand, root dot in record expre
 ## Watermill (validation pending)
 
 Streaming now supports `take(n)` and `skip(n)` with independent per-stage counters. Limits are evaluated before reading; take(0) consumes nothing and exhausted take terminates the pipeline even if downstream filters discard its final record. The plan evaluates filter/map directly against the current record instead of wrapping singleton arrays. Top-level aggregation remains unsupported.
+
+## Accumulator (validation pending)
+
+Streaming `count()`, `sum()`, `avg()` emit once at EOF or upstream take exhaustion and must be terminal. `scan_count()`, `scan_sum()`, `scan_avg()` emit after each accepted record and can be followed by other streaming stages. Empty count/sum = 0, avg = null. Scans emit nothing for empty input. Numeric reductions reject nonnumeric values and overflow. Accumulators retain constant-size numeric state; the current sum implementation reuses the batch sum helper with a two-element temporary vector. Scan operators are streaming-only.
