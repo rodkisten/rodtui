@@ -340,8 +340,14 @@ pub struct TabsArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct SparklineArgs {
-    /// Nullable sample value. Repeat to preserve gaps: --sample 2 --sample null --sample 8.
-    #[arg(long = "sample", action = clap::ArgAction::Append, conflicts_with = "data")]
+    /// Nullable samples. Prefer CSV: --samples 2,4,null,8. Repeated --sample remains supported.
+    #[arg(
+        long = "samples",
+        visible_alias = "sample",
+        value_delimiter = ',',
+        action = clap::ArgAction::Append,
+        conflicts_with = "data"
+    )]
     pub samples: Vec<String>,
     /// Native bar symbol set.
     #[arg(long, value_parser = ["three-levels", "nine-levels"])]

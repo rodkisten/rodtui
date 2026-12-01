@@ -227,3 +227,7 @@ User confirmed the 8f2307c release build, colors, tabs and ratio emission. Mise 
 ## 2026-11-30 · Sparkline gaps and LineGauge symbols
 
 User validation confirmed the release build and right-to-left Sparkline rendering from commit 7afaf56. This block adds native Sparkline absent samples, absent symbol/style, three-level and nine-level bar sets, plus native LineGauge filled/unfilled symbols. The CLI keeps the existing numeric `--data` surface and adds repeatable `--sample VALUE|null` for nullable data. Ratatui remains responsible for rendering. Compilation and visual verification of this block are pending.
+
+## 2026-11-30 · Sparkline CSV samples
+
+User validation confirmed native absent samples and LineGauge symbols from commit 76d9406. The preferred nullable-series CLI is now `--samples 1,3,null,0,7`, using Clap's comma delimiter. The singular `--sample` remains a visible alias and may still be repeated, so existing scripts keep working. The older numeric-only `--data` contract is unchanged.
