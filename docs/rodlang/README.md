@@ -167,3 +167,10 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Runtime integration for globals, reactive updates and loaded REPL; dependency traversal includes call arguments.
 - [ ] Regenerate parser, compile and test; static signature inference and function body diagnostics remain pending.
 - Functions use isolated local scopes; global capture is not supported. Existing generated parser must be regenerated explicitly.
+
+### Safety Net — 2026-12-01
+
+- [x] Static signature lookup and annotated return type propagation; arity, argument types, duplicate parameters, unknown types and return mismatches (E0302–E0306).
+- [x] Local name resolution and typo suggestions (E0205); reject global capture in function bodies.
+- [x] Regression tests authored for contracts and local scopes.
+- [ ] Regenerate grammar and execute tests/Clippy; unannotated return inference and CLI call static preflight remain pending.
