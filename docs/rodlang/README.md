@@ -185,3 +185,10 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Recursive array/object runtime values, shared JSON conversion, nested finite-number validation and regression tests authored.
 - [x] REPL JSON input accepts collections; store validates nested floats.
 - [ ] Collection literal grammar, static collection types, typed function arguments, ordered insertion semantics and codec CLI remain pending. Objects currently use BTreeMap (sorted keys). Build/tests not yet executed.
+
+### Treasure Map — 2026-12-01
+
+- [x] Array/object literal grammar and AST, zero-based indexing and member access.
+- [x] Evaluation and dependency traversal for collections, coarse static Array/Object inference, regression test authored.
+- [ ] Regenerate parser and validate compilation/tests/Clippy; precise access diagnostics, collection function signatures and static duplicate-key checks pending.
+- Missing keys, invalid indexes and duplicate keys currently return InvalidOperands; no implicit null. Objects retain sorted keys.
