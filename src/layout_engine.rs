@@ -364,7 +364,32 @@ fn color_to_sgr(color: Color, fg: bool) -> Option<String> {
 }
 
 /// Compute a conservative intrinsic height in terminal rows for inline viewports.
-pub fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
+pub // Keep overflow policy shared by measurement and the native Paragraph renderer.
+fn text_wrap_enabled(node: &ComponentSpec, resolved: &ResolvedStyle) -> bool {
+    if matches!(node.layout.overflow, Some(OverflowMode::Clip | OverflowMode::Ellipsis)) {
+        return false;
+    }
+    resolved.wrap
+        .or_else(|| node.props.get("wrap").and_then(Value::as_bool))
+        .unwrap_or(true)
+}
+
+// Measure logical rows without allocating a terminal-sized buffer.
+// Wrapped text uses a cell-width estimate; Ratatui performs actual word wrapping.
+fn text_intrinsic_rows(text: &str, width: u16, wrap: bool) -> u16 {
+    let width = usize::from(width.max(1));
+    let rows = text.split('\n').fold(0usize, |total, line| {
+        let rows = if wrap {
+            UnicodeWidthStr::width(line).max(1).div_ceil(width)
+        } else {
+            1
+        };
+        total.saturating_add(rows)
+    });
+    u16::try_from(rows).unwrap_or(u16::MAX).max(1)
+}
+
+fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
     if let Some(SizeConstraint::Fixed(h)) = node.layout.height {
         return h.max(1);
     }
@@ -415,14 +440,9 @@ pub fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
             let text = prop_str(node, "content")
                 .or_else(|| prop_str(node, "text"))
                 .unwrap_or_default();
-            if text.is_empty() {
-                1
-            } else {
-                text.lines()
-                    .map(|l| (UnicodeWidthStr::width(l).max(1)).div_ceil(usize::from(inner_w)))
-                    .sum::<usize>()
-                    .max(1) as u16
-            }
+            // Clip and ellipsis consume one row per logical line, not per
+            // visual-width chunk. Saturate before converting to terminal cells.
+            text_intrinsic_rows(text, inner_w, text_wrap_enabled(node, &resolved))
         }
         "gauge" | "line_gauge" | "separator" | "badge" | "status" | "spinner" | "button"
         | "checkbox" | "tabs" | "statusbar" | "keybindings" | "input" => 1,
@@ -799,15 +819,13 @@ pub fn render_component(
             let content = resolve_prop_text(node, "content", rt)
                 .or_else(|| resolve_prop_text(node, "text", rt))
                 .unwrap_or_default();
-            let wrap_enabled = resolved
-                .wrap
-                .or_else(|| node.props.get("wrap").and_then(Value::as_bool))
-                .unwrap_or(!matches!(
-                    node.layout.overflow,
-                    Some(OverflowMode::Clip | OverflowMode::Ellipsis)
-                ));
+            let wrap_enabled = text_wrap_enabled(node, &resolved);
             let rendered_text = if matches!(node.layout.overflow, Some(OverflowMode::Ellipsis)) {
-                truncate_to_width(&content, usize::from(inner.width))
+                // Each logical line has its own horizontal overflow boundary.
+                content.split('\n')
+                    .map(|line| truncate_to_width(line, usize::from(inner.width)))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             } else {
                 content
             };
@@ -2175,6 +2193,15 @@ mod tests {
     use super::*;
     use crate::ir::LayoutProps;
     use crate::style::StyleProps;
+
+    #[test]
+    fn text_measurement_respects_overflow_and_saturates() {
+        assert_eq!(text_intrinsic_rows("abcdefgh", 4, false), 1);
+        assert_eq!(text_intrinsic_rows("abcdefgh", 4, true), 2);
+        assert_eq!(text_intrinsic_rows("界界界", 2, true), 3);
+        assert_eq!(text_intrinsic_rows("a\nb\n", 4, false), 3);
+        assert_eq!(text_intrinsic_rows(&"x\n".repeat(70_000), 1, false), u16::MAX);
+    }
 
     #[test]
     fn responsive_grid_tracks_and_intrinsic_rows() {
