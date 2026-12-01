@@ -291,3 +291,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Bounded std sync_channel, cloneable producers, nonblocking backpressure with returned value, cooperative cancellation, generation restart, per-tick budget and change callbacks; regression test authored.
 - [ ] Validation blocked by dirty VPS checkout; async process cancellation, byte limits, cross-event batching and UI integration pending.
+
+### Puppeteer III — 2026-12-01
+
+- [x] Resource grammar and AST, isolated literal configuration, E0210 diagnostics and regression test authored.
+- [ ] Validate parser and compilation; typed resource config, defaults, runtime registration and reactive resource references remain pending. No external execution from declarations yet.
