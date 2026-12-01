@@ -38,3 +38,7 @@ Streaming now supports `take(n)` and `skip(n)` with independent per-stage counte
 ## Accumulator (validation pending)
 
 Streaming `count()`, `sum()`, `avg()` emit once at EOF or upstream take exhaustion and must be terminal. `scan_count()`, `scan_sum()`, `scan_avg()` emit after each accepted record and can be followed by other streaming stages. Empty count/sum = 0, avg = null. Scans emit nothing for empty input. Numeric reductions reject nonnumeric values and overflow. Accumulators retain constant-size numeric state; the current sum implementation reuses the batch sum helper with a two-element temporary vector. Scan operators are streaming-only.
+
+## Sliding Carousel (validation pending)
+
+`window(n)` emits `{items: [...]}` only once the window is full, then slides by one record. Size must be 1–10000; each window retains at most n records. VecDeque updates are amortized O(1), snapshot cloning is O(n). Record count limits do not constitute a global byte budget. Example: `rod -s -i ndjson 'map(.latency) |> window(10) |> map(avg(.items))'`. Streaming-only stage.
