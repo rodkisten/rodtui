@@ -132,6 +132,18 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
             // O empréstimo dos filhos evita clonar a AST durante a análise.
             let lhs = infer(left, types, functions, diagnostics);
             let rhs = infer(right, types, functions, diagnostics);
+            use crate::expression::BinaryOperator::*;
+            if matches!(operator, Equal | NotEqual) { return Type::Bool; }
+            if matches!(operator, And | Or | Less | LessEqual | Greater | GreaterEqual) {
+                let valid = if matches!(operator, And | Or) {
+                    matches!(lhs, Type::Bool | Type::Unknown) && matches!(rhs, Type::Bool | Type::Unknown)
+                } else {
+                    lhs == Type::Unknown || rhs == Type::Unknown ||
+                    (lhs == rhs && matches!(lhs, Type::Int | Type::Float | Type::String))
+                };
+                if !valid { report(diagnostics, "E0301", format!("Operator {operator:?} cannot be applied to {lhs:?} and {rhs:?}"), expression.span); }
+                return Type::Bool;
+            }
             match (lhs, rhs) {
                 (Type::Unknown, _) | (_, Type::Unknown) => Type::Unknown,
                 (Type::String, Type::String) if *operator == crate::expression::BinaryOperator::Add => Type::String,
