@@ -23,3 +23,5 @@ pub mod codec;
 pub mod query;
 
 pub mod collection;
+
+pub mod scalar;
