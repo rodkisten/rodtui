@@ -6,3 +6,4 @@
 pub mod diagnostic;
 pub mod syntax;
 pub mod parser;
+pub mod check;
