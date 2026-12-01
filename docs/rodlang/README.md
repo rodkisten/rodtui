@@ -116,3 +116,10 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Free scalar expressions using the canonical parser; reject multiple declarations.
 - [ ] Compile and test this block; persistent history, custom prompt, completion and highlighting remain planned.
 - Watches are session-local and synchronous, cleared on successful load. :deps reports direct dependencies only.
+
+### The Dressing Room — 2026-12-01
+
+- [x] Circus prompt and opt-in persistent history via RODLANG_HISTORY (1000 entries).
+- [x] Reedline completion candidates refreshed from loaded symbols and commands.
+- [ ] Verify compilation and actual completion keybindings/menu behavior; syntax highlighting remains pending.
+- History is opt-in because input can contain sensitive values; history file permissions depend on the host.
