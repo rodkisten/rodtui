@@ -160,3 +160,10 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] CLI call FILE::FUNCTION with dynamic Clap flags, required named scalar arguments and function-specific help.
 - [x] JSON result on stdout; no unrelated global evaluation.
 - [ ] Compile and integration-test dynamic flags/help; structured errors, stdin/JSON arguments and call expressions pending.
+
+### Magic Words — 2026-12-01
+
+- [x] Call expression grammar and AST; positional calls, private internal helpers, bounded recursion, string concatenation.
+- [x] Runtime integration for globals, reactive updates and loaded REPL; dependency traversal includes call arguments.
+- [ ] Regenerate parser, compile and test; static signature inference and function body diagnostics remain pending.
+- Functions use isolated local scopes; global capture is not supported. Existing generated parser must be regenerated explicitly.
