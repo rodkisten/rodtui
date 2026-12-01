@@ -21,7 +21,8 @@ module.exports = grammar({
     widget: $ => seq(field('name', $.identifier), optional(choice($.string, $.reference)), repeat($.property), optional($.layout_body)),
     property: $ => seq(field('name', $.identifier), optional(seq('=', $._expression))),
     entry_point: $ => seq('#main', $.identifier, repeat($._separator)),
-    _expression: $ => choice($.string, $.number, $.reference, $.identifier, $.binary_expression, $.boolean, $.null_value),
+    _expression: $ => choice($.string, $.number, $.reference, $.identifier, $.binary_expression, $.call_expression, $.boolean, $.null_value),
+    call_expression: $ => prec(3, seq(field('name', $.identifier), '(', optional(seq($._expression, repeat(seq(',', $._expression)))), ')')),
     binary_expression: $ => choice(
       prec.left(1, seq($._expression, choice('+', '-'), $._expression)),
       prec.left(2, seq($._expression, choice('*', '/'), $._expression))
