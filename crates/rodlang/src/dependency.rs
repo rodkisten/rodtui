@@ -1,5 +1,5 @@
 //! Grafo de dependências reativas, sem avaliação de valores.
-use crate::{ast::Program, diagnostic::{Diagnostic, Severity}, expression::{Expression, ExpressionKind}, syntax::Span};
+use crate::{ast::Program, diagnostic::{Diagnostic, Severity}, expression::ExpressionKind, syntax::Span};
 use petgraph::{algo::kosaraju_scc, graph::DiGraph};
 use std::collections::BTreeMap;
 
