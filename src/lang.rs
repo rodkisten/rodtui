@@ -27,6 +27,8 @@ enum LangCommand {
         output: String,
         #[arg(short, long)]
         compact: bool,
+        #[arg(short, long)]
+        stream: bool,
     },
     /// Invoke an exported function with signature-derived flags.
     #[command(disable_help_flag = true)]
@@ -77,8 +79,8 @@ fn read_source(file: &str) -> io::Result<String> {
 }
 
 pub fn run(args: &LangArgs) -> io::Result<i32> {
-    if let LangCommand::Query { expression, file, input, output, compact } = &args.command {
-        return query::query(expression, file.as_deref(), input, output, *compact);
+    if let LangCommand::Query { expression, file, input, output, compact, stream } = &args.command {
+        return query::query(expression, file.as_deref(), input, output, *compact, *stream);
     }
     if let LangCommand::Repl { file } = &args.command {
         return repl::run(file.as_deref());
