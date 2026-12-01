@@ -245,3 +245,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Standalone rod binary, shared query adapter, default cargo run preserved, ten scalar builtins and unit tests authored.
 - [ ] Build/test/Clippy, integration tests, static scalar argument checks, root record dot, streaming, watch and table output.
+
+### River — 2026-12-01
+
+- [x] Incremental NDJSON input, per-record output flush, 8 MiB record limit, filter/map pipeline validation, shared stream flag and regression test authored.
+- [ ] Compile/test/Clippy, live pipe verification, streaming take/skip/reduce, nested expression budgets, cancellation and benchmarks.
