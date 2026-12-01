@@ -11,7 +11,38 @@ pub enum Value {
     Bool(bool),
     String(String),
     Null,
+    Array(Vec<Value>),
+    Object(BTreeMap<String, Value>),
 }
+
+impl Value {
+    /// Consome a árvore JSON e transfere ownership dos textos e coleções.
+    /// Inteiros fora de i64 são rejeitados para evitar perda silenciosa.
+    pub fn from_json(value: serde_json::Value) -> Result<Self, String> {
+        use serde_json::Value as Json;
+        match value {
+            Json::Null => Ok(Self::Null),
+            Json::Bool(v) => Ok(Self::Bool(v)),
+            Json::String(v) => Ok(Self::String(v)),
+            Json::Number(v) if v.is_i64() => v.as_i64().map(Self::Int).ok_or("Invalid integer".into()),
+            Json::Number(v) if v.is_f64() => v.as_f64().filter(|n| n.is_finite()).map(Self::Float).ok_or("Invalid float".into()),
+            Json::Number(_) => Err("Integer outside i64 range".into()),
+            Json::Array(items) => items.into_iter().map(Self::from_json).collect::<Result<Vec<_>, _>>().map(Self::Array),
+            Json::Object(items) => items.into_iter().map(|(key, value)| Ok((key, Self::from_json(value)?))).collect::<Result<BTreeMap<_, _>, _>>().map(Self::Object),
+        }
+    }
+
+    /// Verifica números também dentro de coleções, antes de atualizar a store.
+    pub fn is_finite(&self) -> bool {
+        match self {
+            Self::Float(n) => n.is_finite(),
+            Self::Array(items) => items.iter().all(Self::is_finite),
+            Self::Object(items) => items.values().all(Self::is_finite),
+            _ => true,
+        }
+    }
+}
+
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EvalError {
@@ -117,6 +148,15 @@ pub fn evaluate_globals(program: &Program) -> Result<BTreeMap<String, Value>, Ev
 mod tests {
     use super::*;
     use crate::parser::RodParser;
+
+    #[test]
+    fn structured_json_roundtrip() {
+        let json = serde_json::json!({"items": [1, true, null, {"name": "Circus"}]});
+        let value = Value::from_json(json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(value).unwrap(), json);
+        assert!(Value::from_json(serde_json::json!(u64::MAX)).is_err());
+        assert!(!Value::Array(vec![Value::Float(f64::NAN)]).is_finite());
+    }
 
     #[test]
     fn evaluates_forward_dependencies() {
