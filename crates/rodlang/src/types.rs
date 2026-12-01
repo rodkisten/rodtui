@@ -85,6 +85,7 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
         ExpressionKind::Null => Type::Null,
         ExpressionKind::Identifier(name) => types.get(name.as_str()).copied().unwrap_or(Type::Unknown),
         ExpressionKind::Reference(name) => types.get(name.as_str()).copied().unwrap_or(Type::Unknown),
+        ExpressionKind::RecordField(_) => Type::Unknown,
         ExpressionKind::Array(items) => { for item in items { infer(item, types, functions, diagnostics); } Type::Array }
         ExpressionKind::Object(pairs) => { for (_, item) in pairs { infer(item, types, functions, diagnostics); } Type::Object }
         ExpressionKind::Index { target, index } => {
@@ -95,6 +96,24 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
         ExpressionKind::Member { target, .. } => { infer(target, types, functions, diagnostics); Type::Unknown }
         ExpressionKind::Call { name, arguments } => {
             let actual: Vec<_> = arguments.iter().map(|arg| infer(arg, types, functions, diagnostics)).collect();
+            if matches!(name.as_str(), "filter" | "map") {
+                if actual.len() != 2 {
+                    report(diagnostics, "E0304", format!("{name} expects input and expression"), expression.span);
+                }
+                if let Some(&ty) = actual.first() {
+                    if !matches!(ty, Type::Array | Type::Unknown) {
+                        report(diagnostics, "E0306", format!("{name} expects an array"), arguments[0].span);
+                    }
+                }
+                if name == "filter" {
+                    if let Some(&ty) = actual.get(1) {
+                        if !matches!(ty, Type::Bool | Type::Unknown) {
+                            report(diagnostics, "E0306", "filter expects a boolean predicate".into(), arguments[1].span);
+                        }
+                    }
+                }
+                return Type::Array;
+            }
             if matches!(name.as_str(), "jq" | "jq_all") {
                 if actual.len() != 2 {
                     report(diagnostics, "E0304", format!("{name} expects two arguments"), expression.span);
