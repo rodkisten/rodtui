@@ -195,27 +195,8 @@ pub fn run(args: &DataArgs) -> io::Result<Vec<u8>> {
 
 /// Compile an embedded jaq filter and collect its output as native records.
 fn query_records(records: Vec<Value>, query: &str) -> io::Result<Vec<Value>> {
-    use jaq_core::{load::{Arena, File, Loader}, data, unwrap_valr, Compiler, Ctx, Vars};
-    use jaq_json::{read, Val};
-
-    // The arena owns parsed modules for the duration of compilation.
-    let arena = Arena::default();
-    let loader = Loader::new(jaq_core::defs().chain(jaq_std::defs()).chain(jaq_json::defs()));
-    let modules = loader.load(&arena, File { code: query, path: () })
-        .map_err(|_| io::Error::other("invalid jaq query syntax"))?;
-    let filter = Compiler::default()
-        .with_funs(jaq_core::funs().chain(jaq_std::funs()).chain(jaq_json::funs()))
-        .compile(modules)
-        .map_err(|_| io::Error::other("jaq query compilation failed"))?;
-    // Bridge through JSON bytes to preserve the public serde_json contract.
-    let encoded = serde_json::to_vec(&Value::Array(records)).map_err(io::Error::other)?;
-    let input = read::parse_single(encoded.as_slice()).map_err(|_| io::Error::other("jaq input parsing failed"))?;
-    let ctx = Ctx::<data::JustLut<Val>>::new(&filter.lut, Vars::new([]));
     let mut result = Vec::new();
-    // An array input makes map, sort_by and group_by available for every format.
-    for output in filter.id.run((ctx, input)).map(unwrap_valr) {
-        let output = output.map_err(|_| io::Error::other("jaq query execution failed"))?;
-        let value: Value = serde_json::from_str(&output.to_string()).map_err(io::Error::other)?;
+    for value in rodlang::query::query(&Value::Array(records), query)? {
         match value {
             Value::Array(values) => result.extend(values),
             value => result.push(value),
