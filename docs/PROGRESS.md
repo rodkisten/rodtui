@@ -238,3 +238,7 @@ User validation confirmed native absent samples and LineGauge symbols from commi
 Validated on a real mobile SSH terminal after commit de80300. The full local update script completed successfully: tests passed, `cargo check` passed, the release profile compiled, and the binary was installed to `~/.local/bin/rodtui`. The Sparkline kitchen sink rendered nullable samples distinctly, including the configured absent symbol/color, native bar set, right-to-left direction, and the LineGauge symbol customization. NDJSON emission preserved `null`, `bar_set`, and `absent_symbol`.
 
 The preferred nullable series syntax remains `--samples 1,3,null,0,7,4`; the singular `--sample` alias is retained for compatibility.
+
+## 2026-12-01 · Native BarChart groups and per-bar styling
+
+Expanded BarChart parity using Ratatui's native Bar, BarGroup, and BarChart APIs. The CLI now prefers CSV for simple bars via `--bars A:1,B:2` while preserving `--bar` as a visible alias. Native group gap, bar symbol sets, grouped datasets, global bar/value/label colors, rich per-bar text/styles, and rich group JSON are represented in the shared IR. Existing flat `bars` documents remain valid as an unlabeled first group. Compilation and terminal validation of this block are pending.

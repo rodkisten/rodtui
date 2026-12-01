@@ -377,20 +377,50 @@ pub struct SparklineArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct BarChartArgs {
-    /// Bar entries formatted as LABEL:VALUE (repeatable).
-    #[arg(long = "bar", value_name = "LABEL:VALUE")]
+    /// Simple bars as CSV, for example --bars Build:12,Test:8.
+    #[arg(
+        long = "bars",
+        visible_alias = "bar",
+        value_delimiter = ',',
+        action = clap::ArgAction::Append,
+        value_name = "LABEL:VALUE"
+    )]
     pub bars: Vec<String>,
+    /// Rich bar JSON object. Repeat for per-bar text and styles.
+    #[arg(long = "bar-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub bar_json: Vec<String>,
+    /// Group shorthand, for example --group 'CI=Build:12,Test:8'.
+    #[arg(long = "group", action = clap::ArgAction::Append, value_name = "LABEL=BARS")]
+    pub groups: Vec<String>,
+    /// Rich BarGroup JSON object. Repeat for group labels and styled bars.
+    #[arg(long = "group-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub group_json: Vec<String>,
     /// Width of each bar in cells.
     #[arg(long, default_value_t = 3)]
     pub bar_width: u16,
     /// Gap between bars in cells.
     #[arg(long, default_value_t = 1)]
     pub bar_gap: u16,
+    /// Gap between native BarGroup values.
+    #[arg(long)]
+    pub group_gap: Option<u16>,
+    /// Native bar symbol set.
+    #[arg(long, value_parser = ["three-levels", "nine-levels"])]
+    pub bar_set: Option<String>,
+    /// Default bar foreground color or semantic token.
+    #[arg(long)]
+    pub bar_color: Option<String>,
+    /// Default value foreground color or semantic token.
+    #[arg(long)]
+    pub value_color: Option<String>,
+    /// Default bar/group label foreground color or semantic token.
+    #[arg(long)]
+    pub label_color: Option<String>,
     /// Optional ceiling value.
     #[arg(long)]
     pub max: Option<u64>,
     /// Bar orientation: vertical or horizontal.
-    #[arg(long, default_value = "vertical")]
+    #[arg(long, default_value = "vertical", value_parser = ["vertical", "horizontal"])]
     pub direction: String,
     #[command(flatten)]
     pub style: CommonStyleArgs,
@@ -974,33 +1004,86 @@ pub fn run_sparkline(args: &SparklineArgs) -> io::Result<i32> {
     finish_component(spec, &args.mode, None, None)
 }
 
-pub fn run_bar_chart(args: &BarChartArgs) -> io::Result<i32> {
-    let mut bars = Vec::new();
-    for entry in &args.bars {
-        let (label, val_str) = entry
-            .split_once(':')
-            .ok_or_else(|| invalid(format!("--bar expects LABEL:VALUE, got {entry:?}")))?;
-        let val = val_str
-            .trim()
-            .parse::<u64>()
-            .map_err(|_| invalid(format!("invalid bar value in {entry:?}")))?;
-        bars.push(json!({ "label": label, "value": val }));
+fn parse_bar_token(entry: &str) -> io::Result<Value> {
+    let (label, val_str) = entry
+        .split_once(':')
+        .ok_or_else(|| invalid(format!("bar expects LABEL:VALUE, got {entry:?}")))?;
+    let value = val_str
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| invalid(format!("invalid bar value in {entry:?}")))?;
+    Ok(json!({ "label": label.trim(), "value": value }))
+}
+
+fn parse_json_object(raw: &str, flag: &str) -> io::Result<Value> {
+    let value: Value = serde_json::from_str(raw)
+        .map_err(|error| invalid(format!("invalid {flag} JSON: {error}")))?;
+    if !value.is_object() {
+        return Err(invalid(format!("{flag} expects a JSON object")));
     }
+    Ok(value)
+}
+
+pub fn run_bar_chart(args: &BarChartArgs) -> io::Result<i32> {
+    let mut bars = args
+        .bars
+        .iter()
+        .map(|entry| parse_bar_token(entry))
+        .collect::<io::Result<Vec<_>>>()?;
+    for raw in &args.bar_json {
+        bars.push(parse_json_object(raw, "--bar-json")?);
+    }
+
+    let mut groups = Vec::new();
+    for raw in &args.groups {
+        let (label, values) = raw
+            .split_once('=')
+            .ok_or_else(|| invalid(format!(
+                "--group expects LABEL=A:1,B:2, got {raw:?}"
+            )))?;
+        let group_bars = values
+            .split(',')
+            .filter(|entry| !entry.trim().is_empty())
+            .map(|entry| parse_bar_token(entry.trim()))
+            .collect::<io::Result<Vec<_>>>()?;
+        if group_bars.is_empty() {
+            return Err(invalid(format!("--group {label:?} must contain at least one bar")));
+        }
+        groups.push(json!({ "label": label.trim(), "bars": group_bars }));
+    }
+    for raw in &args.group_json {
+        groups.push(parse_json_object(raw, "--group-json")?);
+    }
+
     let mut spec = ComponentSpec::new("bar_chart");
-    spec.props.insert("bars".into(), Value::Array(bars));
-    spec.props
-        .insert("bar_width".into(), Value::from(args.bar_width));
-    spec.props
-        .insert("bar_gap".into(), Value::from(args.bar_gap));
-    spec.props
-        .insert("direction".into(), Value::String(args.direction.clone()));
+    if !bars.is_empty() {
+        spec.props.insert("bars".into(), Value::Array(bars));
+    }
+    if !groups.is_empty() {
+        spec.props.insert("groups".into(), Value::Array(groups));
+    }
+    spec.props.insert("bar_width".into(), Value::from(args.bar_width));
+    spec.props.insert("bar_gap".into(), Value::from(args.bar_gap));
+    spec.props.insert("direction".into(), Value::String(args.direction.clone()));
+    if let Some(group_gap) = args.group_gap {
+        spec.props.insert("group_gap".into(), Value::from(group_gap));
+    }
+    for (key, value) in [
+        ("bar_set", &args.bar_set),
+        ("bar_color", &args.bar_color),
+        ("value_color", &args.value_color),
+        ("label_color", &args.label_color),
+    ] {
+        if let Some(value) = value {
+            spec.props.insert(key.into(), Value::String(value.clone()));
+        }
+    }
     if let Some(max) = args.max {
         spec.props.insert("max".into(), Value::from(max));
     }
     apply_common(&mut spec, &args.style, &args.layout)?;
     finish_component(spec, &args.mode, None, None)
 }
-
 pub fn run_chart(args: &ChartArgs) -> io::Result<i32> {
     let mut pts = Vec::new();
     for entry in &args.points {

@@ -20,8 +20,8 @@ use ratatui::{
     widgets::{
         calendar::{CalendarEventStore, Monthly},
         canvas::{Canvas, Circle, Line as CanvasLine, Map, MapResolution, Points, Rectangle},
-        Axis, Bar, BarChart, Block, Borders, Chart, Clear, Dataset, Fill, Gauge, GraphType,
-        LegendPosition, LineGauge, List, ListItem, ListState, Paragraph, Row, Scrollbar,
+        Axis, Bar, BarChart, BarGroup, Block, Borders, Chart, Clear, Dataset, Fill, Gauge,
+        GraphType, LegendPosition, LineGauge, List, ListItem, ListState, Paragraph, Row, Scrollbar,
         ScrollbarOrientation, ScrollbarState, Sparkline, Table, TableState, Tabs, Wrap,
     },
     Frame, Terminal,
@@ -842,7 +842,7 @@ pub fn render_component(
         "gauge" => render_gauge(frame, inner, node, &resolved, rt, support),
         "line_gauge" => render_line_gauge(frame, inner, node, &resolved, rt, support),
         "sparkline" => render_sparkline(frame, inner, node, &resolved, rt, support),
-        "bar_chart" => render_bar_chart(frame, inner, node, &resolved),
+        "bar_chart" => render_bar_chart(frame, inner, node, &resolved, support),
         "chart" => render_chart(frame, inner, node, &resolved),
         "calendar" => render_calendar(frame, inner, node, &resolved),
         "canvas" => render_canvas(frame, inner, node, &resolved),
@@ -1443,52 +1443,150 @@ fn render_bar_chart(
     area: Rect,
     node: &ComponentSpec,
     resolved: &ResolvedStyle,
+    support: ColorSupport,
 ) {
-    let bars: Vec<Bar<'_>> = node
-        .props
-        .get("bars")
-        .or_else(|| node.props.get("data"))
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|entry| {
-                    let obj = entry.as_object()?;
-                    let label = obj.get("label")?.as_str()?.to_owned();
-                    let value = obj.get("value")?.as_u64()?;
-                    let mut bar = Bar::default().value(value).label(Line::from(label));
-                    if let Some(color_str) = obj.get("color").and_then(Value::as_str) {
-                        if let Ok(color) =
-                            resolve_color(color_str, resolved.theme, ColorSupport::TrueColor)
-                        {
-                            bar = bar.style(Style::default().fg(color));
-                        }
-                    }
-                    Some(bar)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    fn color_style(
+        value: Option<&str>,
+        resolved: &ResolvedStyle,
+        support: ColorSupport,
+    ) -> Option<Style> {
+        value
+            .and_then(|raw| resolve_color(raw, resolved.theme, support).ok())
+            .map(|color| Style::default().fg(color))
+    }
 
-    let bar_width = node
-        .props
-        .get("bar_width")
-        .and_then(Value::as_u64)
-        .unwrap_or(3) as u16;
-    let bar_gap = node
-        .props
-        .get("bar_gap")
-        .and_then(Value::as_u64)
-        .unwrap_or(1) as u16;
+    fn build_bar(
+        entry: &Value,
+        resolved: &ResolvedStyle,
+        support: ColorSupport,
+    ) -> Option<Bar<'static>> {
+        let obj = entry.as_object()?;
+        let value = obj.get("value")?.as_u64()?;
+        let label = obj
+            .get("label")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+
+        // Owned Strings create owned Lines, so the Bar does not borrow the JSON tree.
+        let mut label_line = Line::from(label);
+        if let Some(style) = color_style(
+            obj.get("label_color").and_then(Value::as_str),
+            resolved,
+            support,
+        ) {
+            label_line = label_line.style(style);
+        }
+
+        let mut bar = Bar::default().value(value).label(label_line);
+        if let Some(text) = obj
+            .get("text_value")
+            .or_else(|| obj.get("text"))
+            .and_then(Value::as_str)
+        {
+            bar = bar.text_value(text.to_owned());
+        }
+        if let Some(style) = color_style(
+            obj.get("color").and_then(Value::as_str),
+            resolved,
+            support,
+        ) {
+            bar = bar.style(style);
+        }
+        if let Some(style) = color_style(
+            obj.get("value_color").and_then(Value::as_str),
+            resolved,
+            support,
+        ) {
+            bar = bar.value_style(style);
+        }
+        Some(bar)
+    }
+
+    fn build_group(
+        group: &Value,
+        resolved: &ResolvedStyle,
+        support: ColorSupport,
+    ) -> Option<BarGroup<'static>> {
+        let obj = group.as_object()?;
+        let bars = obj
+            .get("bars")?
+            .as_array()?
+            .iter()
+            .filter_map(|entry| build_bar(entry, resolved, support))
+            .collect::<Vec<_>>();
+        if bars.is_empty() {
+            return None;
+        }
+        let label = obj.get("label").and_then(Value::as_str);
+        match label {
+            Some(label) => {
+                let mut line = Line::from(label.to_owned());
+                if let Some(style) = color_style(
+                    obj.get("label_color").and_then(Value::as_str),
+                    resolved,
+                    support,
+                ) {
+                    line = line.style(style);
+                }
+                Some(BarGroup::with_label(line, bars))
+            }
+            None => Some(BarGroup::new(bars)),
+        }
+    }
+
+    let mut groups = Vec::<BarGroup<'static>>::new();
+    // Keep the original flat bars contract as an unlabeled first group.
+    if let Some(entries) = node.props.get("bars").and_then(Value::as_array) {
+        let bars = entries
+            .iter()
+            .filter_map(|entry| build_bar(entry, resolved, support))
+            .collect::<Vec<_>>();
+        if !bars.is_empty() {
+            groups.push(BarGroup::new(bars));
+        }
+    }
+    if let Some(values) = node.props.get("groups").and_then(Value::as_array) {
+        groups.extend(
+            values
+                .iter()
+                .filter_map(|group| build_group(group, resolved, support)),
+        );
+    }
+
+    let bar_width = node.props.get("bar_width").and_then(Value::as_u64).unwrap_or(3) as u16;
+    let bar_gap = node.props.get("bar_gap").and_then(Value::as_u64).unwrap_or(1) as u16;
+
+    let default_bar_style = widget_color(node, "bar_color", resolved, support)
+        .map_or_else(|| Style::default().fg(resolved.theme.primary), |color| Style::default().fg(color));
+    let default_value_style = widget_color(node, "value_color", resolved, support)
+        .map_or_else(
+            || Style::default().fg(resolved.theme.foreground).add_modifier(Modifier::BOLD),
+            |color| Style::default().fg(color).add_modifier(Modifier::BOLD),
+        );
+    let default_label_style = widget_color(node, "label_color", resolved, support)
+        .map_or_else(|| Style::default().fg(resolved.theme.muted), |color| Style::default().fg(color));
+
     let mut chart = BarChart::default()
         .bar_width(bar_width)
         .bar_gap(bar_gap)
-        .bar_style(Style::default().fg(resolved.theme.primary))
-        .value_style(
-            Style::default()
-                .fg(resolved.theme.foreground)
-                .add_modifier(Modifier::BOLD),
-        )
-        .data(ratatui::widgets::BarGroup::default().bars(&bars));
+        .bar_style(default_bar_style)
+        .value_style(default_value_style)
+        .label_style(default_label_style);
+
+    if let Some(group_gap) = node.props.get("group_gap").and_then(Value::as_u64) {
+        chart = chart.group_gap(group_gap as u16);
+    }
+    if let Some(set) = node.props.get("bar_set").and_then(Value::as_str) {
+        chart = match set {
+            "three-levels" => chart.bar_set(bar::THREE_LEVELS),
+            "nine-levels" => chart.bar_set(bar::NINE_LEVELS),
+            _ => chart,
+        };
+    }
+    for group in groups {
+        chart = chart.data(group);
+    }
     if let Some(max) = node.props.get("max").and_then(Value::as_u64) {
         chart = chart.max(max);
     }
@@ -1497,7 +1595,6 @@ fn render_bar_chart(
     }
     frame.render_widget(chart, area);
 }
-
 fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolved: &ResolvedStyle) {
     struct OwnedDataset {
         name: String,
