@@ -5,7 +5,9 @@ RodLang is a declarative, reactive, native and polyglot language for terminal in
 ## CLI contract (planned)
 All language tooling belongs under rodtui lang: run, call, eval, dev, repl, check, lint, fmt, fix, explain, exports, inspect, ast, tokens, highlight, schema, test, bench, lsp, convert, init. Integrate selective rendering with the existing layout command (not a replacement render command). Use file.rod::Symbol for exported entry points. Generate function help and shell completions from signatures. Support positional/named typed arguments, --args-json, --args-file, --stdin PARAM, raw/JSON/NDJSON/YAML output. Reserve stdout for results, stderr for diagnostics, /dev/tty for interactive rendering; explicit exit codes. Support stdin source and shebang via env -S. Reject ambiguous input and non-renderable return types.
 
-## Syntax proposal
+## 🎪 Syntax proposal
+
+Directives use a mandatory # prefix: #state, #derive, #resource, #effect, #watch, #layout, #component, #theme, #style, #if, #else, #match, #for, #slot, #keybind, #permissions, #main, #test and #bench. These are planned constructs, not all implemented. Imperative fn, let, return, import, export and function-level if remain ordinary keywords. Exported layouts use export #layout. Attributes use @ (e.g. @deprecated, @pure, @memo); their placement and effects must be validated. $name denotes a reference and $(...) explicit external execution. #region and #endregion are tooling-only folding markers; #! is reserved for a first-line shebang. Comments use // or /* */; color literals are quoted. Unknown directives should produce contextual suggestions. The parser must distinguish directives from custom widgets without guessing.
 Braces delimit blocks; indentation is not semantic. Two-space formatter; newline or semicolon separates statements, with explicit continuation rules. Commas in collections and arguments. Single/double quoted strings, triple quoted foreign blocks, interpolation, // and /* */ comments. Lowercase native widgets, PascalCase custom components, $state references, on:event handlers, bind:property bindings. Units: terminal cells, %, fr, ms, s, m. Specify operator precedence, escaping, Unicode spans and foreign-block boundaries before freezing syntax.
 
 ```text
@@ -13,14 +15,14 @@ export fn sum(a: int, b: int) -> int {
   return a + b
 }
 
-export layout Header(title: string) {
+export #layout Header(title: string) {
   row {
     text $title bold fg=cyan
   }
 }
 
-export layout Dashboard {
-  state { count = 0 }
+export #layout Dashboard {
+  #state { count = 0 }
   column gap=1 {
     Header title="Workspace"
     text $count
@@ -28,7 +30,7 @@ export layout Dashboard {
   }
 }
 
-main = Dashboard
+#main Dashboard
 ```
 
 Imports support named symbols, aliases, namespaces and reexports. Only exported symbols are callable externally. Importing or checking a module must never execute it. Calling a function executes only reachable dependencies, not main or unrelated resources. Functions may return Layout; the host can render that value. Resolve relative imports from the importing file; diagnose cycles and duplicate symbols. Define private/public visibility, lexical scopes, typed parameters/defaults, records, lists, unions, null, return types and entry-point rules. No implicit shell evaluation.
