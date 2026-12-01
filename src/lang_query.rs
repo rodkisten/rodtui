@@ -184,7 +184,23 @@ fn validate_plan(stages: &[Stage<'_>]) -> io::Result<()> {
 }
 
 // O decoder fornece um registro por chamada; o motor não conhece o formato.
-fn process_input<R: io::BufRead, W: Write>(reader: R, writer: W, stages: &mut [Stage<'_>], input: &str, output: &str) -> io::Result<()> {
+fn process_input<R: io::BufRead, W: Write>(reader: R, mut writer: W, stages: &mut [Stage<'_>], input: &str, output: &str) -> io::Result<()> {
+    process_events(reader, stages, input, |item| {
+        match (&item, output) {
+            (rodlang::eval::Value::String(s), "raw") => writer.write_all(s.as_bytes())?,
+            _ => {
+                // Serializa antes de escrever para preservar BrokenPipe como erro de I/O.
+                let bytes = serde_json::to_vec(&item).map_err(io::Error::other)?;
+                writer.write_all(&bytes)?;
+            }
+        }
+        writeln!(writer)?;
+        writer.flush()
+    })
+}
+
+// O destino recebe ownership do valor, sem serialização intermediária.
+fn process_events<R: io::BufRead, E: FnMut(rodlang::eval::Value) -> io::Result<()>>(reader: R, stages: &mut [Stage<'_>], input: &str, emit: E) -> io::Result<()> {
     use rodlang::eval::Value;
     use std::collections::{BTreeMap, BTreeSet};
     if matches!(input, "csv" | "tsv") {
@@ -192,7 +208,7 @@ fn process_input<R: io::BufRead, W: Write>(reader: R, writer: W, stages: &mut [S
         let mut csv = csv::ReaderBuilder::new().delimiter(if input == "tsv" { b'\t' } else { b',' }).from_reader(reader);
         let mut headers = None;
         let mut record = csv::StringRecord::new();
-        return drive(stages, writer, output, || {
+        return drive(stages, emit, || {
             // Inicialização preguiçosa: take(0) não lê nem o cabeçalho.
             if headers.is_none() {
                 let names = csv.headers().map_err(io::Error::other)?.clone();
@@ -209,7 +225,7 @@ fn process_input<R: io::BufRead, W: Write>(reader: R, writer: W, stages: &mut [S
     let mut reader = reader;
     let mut line = Vec::new();
     let mut number = 0usize;
-    drive(stages, writer, output, || loop {
+    drive(stages, emit, || loop {
         const MAX_RECORD: usize = 8 * 1024 * 1024;
         line.clear();
         let read = io::BufRead::read_until(&mut reader.by_ref().take((MAX_RECORD + 1) as u64), b'\n', &mut line)?;
@@ -238,7 +254,7 @@ fn process_records<R: io::BufRead, W: Write>(reader: R, writer: W, stages: &mut 
 }
 
 // FnMut permite ao decoder manter seu estado entre chamadas sem exigir trait objects.
-fn drive<W: Write, F: FnMut() -> io::Result<Option<rodlang::eval::Value>>>(stages: &mut [Stage<'_>], mut writer: W, output: &str, mut next: F) -> io::Result<()> {
+fn drive<E: FnMut(rodlang::eval::Value) -> io::Result<()>, F: FnMut() -> io::Result<Option<rodlang::eval::Value>>>(stages: &mut [Stage<'_>], mut emit: E, mut next: F) -> io::Result<()> {
     use rodlang::eval::{evaluate, Value};
     use std::collections::BTreeMap;
     let mut number = 0usize;
@@ -295,21 +311,11 @@ fn drive<W: Write, F: FnMut() -> io::Result<Option<rodlang::eval::Value>>>(stage
                 }
             };
         }
-        if let Some(item) = current {
-            match (&item, output) {
-                (Value::String(s), "raw") => writer.write_all(s.as_bytes())?,
-                _ => serde_json::to_writer(&mut writer, &item).map_err(io::Error::other)?,
-            }
-            writeln!(writer)?;
-        }
-        // Entrega resultados imediatamente, inclusive quando stdout é outro pipe.
-        writer.flush()?;
+        // O destino síncrono aplica backpressure: só lemos novamente após seu retorno.
+        if let Some(item) = current { emit(item)?; }
     }
-    // EOF ou encerramento antecipado finaliza a redução uma única vez.
     if let Some(Stage::Reduce(acc)) = stages.last() {
-        serde_json::to_writer(&mut writer, &acc.result()).map_err(io::Error::other)?;
-        writeln!(writer)?;
-        writer.flush()?;
+        emit(acc.result())?;
     }
     Ok(())
 }
@@ -317,6 +323,29 @@ fn drive<W: Write, F: FnMut() -> io::Result<Option<rodlang::eval::Value>>>(stage
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stream_publishes_reactive_resource() {
+        use rodlang::{ast::Program, eval::Value, reactive::Store, resource::{Resource, ResourceEvent}};
+        use std::collections::BTreeMap;
+        let source = "#state { samples = [] }\n#derive total = $samples |> sum()";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let mut store = Store::new(&Program::lower(&tree, source).unwrap()).unwrap();
+        let resource = Resource::new("samples".to_owned(), 2).unwrap();
+        let query = "#derive result = $input |> scan_sum()";
+        let tree = RodParser::new().unwrap().parse(query).unwrap();
+        let program = Program::lower(&tree, query).unwrap();
+        let mut stages = Vec::new();
+        plan(program.declarations[0].expression.as_ref().unwrap(), &mut stages).unwrap();
+        let mut totals = Vec::new();
+        process_events(io::Cursor::new(b"1\n2\n3\n"), &mut stages, "ndjson", |value| {
+            resource.publish(&mut store, ResourceEvent { generation: resource.generation(), value }, BTreeMap::new())
+                .map_err(|e| io::Error::other(format!("{e:?}")))?;
+            totals.push(store.values()["total"].clone());
+            Ok(())
+        }).unwrap();
+        assert_eq!(totals, vec![Value::Int(1), Value::Int(4), Value::Int(9)]);
+    }
+
     #[test]
     fn streaming_codecs() {
         for (input, bytes, query, expected) in [
