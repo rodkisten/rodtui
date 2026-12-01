@@ -1,5 +1,5 @@
 //! AST inicial: declarações tipadas independentes da representação C do parser.
-use crate::syntax::Span;
+use crate::{expression::Expression, syntax::Span};
 use serde::{Deserialize, Serialize};
 use tree_sitter::{Node, Tree};
 
@@ -15,15 +15,24 @@ pub enum DeclarationKind {
 }
 
 /// Strings próprias permitem descartar a árvore CST após a conversão.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Declaration {
     pub kind: DeclarationKind,
     pub name: Option<String>,
     pub exported: bool,
+    pub expression: Option<Expression>,
+    pub bindings: Vec<StateBinding>,
     pub span: Span,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StateBinding {
+    pub name: String,
+    pub span: Span,
+    pub expression: Expression,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Program {
     pub declarations: Vec<Declaration>,
 }
@@ -81,7 +90,29 @@ fn lower_declaration(node: Node<'_>, source: &str) -> Option<Declaration> {
     // Tokens anônimos também fazem parte da CST; export é um deles.
     let mut cursor = node.walk();
     let exported = node.children(&mut cursor).any(|child| child.kind() == "export");
-    Some(Declaration { kind, name, exported, span })
+    // O último filho sem comentário contém a expressão da derivação.
+    let expression = if kind == DeclarationKind::Derive {
+        let mut cursor = node.walk();
+        let value = node.named_children(&mut cursor).filter(|n| n.kind() != "comment").last()?;
+        Some(Expression::lower(value, source)?)
+    } else {
+        None
+    };
+    let mut bindings = Vec::new();
+    if kind == DeclarationKind::State {
+        let mut cursor = node.walk();
+        for binding in node.named_children(&mut cursor).filter(|n| n.kind() == "state_binding") {
+            let name = binding.child_by_field_name("name")?.utf8_text(source.as_bytes()).ok()?.to_owned();
+            let mut children = binding.walk();
+            let value = binding.named_children(&mut children).filter(|n| n.kind() != "comment").last()?;
+            bindings.push(StateBinding {
+                name,
+                span: Span { start: binding.start_byte(), end: binding.end_byte() },
+                expression: Expression::lower(value, source)?,
+            });
+        }
+    }
+    Some(Declaration { kind, name, exported, span, expression, bindings })
 }
 
 #[cfg(test)]
