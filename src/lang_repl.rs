@@ -1,5 +1,5 @@
 //! Interface interativa; a store continua independente do terminal.
-use reedline::{DefaultPrompt, DefaultPromptSegment, Reedline, Signal, FileBackedHistory, DefaultCompleter};
+use reedline::{DefaultPrompt, DefaultPromptSegment, Reedline, Signal, FileBackedHistory, DefaultCompleter, ColumnarMenu, ReedlineMenu, MenuBuilder, default_emacs_keybindings, Emacs, KeyCode, KeyModifiers, ReedlineEvent};
 use rodlang::{ast::Program, eval::Value, parser::RodParser, reactive::Store};
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -40,6 +40,21 @@ fn eval_expression(source: &str, store: Option<&Store>) -> Result<String, String
 
 const HELP: &str = ":load FILE | :get NAME | :set NAME JSON | :state | :deps NAME | :watch NAME | :unwatch NAME | EXPRESSION | :help | :quit";
 
+// Distância Damerau-Levenshtein também reconhece letras trocadas.
+fn suggestion(input: &str, candidates: impl IntoIterator<Item = String>) -> Option<String> {
+    candidates.into_iter().map(|candidate| (strsim::damerau_levenshtein(input, &candidate), candidate))
+        .filter(|(distance, _)| *distance <= 2)
+        .min().map(|(_, candidate)| candidate)
+}
+
+fn symbol_error(store: &Store, name: &str) -> String {
+    if name == "state" { return "Use :state to list values".into(); }
+    match suggestion(name, store.values().keys().cloned()) {
+        Some(candidate) => format!("Unknown symbol {name:?}. Did you mean {candidate:?}?"),
+        None => format!("Unknown symbol {name:?}; use :state to list values"),
+    }
+}
+
 fn execute(line: &str, store: &mut Option<Store>, watches: &mut BTreeSet<String>) -> Result<String, String> {
     let (command, rest) = line.trim().split_once(char::is_whitespace).unwrap_or((line.trim(), ""));
     let rest = rest.trim();
@@ -62,14 +77,11 @@ fn execute(line: &str, store: &mut Option<Store>, watches: &mut BTreeSet<String>
             match command {
                 ":state" => serde_json::to_string_pretty(store.values()).map_err(|e| e.to_string()),
                 ":deps" => {
-                    let deps = store.dependencies(rest).ok_or("Unknown symbol")?;
+                    let deps = store.dependencies(rest).ok_or_else(|| symbol_error(store, rest))?;
                     serde_json::to_string(&deps).map_err(|e| e.to_string())
                 }
                 ":watch" => {
-                    let value = store.values().get(rest).ok_or_else(|| {
-                        if rest == "state" { "Unknown symbol state; use :state to list values".to_owned() }
-                        else { format!("Unknown symbol {rest:?}; use :state to list values") }
-                    })?;
+                    let value = store.values().get(rest).ok_or_else(|| symbol_error(store, rest))?;
                     watches.insert(rest.to_owned());
                     Ok(format!("Watching {rest}: {}", serde_json::to_string(value).map_err(|e| e.to_string())?))
                 }
@@ -78,7 +90,7 @@ fn execute(line: &str, store: &mut Option<Store>, watches: &mut BTreeSet<String>
                     Ok(format!("Stopped watching {rest}"))
                 }
                 ":get" => {
-                    let value = store.values().get(rest).ok_or("Unknown symbol")?;
+                    let value = store.values().get(rest).ok_or_else(|| symbol_error(store, rest))?;
                     serde_json::to_string_pretty(value).map_err(|e| e.to_string())
                 }
                 _ => {
@@ -96,7 +108,13 @@ fn execute(line: &str, store: &mut Option<Store>, watches: &mut BTreeSet<String>
                 }
             }
         }
-        _ if command.starts_with(':') => Err("Unknown command; use :help".into()),
+        _ if command.starts_with(':') => {
+            let commands = completions(None);
+            Err(match suggestion(command, commands) {
+                Some(candidate) => format!("Unknown command {command}. Did you mean {candidate}?"),
+                None => format!("Unknown command {command}; use :help"),
+            })
+        },
         _ => eval_expression(line.trim(), store.as_ref()),
     }
 }
@@ -124,7 +142,15 @@ fn completions(store: Option<&Store>) -> Vec<String> {
 pub fn run(file: Option<&str>) -> io::Result<i32> {
     let mut store = file.map(load).transpose().map_err(io::Error::other)?;
     let mut watches = BTreeSet::new();
-    let mut editor = Reedline::create();
+    // Tab abre o menu; chamadas seguintes percorrem as sugestões.
+    let mut keys = default_emacs_keybindings();
+    keys.add_binding(KeyModifiers::NONE, KeyCode::Tab, ReedlineEvent::UntilFound(vec![
+        ReedlineEvent::Menu("completion_menu".into()),
+        ReedlineEvent::MenuNext,
+    ]));
+    let mut editor = Reedline::create()
+        .with_menu(ReedlineMenu::EngineCompleter(Box::new(ColumnarMenu::default().with_name("completion_menu"))))
+        .with_edit_mode(Box::new(Emacs::new(keys)));
     if let Some(path) = history_path() {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
@@ -158,6 +184,11 @@ pub fn run(file: Option<&str>) -> io::Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggests_misspelled_commands() {
+        assert_eq!(suggestion(":tate", completions(None)).as_deref(), Some(":state"));
+    }
 
     #[test]
     fn includes_command_completions() {
