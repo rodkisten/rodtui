@@ -52,3 +52,9 @@ Base: `main` (`c583415`)
 - Followed repository rust-pro and memory-safety-patterns guidance: borrowed child slices, bounded arithmetic and regression tests.
 - Added responsive minimum track width to CLI and IR, shared track selection, row-aware intrinsic measurement and intrinsic allocation for grids and lists.
 - Manual screenshots confirmed prior Unicode and gauge changes; wide snapshots wrap on narrow physical terminals. Compilation of this checkpoint remains pending.
+
+### Grid row policies and box measurement
+- Previous responsive grid checkpoint validated locally at 12, 25, 38 and 80 cells, including portrait and landscape Termius screenshots.
+- Added `auto_rows` / `--auto-rows` with intrinsic, fixed and flexible track sizing; omitted preserves flexible rows. Intrinsic row rendering measures actual column rectangles.
+- Layout spacing overrides now participate in intrinsic measurement; minimum dimensions cannot reclaim margins.
+- Pending compilation and visual validation. General flex shrink, scroll and RenderContext refactor remain open.

@@ -390,8 +390,8 @@ pub fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
         wrap: None,
         theme: ThemeName::Default.palette(),
     });
-    let (pt, pr, pb, pl) = resolved.padding.edges();
-    let (mt, mr, mb, ml) = resolved.margin.edges();
+    let (pt, pr, pb, pl) = node.layout.padding.unwrap_or(resolved.padding).edges();
+    let (mt, mr, mb, ml) = node.layout.margin.unwrap_or(resolved.margin).edges();
     let border_rows = if resolved.border != BorderStyleKind::None {
         u16::from(resolved.borders.intersects(Borders::TOP))
             + u16::from(resolved.borders.intersects(Borders::BOTTOM))
@@ -573,13 +573,13 @@ fn apply_box_constraints(area: Rect, node: &ComponentSpec, style: &ResolvedStyle
     let mut w = area.width.saturating_sub(ml.saturating_add(mr));
     let mut h = area.height.saturating_sub(mt.saturating_add(mb));
     if let Some(min_w) = node.layout.min_width {
-        w = w.max(min_w).min(area.width);
+        w = w.max(min_w).min(area.width.saturating_sub(ml.saturating_add(mr)));
     }
     if let Some(max_w) = node.layout.max_width {
         w = w.min(max_w);
     }
     if let Some(min_h) = node.layout.min_height {
-        h = h.max(min_h).min(area.height);
+        h = h.max(min_h).min(area.height.saturating_sub(mt.saturating_add(mb)));
     }
     if let Some(max_h) = node.layout.max_height {
         h = h.min(max_h);
@@ -1170,8 +1170,17 @@ fn render_grid(
     };
     let num_cols = col_constraints.len().max(1);
     let num_rows = node.children.len().div_ceil(num_cols);
-    let row_constraints = vec![Constraint::Fill(1); num_rows];
-    let row_rects = Layout::vertical(row_constraints).spacing(gap).split(area);
+    // Measure using actual column rectangles, including explicit templates.
+    let columns = Layout::horizontal(col_constraints.clone()).spacing(gap).split(area);
+    let row_constraints = match &node.layout.auto_rows {
+        Some(SizeConstraint::Auto) => node.children.chunks(num_cols).map(|row| {
+            Constraint::Length(row.iter().zip(columns.iter()).map(|(child, rect)| intrinsic_height(child, rect.width)).max().unwrap_or(1))
+        }).collect(),
+        Some(size) => vec![size.to_ratatui(area.height); num_rows],
+        None => vec![Constraint::Fill(1); num_rows],
+    };
+    // Start alignment prevents fixed or intrinsic tracks stretching into spare space.
+    let row_rects = Layout::vertical(row_constraints).flex(ratatui::layout::Flex::Start).spacing(gap).split(area);
 
     let mut child_iter = node.children.iter();
     for row_rect in row_rects.iter() {

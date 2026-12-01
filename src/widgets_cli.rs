@@ -177,6 +177,9 @@ pub struct ContainerArgs {
     /// Minimum responsive grid track width in terminal cells.
     #[arg(long)]
     pub min_column_width: Option<u16>,
+    /// Grid row sizing: auto, fixed cells, or a flexible constraint.
+    #[arg(long)]
+    pub auto_rows: Option<String>,
     /// Grid column template constraints (comma-separated, e.g. 20%,1fr).
     #[arg(long, value_delimiter = ',')]
     pub template_columns: Vec<String>,
@@ -710,6 +713,9 @@ pub fn run_container(kind: &str, args: &ContainerArgs) -> io::Result<i32> {
         spec.layout.columns = Some(cols);
     }
     spec.layout.min_column_width = args.min_column_width;
+    if let Some(rows) = &args.auto_rows {
+        spec.layout.auto_rows = Some(SizeConstraint::parse_str(rows).map_err(invalid)?);
+    }
     if !args.template_columns.is_empty() {
         spec.layout.template_columns = args
             .template_columns

@@ -392,6 +392,9 @@ pub struct LayoutProps {
     /// Minimum responsive track width in terminal cells.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_column_width: Option<u16>,
+    /// Row track sizing; omitted preserves equal flexible rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_rows: Option<SizeConstraint>,
     #[serde(
         default,
         alias = "template-columns",
@@ -429,6 +432,9 @@ impl LayoutProps {
         }
         if self.min_column_width == Some(0) {
             return Err("min_column_width must be >= 1".into());
+        }
+        if let Some(rows) = &self.auto_rows {
+            rows.validate()?;
         }
         for c in &self.template_columns {
             c.validate()?;
