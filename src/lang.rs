@@ -11,7 +11,7 @@ pub struct LangArgs {
 
 #[derive(Debug, Subcommand)]
 enum LangCommand {
-    /// Check syntax without executing the program.
+    /// Check syntax and semantics without executing the program.
     Check {
         /// Source file, or - to read stdin.
         file: String,
@@ -61,8 +61,16 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
     }
     let mut parser = RodParser::new().map_err(io::Error::other)?;
     let tree = parser.parse(&source).ok_or_else(|| io::Error::other("Parsing failed"))?;
-    let diagnostics = syntax_diagnostics(&tree, &source);
-    let status = i32::from(tree.root_node().has_error());
+    let mut diagnostics = syntax_diagnostics(&tree, &source);
+    // Só analisamos semântica quando a sintaxe está íntegra.
+    if matches!(&args.command, LangCommand::Check { .. }) && !tree.root_node().has_error() {
+        let program = rodlang::ast::Program::lower(&tree, &source)
+            .ok_or_else(|| io::Error::other("Could not lower syntax tree"))?;
+        diagnostics.extend(rodlang::semantic::analyze(&program));
+        diagnostics.extend(rodlang::dependency::cycles(&program));
+        diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
+    }
+    let status = i32::from(tree.root_node().has_error() || diagnostics.iter().any(|d| d.severity == diagnostic::Severity::Error));
     match &args.command {
         LangCommand::Check { json, no_color, .. } => {
             if *json {
@@ -77,7 +85,7 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
                     diagnostic::render(item, file, &source, &mut out, color)?;
                 }
                 if status == 0 {
-                    writeln!(out, "RodLang: syntax OK")?;
+                    writeln!(out, "RodLang: check OK")?;
                 }
             }
         }
