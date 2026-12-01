@@ -49,7 +49,7 @@ Legend: [x] implemented; validation is recorded separately.
 - [x] Numeric type inference and operator checking (E0301).
 - [x] Remove unused Expression import (43ab8f9).
 - [x] Expression evaluator: checked integer arithmetic, finite floats, division by zero, string decoding.
-- [ ] Reactive evaluation order, selective invalidation and runtime state.
+- [x] Reactive evaluation order, selective invalidation and runtime state.
 - [ ] Complete AST: parameters, function bodies, widgets and properties; expose typed AST in CLI.
 - [ ] Local scopes, function signatures, return checking and entry-point validation.
 - [ ] Compact width-aware diagnostics for mobile terminals.
@@ -108,3 +108,11 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] JSON scalar input and changed-symbol output; failed loads preserve previous store.
 - [ ] Compile and run tests; verify Reedline dependency compatibility and terminal behavior.
 - [ ] Custom prompt, persistent history, completion, highlighting, :deps and :watch.
+
+### The Ringmaster — 2026-12-01
+
+- User reported the initial REPL working on VPS; exact test count not supplied.
+- [x] Direct dependency inspection, session watches and unwatch; notifications after successful state updates.
+- [x] Free scalar expressions using the canonical parser; reject multiple declarations.
+- [ ] Compile and test this block; persistent history, custom prompt, completion and highlighting remain planned.
+- Watches are session-local and synchronous, cleared on successful load. :deps reports direct dependencies only.
