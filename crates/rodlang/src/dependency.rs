@@ -10,6 +10,8 @@ pub fn cycles(program: &Program) -> Vec<Diagnostic> {
     let mut nodes = BTreeMap::new();
     let mut expressions = Vec::new();
     for declaration in &program.declarations {
+        // Configuração de recursos não é estado global.
+        if declaration.kind == crate::ast::DeclarationKind::Resource { continue; }
         if let (Some(name), Some(expression)) = (&declaration.name, &declaration.expression) {
             expressions.push((name.as_str(), declaration.span, expression));
         }
