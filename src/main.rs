@@ -4,6 +4,7 @@
 //! Future milestones will move its reusable logic into the public SDK.
 
 mod catalog;
+mod lang;
 mod config;
 mod config_cli;
 mod diagnostic;
@@ -44,6 +45,8 @@ struct Cli {
 /// Each enum variant represents one public subcommand.
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// RodLang language tooling.
+    Lang(lang::LangArgs),
     /// Choose one or more values from arguments, files, or piped stdin.
     Choose(ChooseArgs),
     /// Ask a themed yes/no question with shell-friendly exit codes.
@@ -103,6 +106,7 @@ fn run() -> io::Result<i32> {
 /// Execute an already parsed command, including declarative commands resolved at runtime.
 fn execute(command: Commands) -> io::Result<i32> {
     match command {
+        Commands::Lang(args) => lang::run(&args),
         Commands::Events(args) => runtime::run(&args),
         Commands::Choose(args) => {
             let items = input::collect_items(&args)?;
