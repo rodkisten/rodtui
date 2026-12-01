@@ -21,11 +21,18 @@ pub enum EvalError {
     Overflow,
     InvalidString,
     UnresolvedDependencies,
+    InvalidCall(String),
 }
 
 /// O mapa possui os valores, enquanto o avaliador apenas os empresta.
 /// Nenhum comando externo é executado durante a avaliação.
 pub fn evaluate(expression: &Expression, values: &BTreeMap<String, Value>) -> Result<Value, EvalError> {
+    evaluate_in(expression, values, &Program { declarations: Vec::new() }, 0)
+}
+
+/// O programa é emprestado durante chamadas aninhadas; a profundidade limita recursão.
+pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, program: &Program, depth: usize) -> Result<Value, EvalError> {
+    if depth >= 128 { return Err(EvalError::InvalidCall("Call depth exceeded".into())); }
     match &expression.kind {
         ExpressionKind::Integer(n) => Ok(Value::Int(*n)),
         ExpressionKind::Float(n) => Ok(Value::Float(*n)),
@@ -35,14 +42,20 @@ pub fn evaluate(expression: &Expression, values: &BTreeMap<String, Value>) -> Re
             .map(Value::String).map_err(|_| EvalError::InvalidString),
         ExpressionKind::Identifier(name) | ExpressionKind::Reference(name) =>
             values.get(name).cloned().ok_or_else(|| EvalError::UnknownReference(name.clone())),
+        ExpressionKind::Call { name, arguments } => {
+            let args = arguments.iter().map(|arg| evaluate_in(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
+            crate::function::call_positional(program, name, args, depth + 1)
+                .map_err(|e| match e { crate::function::CallError::Evaluation(inner) => inner, other => EvalError::InvalidCall(format!("{other:?}")) })
+        }
         ExpressionKind::Binary { operator, left, right } =>
-            arithmetic(*operator, evaluate(left, values)?, evaluate(right, values)?),
+            arithmetic(*operator, evaluate_in(left, values, program, depth + 1)?, evaluate_in(right, values, program, depth + 1)?),
     }
 }
 
 fn arithmetic(op: BinaryOperator, left: Value, right: Value) -> Result<Value, EvalError> {
     use BinaryOperator::*;
     match (left, right) {
+        (Value::String(mut a), Value::String(b)) if op == Add => { a.push_str(&b); Ok(Value::String(a)) }
         (Value::Int(a), Value::Int(b)) => {
             // checked_* evita overflow tanto em debug quanto em release.
             if op == Divide && b == 0 { return Err(EvalError::DivisionByZero); }
@@ -88,7 +101,7 @@ pub fn evaluate_globals(program: &Program) -> Result<BTreeMap<String, Value>, Ev
     while !pending.is_empty() {
         let mut resolved = Vec::new();
         for (&name, expression) in &pending {
-            match evaluate(expression, &values) {
+            match evaluate_in(expression, &values, program, 0) {
                 Ok(value) => { values.insert(name.to_owned(), value); resolved.push(name); }
                 Err(EvalError::UnknownReference(_)) => {}
                 Err(error) => return Err(error),
