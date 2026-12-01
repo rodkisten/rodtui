@@ -123,3 +123,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Reedline completion candidates refreshed from loaded symbols and commands.
 - [ ] Verify compilation and actual completion keybindings/menu behavior; syntax highlighting remains pending.
 - History is opt-in because input can contain sensitive values; history file permissions depend on the host.
+
+### Dressing Room feedback
+
+- VPS screenshot confirms release compilation in 15.76s, installation and Circus prompt.
+- Improved missing-argument messages, file path errors, :get state guidance and compact startup banner.
+- New fixes and autocomplete interaction still require validation.
