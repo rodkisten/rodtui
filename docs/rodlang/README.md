@@ -140,3 +140,10 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - VPS screenshot confirms release build in 16.04s, loaded state and Tab menu opening, but no completion records after :get.
 - Replaced generic completer with explicit full-prefix suggestions and byte spans; regression test authored. Compilation and terminal validation pending.
+
+### Completion validation — 2026-12-01
+
+- [x] VPS screenshots confirm release compilation in 14.09s, installation, state inspection and symbol queries.
+- [x] Tab completion displays all four loaded symbols after `:get `; full-prefix completion regression resolved in interactive use.
+- [ ] Improve expression diagnostics, token-level completion and syntax highlighting. Full test and Clippy summaries not supplied.
+- Next major milestone: Magic Hat, typed function AST and invocation.
