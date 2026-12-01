@@ -255,3 +255,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Borrowed streaming stage plan, independent take/skip counters, early termination, direct record evaluation and regression test authored.
 - [ ] Compile/test/Clippy, live pipe checks, streaming reductions/windows and resource budgets.
+
+### Accumulator — 2026-12-01
+
+- [x] Streaming terminal count/sum/avg, running scan_count/scan_sum/scan_avg, terminal plan validation, EOF/early termination finalization, regression tests authored.
+- [ ] Compile/test/Clippy, allocation optimization, windows, benchmarks and streaming CSV/text.
