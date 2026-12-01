@@ -10,3 +10,4 @@ pub mod check;
 pub mod highlight;
 pub mod ast;
 pub mod expression;
+pub mod semantic;
