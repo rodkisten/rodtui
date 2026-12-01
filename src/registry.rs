@@ -297,6 +297,10 @@ pub struct TableArgs {
     #[arg(value_name = "ROW", num_args = 0..)]
     pub rows: Vec<String>,
 
+    /// Rich native Row JSON. Repeat for styled cells, multi-line content, margins and height.
+    #[arg(long = "row-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub row_json: Vec<String>,
+
     /// Read additional rows from a delimited file; repeat for multiple files.
     #[arg(long, short = 'f', value_name = "PATH")]
     pub input_file: Vec<PathBuf>,

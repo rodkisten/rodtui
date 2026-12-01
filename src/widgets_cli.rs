@@ -330,6 +330,9 @@ pub struct ListWidgetArgs {
     /// List item labels.
     #[arg(value_name = "ITEM")]
     pub items: Vec<String>,
+    /// Rich ListItem JSON object. Repeat for independently styled/multi-line items.
+    #[arg(long = "item-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub item_json: Vec<String>,
     /// Enable multi-select markers.
     #[arg(long)]
     pub multi: bool,
@@ -1240,10 +1243,11 @@ pub fn run_gauge(kind: &str, args: &GaugeArgs) -> io::Result<i32> {
 
 pub fn run_list(args: &ListWidgetArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new("list");
-    spec.props.insert(
-        "items".into(),
-        Value::Array(args.items.iter().cloned().map(Value::String).collect()),
-    );
+    let mut items: Vec<Value> = args.items.iter().cloned().map(Value::String).collect();
+    for raw in &args.item_json {
+        items.push(parse_json_object(raw, "--item-json")?);
+    }
+    spec.props.insert("items".into(), Value::Array(items));
     if args.multi {
         spec.props.insert("multi".into(), Value::Bool(true));
     }

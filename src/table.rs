@@ -8,6 +8,7 @@ use std::{
     collections::BTreeSet,
     fs,
     io::{self, IsTerminal, Read, Write},
+    str::FromStr,
 };
 
 use crossterm::{
@@ -20,19 +21,20 @@ use nucleo_matcher::{
 };
 use ratatui::{
     layout::{Alignment, Constraint, Direction, Flex, Layout, Margin, Rect},
-    style::{Modifier, Style},
-    text::{Line, Span},
+    style::{Color, Modifier, Style},
+    text::{Line, Span, Text},
     widgets::{
         Block, Borders, Cell, Clear, Padding, Paragraph, Row, Scrollbar, ScrollbarOrientation,
         ScrollbarState, Table, TableState,
     },
     Frame,
 };
+use serde_json::Value;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
     registry::{
-        resolve_theme, AxisPosition, CaseMode, InstructionMode, TableArgs, TableOutput,
+        resolve_theme, AxisPosition, CaseMode, CliColor, InstructionMode, TableArgs, TableOutput,
         TextAlignment, ThemePalette,
     },
     terminal_session::TerminalSession,
@@ -71,6 +73,8 @@ pub struct TableOutcome {
 pub struct TableStateModel {
     headers: Vec<String>,
     rows: Vec<Vec<String>>,
+    /// Optional rich native Row definitions aligned with `rows`.
+    rich_rows: Vec<Option<Value>>,
     visible: Vec<usize>,
     cell_matches: Vec<Vec<Vec<u32>>>,
     cursor: usize,
@@ -102,6 +106,18 @@ impl TableStateModel {
             Vec::new()
         };
 
+        let mut rich_rows = vec![None; parsed.len()];
+        for raw in &args.row_json {
+            let value: Value = serde_json::from_str(raw)
+                .map_err(|error| format!("invalid --row-json: {error}"))?;
+            let cells = legacy_row_plain_cells(&value);
+            if cells.is_empty() {
+                return Err("--row-json must contain at least one cell".into());
+            }
+            parsed.push(cells);
+            rich_rows.push(Some(value));
+        }
+
         if parsed.is_empty() {
             return Err("table requires at least one data row".into());
         }
@@ -129,6 +145,7 @@ impl TableStateModel {
             multi: args.multi,
             limit: args.limit,
             rows: parsed,
+            rich_rows,
         };
         state.rebuild_visible();
         Ok(state)
@@ -140,6 +157,12 @@ impl TableStateModel {
 
     pub fn rows(&self) -> &[Vec<String>] {
         &self.rows
+    }
+
+    pub fn rich_row(&self, original_index: usize) -> Option<&Value> {
+        self.rich_rows
+            .get(original_index)
+            .and_then(Option::as_ref)
     }
 
     pub fn visible_indices(&self) -> &[usize] {
@@ -689,38 +712,68 @@ fn render_table(
                     theme.match_foreground
                 };
 
-                let cells = state.rows()[orig_idx].iter().enumerate().map(|(col, val)| {
-                    let mut spans = Vec::new();
-                    if col == 0 && state.multi() {
-                        spans.push(Span::styled(
-                            if is_selected { "● " } else { "○ " },
-                            Style::default().fg(if is_selected {
-                                theme.title
-                            } else {
-                                theme.muted
-                            }),
-                        ));
-                    }
-                    spans.extend(highlight_indexed_spans(
-                        val,
-                        state.cell_match_indices(visible_idx, col),
-                        Style::default()
-                            .fg(hl_color)
-                            .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
-                    ));
-                    Cell::from(Line::from(spans))
+                let marker = state.multi().then(|| {
+                    Span::styled(
+                        if is_selected { "● " } else { "○ " }.to_owned(),
+                        Style::default().fg(if is_selected {
+                            theme.title
+                        } else {
+                            theme.muted
+                        }),
+                    )
                 });
 
-                let row = Row::new(cells);
+                let mut row = if state.query().is_empty() {
+                    state
+                        .rich_row(orig_idx)
+                        .map(|value| legacy_json_row(value, theme, marker.clone()))
+                        .unwrap_or_else(|| {
+                            let cells = state.rows()[orig_idx]
+                                .iter()
+                                .enumerate()
+                                .map(|(col, val)| {
+                                    let mut spans = Vec::new();
+                                    if col == 0 {
+                                        if let Some(marker) = marker.clone() {
+                                            spans.push(marker);
+                                        }
+                                    }
+                                    spans.push(Span::raw(val.as_str()));
+                                    Cell::from(Line::from(spans))
+                                });
+                            Row::new(cells)
+                        })
+                } else {
+                    // Fuzzy matching uses the plain-text projection of rich cells.
+                    // While a query is active, match visibility wins over authored
+                    // per-span styling so each matched grapheme remains obvious.
+                    let cells = state.rows()[orig_idx].iter().enumerate().map(|(col, val)| {
+                        let mut spans = Vec::new();
+                        if col == 0 {
+                            if let Some(marker) = marker.clone() {
+                                spans.push(marker);
+                            }
+                        }
+                        spans.extend(highlight_indexed_spans(
+                            val,
+                            state.cell_match_indices(visible_idx, col),
+                            Style::default()
+                                .fg(hl_color)
+                                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                        ));
+                        Cell::from(Line::from(spans))
+                    });
+                    Row::new(cells)
+                };
+
                 if is_selected {
-                    row.style(
+                    row = row.style(
                         Style::default()
                             .fg(theme.title)
                             .add_modifier(Modifier::BOLD),
-                    )
-                } else {
-                    row
+                    );
                 }
+                row
             });
 
         let mut table_widget = Table::new(rows, constraints)
@@ -847,6 +900,196 @@ fn split_record(line: &str, delimiter: &str) -> Vec<String> {
     line.split(delimiter)
         .map(|cell| cell.trim().to_owned())
         .collect()
+}
+
+fn legacy_span_plain_text(value: &Value) -> String {
+    value.as_str().map(str::to_owned).unwrap_or_else(|| {
+        value
+            .get("text")
+            .or_else(|| value.get("content"))
+            .map(|value| match value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            })
+            .unwrap_or_default()
+    })
+}
+
+fn legacy_cell_plain_text(value: &Value) -> String {
+    if let Some(lines) = value.get("lines").and_then(Value::as_array) {
+        return lines
+            .iter()
+            .map(|line| {
+                line.get("spans")
+                    .and_then(Value::as_array)
+                    .map(|spans| spans.iter().map(legacy_span_plain_text).collect())
+                    .unwrap_or_else(|| legacy_span_plain_text(line))
+            })
+            .collect::<Vec<String>>()
+            .join("\n");
+    }
+    if let Some(spans) = value.get("spans").and_then(Value::as_array) {
+        return spans.iter().map(legacy_span_plain_text).collect();
+    }
+    legacy_span_plain_text(value)
+}
+
+fn legacy_row_plain_cells(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .or_else(|| value.get("cells").and_then(Value::as_array))
+        .map(|cells| cells.iter().map(legacy_cell_plain_text).collect())
+        .unwrap_or_else(|| vec![legacy_cell_plain_text(value)])
+}
+
+fn legacy_json_color(raw: &str, theme: ThemePalette) -> Option<Color> {
+    match raw {
+        "foreground" => Some(theme.foreground),
+        "background" => Some(theme.background),
+        "selected-foreground" | "selected_fg" => Some(theme.selected_foreground),
+        "selected-background" | "selected_bg" | "primary" => Some(theme.selected_background),
+        "match" | "match-foreground" => Some(theme.match_foreground),
+        "selected-match" | "selected-match-foreground" => Some(theme.selected_match_foreground),
+        "prompt" | "accent" => Some(theme.prompt),
+        "border" => Some(theme.border),
+        "title" => Some(theme.title),
+        "muted" => Some(theme.muted),
+        _ => CliColor::from_str(raw).ok().map(|color| color.0),
+    }
+}
+
+fn legacy_json_style(value: &Value, theme: ThemePalette) -> Style {
+    let mut style = Style::default();
+    if let Some(color) = value
+        .get("fg")
+        .or_else(|| value.get("color"))
+        .and_then(Value::as_str)
+        .and_then(|raw| legacy_json_color(raw, theme))
+    {
+        style = style.fg(color);
+    }
+    if let Some(color) = value
+        .get("bg")
+        .and_then(Value::as_str)
+        .and_then(|raw| legacy_json_color(raw, theme))
+    {
+        style = style.bg(color);
+    }
+    for (key, modifier) in [
+        ("bold", Modifier::BOLD),
+        ("dim", Modifier::DIM),
+        ("italic", Modifier::ITALIC),
+        ("underline", Modifier::UNDERLINED),
+        ("reverse", Modifier::REVERSED),
+        ("crossed_out", Modifier::CROSSED_OUT),
+    ] {
+        if value.get(key).and_then(Value::as_bool).unwrap_or(false) {
+            style = style.add_modifier(modifier);
+        }
+    }
+    style
+}
+
+fn legacy_json_line(value: &Value, theme: ThemePalette) -> Line<'static> {
+    let spans = value
+        .get("spans")
+        .and_then(Value::as_array)
+        .map(|spans| {
+            spans
+                .iter()
+                .map(|span| {
+                    Span::styled(
+                        legacy_span_plain_text(span),
+                        legacy_json_style(span, theme),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|| {
+            vec![Span::styled(
+                legacy_span_plain_text(value),
+                legacy_json_style(value, theme),
+            )]
+        });
+    Line::from(spans).style(legacy_json_style(value, theme))
+}
+
+fn legacy_json_cell(
+    value: &Value,
+    theme: ThemePalette,
+    prefix: Option<Span<'static>>,
+) -> Cell<'static> {
+    let mut text = if let Some(lines) = value.get("lines").and_then(Value::as_array) {
+        Text::from(
+            lines
+                .iter()
+                .map(|line| legacy_json_line(line, theme))
+                .collect::<Vec<_>>(),
+        )
+    } else if value.get("spans").is_some() {
+        Text::from(legacy_json_line(value, theme))
+    } else {
+        Text::from(legacy_cell_plain_text(value))
+    };
+
+    if let Some(prefix) = prefix {
+        if let Some(first) = text.lines.first_mut() {
+            first.spans.insert(0, prefix);
+        } else {
+            text.lines.push(Line::from(prefix));
+        }
+    }
+
+    Cell::from(text).style(legacy_json_style(value, theme))
+}
+
+fn legacy_json_row(
+    value: &Value,
+    theme: ThemePalette,
+    multi_marker: Option<Span<'static>>,
+) -> Row<'static> {
+    let raw_cells = value
+        .as_array()
+        .or_else(|| value.get("cells").and_then(Value::as_array));
+    let cells = raw_cells
+        .map(|values| {
+            values
+                .iter()
+                .enumerate()
+                .map(|(index, cell)| {
+                    legacy_json_cell(
+                        cell,
+                        theme,
+                        (index == 0).then(|| multi_marker.clone()).flatten(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|| vec![legacy_json_cell(value, theme, multi_marker)]);
+
+    let mut row = Row::new(cells).style(legacy_json_style(value, theme));
+    if let Some(height) = value
+        .get("height")
+        .and_then(Value::as_u64)
+        .and_then(|height| u16::try_from(height).ok())
+    {
+        row = row.height(height.max(1));
+    }
+    if let Some(margin) = value
+        .get("top_margin")
+        .and_then(Value::as_u64)
+        .and_then(|margin| u16::try_from(margin).ok())
+    {
+        row = row.top_margin(margin);
+    }
+    if let Some(margin) = value
+        .get("bottom_margin")
+        .and_then(Value::as_u64)
+        .and_then(|margin| u16::try_from(margin).ok())
+    {
+        row = row.bottom_margin(margin);
+    }
+    row
 }
 
 fn instruction_text<'a>(

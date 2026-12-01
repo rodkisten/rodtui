@@ -260,7 +260,7 @@ fn focusable_items(node: &ComponentSpec) -> Vec<String> {
             .get("items")
             .or_else(|| node.props.get("options"))
             .and_then(Value::as_array)
-            .map(|arr| arr.iter().map(value_to_string).collect())
+            .map(|arr| arr.iter().map(rich_value_plain_text).collect())
             .unwrap_or_default(),
         "table" => node
             .props
@@ -268,17 +268,7 @@ fn focusable_items(node: &ComponentSpec) -> Vec<String> {
             .and_then(Value::as_array)
             .map(|rows| {
                 rows.iter()
-                    .map(|r| {
-                        r.as_array()
-                            .map(|cells| {
-                                cells
-                                    .iter()
-                                    .map(value_to_string)
-                                    .collect::<Vec<_>>()
-                                    .join(" · ")
-                            })
-                            .unwrap_or_else(|| value_to_string(r))
-                    })
+                    .map(|row| table_row_plain_cells(row).join(" · "))
                     .collect()
             })
             .unwrap_or_default(),
@@ -545,6 +535,104 @@ fn rich_line_plain_text(value: &Value) -> String {
         .or_else(|| value.get("content"))
         .map(value_to_string)
         .unwrap_or_default()
+}
+
+fn rich_value_plain_text(value: &Value) -> String {
+    if let Some(lines) = value.get("lines").and_then(Value::as_array) {
+        return lines
+            .iter()
+            .map(rich_line_plain_text)
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    rich_line_plain_text(value)
+}
+
+fn rich_text_from_value(
+    value: &Value,
+    resolved: &ResolvedStyle,
+    support: ColorSupport,
+) -> Text<'static> {
+    if let Some(lines) = value.get("lines").and_then(Value::as_array) {
+        return Text::from(
+            lines
+                .iter()
+                .map(|line| rich_line_from_value(line, resolved, support))
+                .collect::<Vec<_>>(),
+        );
+    }
+    if value.get("spans").is_some() {
+        return Text::from(rich_line_from_value(value, resolved, support));
+    }
+    Text::from(rich_value_plain_text(value))
+}
+
+fn table_row_cells(value: &Value) -> &[Value] {
+    value
+        .as_array()
+        .or_else(|| value.get("cells").and_then(Value::as_array))
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+fn table_row_plain_cells(value: &Value) -> Vec<String> {
+    let cells = table_row_cells(value);
+    if cells.is_empty() {
+        vec![rich_value_plain_text(value)]
+    } else {
+        cells.iter().map(rich_value_plain_text).collect()
+    }
+}
+
+fn rich_table_cell(
+    value: &Value,
+    resolved: &ResolvedStyle,
+    support: ColorSupport,
+) -> Cell<'static> {
+    Cell::from(rich_text_from_value(value, resolved, support))
+        .style(rich_style_from_value(value, resolved, support))
+}
+
+fn rich_table_row(
+    value: &Value,
+    resolved: &ResolvedStyle,
+    support: ColorSupport,
+) -> Row<'static> {
+    let cells = table_row_cells(value);
+    let mut row = if cells.is_empty() {
+        Row::new(vec![rich_table_cell(value, resolved, support)])
+    } else {
+        Row::new(
+            cells
+                .iter()
+                .map(|cell| rich_table_cell(cell, resolved, support))
+                .collect::<Vec<_>>(),
+        )
+    };
+
+    row = row.style(rich_style_from_value(value, resolved, support));
+    if let Some(height) = value
+        .get("height")
+        .and_then(Value::as_u64)
+        .and_then(|height| u16::try_from(height).ok())
+    {
+        row = row.height(height.max(1));
+    }
+    if let Some(margin) = value
+        .get("top_margin")
+        .and_then(Value::as_u64)
+        .and_then(|margin| u16::try_from(margin).ok())
+    {
+        row = row.top_margin(margin);
+    }
+    if let Some(margin) = value
+        .get("bottom_margin")
+        .and_then(Value::as_u64)
+        .and_then(|margin| u16::try_from(margin).ok())
+    {
+        row = row.bottom_margin(margin);
+    }
+    row
 }
 
 fn block_title_position(value: Option<&str>) -> TitlePosition {
@@ -2894,20 +2982,49 @@ fn render_list(
             .get("multi")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+    let raw_items = node
+        .props
+        .get("items")
+        .or_else(|| node.props.get("options"))
+        .and_then(Value::as_array);
     let list_items: Vec<ListItem> = items_vec
         .iter()
         .enumerate()
-        .map(|(i, s)| {
+        .map(|(i, plain)| {
+            let raw = raw_items.and_then(|items| items.get(i));
+            let mut text = raw
+                .map(|value| rich_text_from_value(value, resolved, ColorSupport::TrueColor))
+                .unwrap_or_else(|| Text::from(plain.clone()));
+
             if is_multi {
                 let marked = rt
                     .multi_selected
                     .get(idx)
                     .is_some_and(|set| set.contains(&i));
-                let prefix = if marked { "● " } else { "○ " };
-                ListItem::new(format!("{prefix}{s}"))
-            } else {
-                ListItem::new(s.as_str())
+                let marker = Span::styled(
+                    if marked { "● " } else { "○ " },
+                    Style::default().fg(if marked {
+                        resolved.theme.primary
+                    } else {
+                        resolved.theme.muted
+                    }),
+                );
+                if let Some(first) = text.lines.first_mut() {
+                    first.spans.insert(0, marker);
+                } else {
+                    text.lines.push(Line::from(marker));
+                }
             }
+
+            let mut item = ListItem::new(text);
+            if let Some(raw) = raw {
+                item = item.style(rich_style_from_value(
+                    raw,
+                    resolved,
+                    ColorSupport::TrueColor,
+                ));
+            }
+            item
         })
         .collect();
 
@@ -3021,31 +3138,27 @@ fn render_table(
     rt: &mut UiRuntimeState,
     cursor: &mut usize,
 ) {
-    let headers: Vec<String> = node
+    let header_value = node
         .props
-        .get("headers")
-        .and_then(Value::as_array)
-        .map(|values| values.iter().map(value_to_string).collect())
+        .get("header")
+        .or_else(|| node.props.get("headers"));
+    let header_cells = header_value
+        .map(table_row_plain_cells)
         .unwrap_or_default();
-    let rows_data: Vec<Vec<String>> = node
+    let rows_data = node
         .props
         .get("rows")
         .and_then(Value::as_array)
-        .map(|values| {
-            values
-                .iter()
-                .map(|row| {
-                    row.as_array()
-                        .map(|cells| cells.iter().map(value_to_string).collect())
-                        .unwrap_or_else(|| vec![value_to_string(row)])
-                })
-                .collect()
-        })
+        .cloned()
         .unwrap_or_default();
 
-    let col_count = headers
-        .len()
-        .max(rows_data.iter().map(Vec::len).max().unwrap_or(1));
+    let col_count = header_cells.len().max(
+        rows_data
+            .iter()
+            .map(|row| table_row_plain_cells(row).len())
+            .max()
+            .unwrap_or(1),
+    );
     let widths: Vec<Constraint> = node
         .props
         .get("widths")
@@ -3064,19 +3177,26 @@ fn render_table(
         .filter(|widths: &Vec<Constraint>| !widths.is_empty())
         .unwrap_or_else(|| vec![Constraint::Fill(1); col_count.max(1)]);
 
-    let header = Row::new(headers.iter().map(String::as_str)).style(
-        Style::default()
-            .fg(resolved.theme.primary)
-            .add_modifier(Modifier::BOLD),
-    );
-    let footer = node
-        .props
-        .get("footer")
-        .and_then(Value::as_array)
-        .map(|values| {
-            Row::new(values.iter().map(value_to_string).collect::<Vec<_>>())
-                .style(Style::default().fg(resolved.theme.muted))
-        });
+    let header = header_value.map(|value| {
+        let row = rich_table_row(value, resolved, ColorSupport::TrueColor);
+        if node.props.contains_key("header") {
+            row
+        } else {
+            row.style(
+                Style::default()
+                    .fg(resolved.theme.primary)
+                    .add_modifier(Modifier::BOLD),
+            )
+        }
+    });
+    let footer = node.props.get("footer").map(|value| {
+        let row = rich_table_row(value, resolved, ColorSupport::TrueColor);
+        if value.is_array() {
+            row.style(Style::default().fg(resolved.theme.muted))
+        } else {
+            row
+        }
+    });
 
     let idx = *cursor;
     *cursor += 1;
@@ -3116,7 +3236,7 @@ fn render_table(
 
     let rows = rows_data
         .iter()
-        .map(|row| Row::new(row.iter().map(String::as_str)));
+        .map(|row| rich_table_row(row, resolved, ColorSupport::TrueColor));
     let selected_column = node
         .props
         .get("selected_column")
@@ -3127,9 +3247,11 @@ fn render_table(
         .with_selected_column(selected_column)
         .with_offset(rt.scroll_offsets.get(idx).copied().unwrap_or(0));
 
-    let mut table = Table::new(rows, widths)
-        .header(header)
-        .style(resolved.style)
+    let mut table = Table::new(rows, widths).style(resolved.style);
+    if let Some(header) = header {
+        table = table.header(header);
+    }
+    table = table
         .column_spacing(
             node.props
                 .get("column_spacing")
