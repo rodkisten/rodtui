@@ -198,3 +198,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Pure JSON/YAML parse and stringify, CSV/TSV parse, NDJSON parse and stringify builtins; static arity/type checks and reserved names.
 - [x] Codec regression tests authored; reused serde_yaml_ng and csv versions from root crate.
 - [ ] Compile/test/Clippy, streaming I/O, CSV/TSV serialization, jaq integration. CSV fields remain strings; YAML tags/non-string keys rejected; formatting/comments not preserved.
+
+### Juggler — 2026-12-01
+
+- [x] Shared jaq adapter extracted from data CLI; legacy flattening retained in CLI wrapper.
+- [x] jq(input, filter) requires exactly one emission; jq_all collects zero or more emissions without flattening arrays. Static arity/filter type checks, reserved names and regression tests authored.
+- [ ] Build/test/Clippy, compile cache, cancellation, memory/time budgets and streaming. Current 100000-emission cap is not a complete resource limit; JSON bridge remains. Orb installation token failed (404); GitHub connector fallback.
