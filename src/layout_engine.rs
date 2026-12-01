@@ -604,10 +604,14 @@ fn render_interactive_page(
     support: ColorSupport,
     base_theme: ThemeName,
     rt: &mut UiRuntimeState,
-) -> io::Result<Buffer> {
+) -> Buffer {
     let backend = TestBackend::new(width.max(1), height.max(1));
-    let mut terminal = Terminal::new(backend)?;
-    terminal.draw(|frame| {
+
+    // TestBackend is infallible in Ratatui 0.30.2, so Terminal::new and draw
+    // return Result<_, !>. Keep the never type local instead of pretending it
+    // can be converted into std::io::Error.
+    let Ok(mut terminal) = Terminal::new(backend);
+    let Ok(_) = terminal.draw(|frame| {
         rt.visible_focus_ids.clear();
         let mut cursor = 0;
         render_component(
@@ -620,8 +624,9 @@ fn render_interactive_page(
             rt,
             &mut cursor,
         );
-    })?;
-    Ok(terminal.backend().buffer().clone())
+    });
+
+    terminal.backend().buffer().clone()
 }
 
 fn copy_page_viewport(source: &Buffer, frame: &mut Frame<'_>, scroll_y: u16) {
@@ -708,7 +713,7 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
             support,
             base_theme,
             &mut rt,
-        )?;
+        );
 
         if !rt.visible_focus_ids.contains(&rt.focus) {
             if let Some(&first) = rt.visible_focus_ids.first() {

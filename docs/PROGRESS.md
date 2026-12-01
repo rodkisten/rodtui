@@ -289,3 +289,8 @@ Scrollbar validation confirmed vertical and horizontal orientations, proportiona
 Mobile fullscreen validation exposed a structural viewport problem: when the iOS keyboard reduced terminal height, RodTUI recomputed the root layout directly inside the smaller frame, collapsing fixed-height dashboard panels and clipping their content instead of preserving a tall document. Interactive rendering now uses a bounded off-screen TestBackend page at the root's intrinsic height and copies a vertical slice into the real terminal frame. The page therefore retains its natural layout while the visible terminal acts as a viewport.
 
 Global page scrolling supports mouse wheel, PageUp/PageDown, Home/End, Ctrl-U/Ctrl-D, and Up/Down or j/k when the focused widget does not consume vertical navigation (or has reached its selection edge). Tabs keep Left/Right selection while Up/Down scrolls the page. An automatic native vertical scrollbar appears on the right only when the page exceeds the viewport. Mouse capture is enabled and restored by TerminalSession RAII. Allocation is bounded to four million off-screen cells. Regression tests cover scroll clamping and preservation of natural page height.
+
+
+## 2026-12-01 · Virtual page TestBackend never-type fix
+
+Local compilation of the virtual-page scrolling runtime exposed an error-type mismatch: Ratatui 0.30.2's TestBackend is infallible, so Terminal::new and Terminal::draw return Result values whose error type is the never type rather than std::io::Error. render_interactive_page now returns Buffer directly and destructures those infallible results using the same pattern already used by render_static. No unwrap, lint suppression, or synthetic error conversion was added.
