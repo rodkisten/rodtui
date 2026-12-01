@@ -14,3 +14,4 @@ pub mod semantic;
 pub mod dependency;
 pub mod types;
 pub mod eval;
+pub mod reactive;
