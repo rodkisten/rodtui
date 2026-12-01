@@ -22,3 +22,7 @@ journalctl -f -o json | rod -i ndjson -s 'filter(.PRIORITY == "3") |> map(.MESSA
 ```
 
 Standalone rod executable and rodtui lang -e shorthand, root dot in record expressions, automatic codec detection, CSV output, numeric conversion, multiple files, streaming, null input, named arguments, explain/profile, watch and TUI table output are planned. No claim of jq/AWK performance superiority without benchmarks. Keep stdout for data and stderr for diagnostics.
+
+## Little Giant (implementation, validation pending)
+
+`rod` is now a Cargo auto-discovered binary sharing the query adapter with `rodtui lang query`. Examples: `rod -i csv 'map(int(.amount)) |> sum()' sales.csv`, `rod 'map(upper(.name))' users.json`. Scalar builtins: int, float, trim, upper, lower, length, split, join, contains, replace. Integer conversion accepts integers and decimal integer strings, not floats. Length counts Unicode scalar values, not grapheme clusters. Runtime checks argument types; static arity and return inference are implemented. Existing planned list above is historical.
