@@ -95,6 +95,9 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
         },
         ExpressionKind::Call { name, arguments } => {
             let args = arguments.iter().map(|arg| evaluate_in(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
+            if crate::codec::NAMES.contains(&name.as_str()) {
+                return crate::codec::call(name, &args).map_err(EvalError::InvalidCall);
+            }
             crate::function::call_positional(program, name, args, depth + 1)
                 .map_err(|e| match e { crate::function::CallError::Evaluation(inner) => inner, other => EvalError::InvalidCall(format!("{other:?}")) })
         }
