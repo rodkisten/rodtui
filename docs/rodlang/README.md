@@ -84,3 +84,11 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - Implemented pure global evaluation, checked integer arithmetic, finite float results, JSON string escapes and dependency passes.
 - Added two tests for forward dependencies, division by zero and overflow. Published; execution not yet verified.
 - Pending: CLI eval, structured runtime diagnostics, topological evaluation and selective invalidation. Integer division truncates toward zero; mixed arithmetic promotes to f64.
+
+### The First Breath — 2026-12-01
+
+- [x] CLI `rodtui lang eval FILE [--symbol NAME]`, including stdin, JSON stdout and static validation before evaluation.
+- [x] Runtime error codes E0401–E0406 on stderr; exit 1 on evaluation failure.
+- [ ] Runtime source spans and structured runtime diagnostic output.
+- [ ] Selective evaluation and reactive invalidation; current CLI evaluates all globals even with --symbol.
+- Validation: published, CLI compilation and smoke tests pending.
