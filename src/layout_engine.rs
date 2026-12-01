@@ -3940,16 +3940,29 @@ mod tests {
     }
 
     #[test]
-    fn monochrome_gauges_show_label_and_percentage() {
+    fn monochrome_gauges_preserve_native_label_semantics() {
         for kind in ["gauge", "line_gauge"] {
             for pct in [0, 50, 100] {
-                let node = ComponentSpec::new(kind)
+                let labeled = ComponentSpec::new(kind)
                     .with_prop("value", Value::from(pct))
                     .with_prop("label", Value::from("Build"));
-                let doc = AppDocument::from_component(node);
-                let out = render_static(&doc, 32, 1, false, ColorSupport::NoColor).unwrap();
-                assert!(out.contains(&format!("Build · {pct}%")));
-                assert!(UnicodeWidthStr::width(out.as_str()) <= 32);
+                let labeled_doc = AppDocument::from_component(labeled);
+                let labeled_out =
+                    render_static(&labeled_doc, 32, 1, false, ColorSupport::NoColor).unwrap();
+
+                // A supplied native label replaces the automatic percentage.
+                assert!(labeled_out.contains("Build"));
+                assert!(!labeled_out.contains(&format!("Build · {pct}%")));
+                assert!(UnicodeWidthStr::width(labeled_out.as_str()) <= 32);
+
+                let unlabeled = ComponentSpec::new(kind).with_prop("value", Value::from(pct));
+                let unlabeled_doc = AppDocument::from_component(unlabeled);
+                let unlabeled_out =
+                    render_static(&unlabeled_doc, 32, 1, false, ColorSupport::NoColor).unwrap();
+
+                // Without a label, preserve the native percentage affordance.
+                assert!(unlabeled_out.contains(&format!("{pct}%")));
+                assert!(UnicodeWidthStr::width(unlabeled_out.as_str()) <= 32);
             }
         }
     }
