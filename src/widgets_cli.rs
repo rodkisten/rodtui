@@ -432,15 +432,33 @@ pub struct BarChartArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct ChartArgs {
-    /// Series points as X,Y pairs (e.g. --point 0,1 --point 5,8).
+    /// Points for the legacy single dataset as repeated X,Y pairs.
     #[arg(long = "point", value_name = "X,Y")]
     pub points: Vec<String>,
-    /// Dataset legend name.
+    /// Preferred CSV points for the single dataset, for example 0:1,1:3,2:2.
+    #[arg(long = "points", value_name = "X:Y,...")]
+    pub points_csv: Option<String>,
+    /// Simple additional dataset, for example CPU=0:10,1:14,2:9.
+    #[arg(long = "dataset", action = clap::ArgAction::Append, value_name = "NAME=POINTS")]
+    pub datasets: Vec<String>,
+    /// Rich dataset JSON object. Repeat for independent type, marker, color and area fill.
+    #[arg(long = "dataset-json", action = clap::ArgAction::Append, value_name = "JSON")]
+    pub dataset_json: Vec<String>,
+    /// Dataset legend name for the single-dataset CLI surface.
     #[arg(long, default_value = "series")]
     pub name: String,
-    /// Graph type: line, scatter, bar, or area.
-    #[arg(long, default_value = "line")]
+    /// Graph type for the single dataset.
+    #[arg(long, default_value = "line", value_parser = ["line", "scatter", "bar", "area"])]
     pub kind: String,
+    /// Marker for the single dataset: dot, block, bar, braille, half-block, quadrant, sextant, octant, or custom:X.
+    #[arg(long, default_value = "braille")]
+    pub marker: String,
+    /// Dataset foreground color or semantic token.
+    #[arg(long)]
+    pub dataset_color: Option<String>,
+    /// Y coordinate used as the fill baseline for area datasets.
+    #[arg(long)]
+    pub fill_to_y: Option<f64>,
     /// X axis title.
     #[arg(long)]
     pub x_title: Option<String>,
@@ -453,6 +471,39 @@ pub struct ChartArgs {
     /// Y axis bounds as MIN,MAX.
     #[arg(long)]
     pub y_bounds: Option<String>,
+    /// X axis labels as CSV.
+    #[arg(long, value_delimiter = ',')]
+    pub x_labels: Vec<String>,
+    /// Y axis labels as CSV.
+    #[arg(long, value_delimiter = ',')]
+    pub y_labels: Vec<String>,
+    /// X axis label alignment.
+    #[arg(long, value_parser = ["left", "center", "right"])]
+    pub x_labels_align: Option<String>,
+    /// Y axis label alignment.
+    #[arg(long, value_parser = ["left", "center", "right"])]
+    pub y_labels_align: Option<String>,
+    /// X axis line/label color.
+    #[arg(long)]
+    pub x_axis_color: Option<String>,
+    /// Y axis line/label color.
+    #[arg(long)]
+    pub y_axis_color: Option<String>,
+    /// X axis title color.
+    #[arg(long)]
+    pub x_title_color: Option<String>,
+    /// Y axis title color.
+    #[arg(long)]
+    pub y_title_color: Option<String>,
+    /// Legend position. Use hidden to disable it.
+    #[arg(long, value_parser = ["hidden", "top", "top-left", "top-right", "left", "right", "bottom", "bottom-left", "bottom-right"])]
+    pub legend_position: Option<String>,
+    /// Native width constraint controlling automatic legend visibility.
+    #[arg(long)]
+    pub legend_width_constraint: Option<String>,
+    /// Native height constraint controlling automatic legend visibility.
+    #[arg(long)]
+    pub legend_height_constraint: Option<String>,
     #[command(flatten)]
     pub style: CommonStyleArgs,
     #[command(flatten)]
@@ -1084,38 +1135,102 @@ pub fn run_bar_chart(args: &BarChartArgs) -> io::Result<i32> {
     apply_common(&mut spec, &args.style, &args.layout)?;
     finish_component(spec, &args.mode, None, None)
 }
-pub fn run_chart(args: &ChartArgs) -> io::Result<i32> {
-    let mut pts = Vec::new();
-    for entry in &args.points {
-        let (x_str, y_str) = entry
-            .split_once(',')
-            .ok_or_else(|| invalid(format!("--point expects X,Y, got {entry:?}")))?;
-        let x = x_str
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| invalid(format!("invalid X in {entry:?}")))?;
-        let y = y_str
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| invalid(format!("invalid Y in {entry:?}")))?;
-        pts.push(json!([x, y]));
+fn parse_chart_point(raw: &str, separator: char, flag: &str) -> io::Result<Value> {
+    let (x_raw, y_raw) = raw
+        .split_once(separator)
+        .ok_or_else(|| invalid(format!("{flag} expects X{separator}Y, got {raw:?}")))?;
+    let x = x_raw
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| invalid(format!("invalid X coordinate in {raw:?}")))?;
+    let y = y_raw
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| invalid(format!("invalid Y coordinate in {raw:?}")))?;
+    Ok(json!([x, y]))
+}
+
+fn parse_chart_points_csv(raw: &str, flag: &str) -> io::Result<Vec<Value>> {
+    raw.split(',')
+        .filter(|point| !point.trim().is_empty())
+        .map(|point| parse_chart_point(point.trim(), ':', flag))
+        .collect()
+}
+
+fn parse_dataset_shorthand(raw: &str) -> io::Result<Value> {
+    let (name, points) = raw
+        .split_once('=')
+        .ok_or_else(|| invalid(format!(
+            "--dataset expects NAME=X:Y,X:Y, got {raw:?}"
+        )))?;
+    let points = parse_chart_points_csv(points, "--dataset")?;
+    if points.is_empty() {
+        return Err(invalid(format!("--dataset {name:?} must contain at least one point")));
     }
-    let mut spec = ComponentSpec::new("chart");
-    spec.props.insert(
-        "datasets".into(),
-        json!([{
+    Ok(json!({ "name": name.trim(), "kind": "line", "points": points }))
+}
+
+pub fn run_chart(args: &ChartArgs) -> io::Result<i32> {
+    let mut single_points = args
+        .points
+        .iter()
+        .map(|entry| parse_chart_point(entry, ',', "--point"))
+        .collect::<io::Result<Vec<_>>>()?;
+    if let Some(csv) = &args.points_csv {
+        single_points.extend(parse_chart_points_csv(csv, "--points")?);
+    }
+
+    let mut datasets = Vec::new();
+    if !single_points.is_empty() || (args.datasets.is_empty() && args.dataset_json.is_empty()) {
+        let mut dataset = json!({
             "name": args.name,
             "kind": args.kind,
-            "points": pts,
-        }]),
-    );
-    if let Some(t) = &args.x_title {
-        spec.props
-            .insert("x_title".into(), Value::String(t.clone()));
+            "marker": args.marker,
+            "points": single_points,
+        });
+        if let Some(color) = &args.dataset_color {
+            dataset["color"] = Value::String(color.clone());
+        }
+        if let Some(fill_to_y) = args.fill_to_y {
+            dataset["fill_to_y"] = json!(fill_to_y);
+        }
+        datasets.push(dataset);
     }
-    if let Some(t) = &args.y_title {
-        spec.props
-            .insert("y_title".into(), Value::String(t.clone()));
+    for raw in &args.datasets {
+        datasets.push(parse_dataset_shorthand(raw)?);
+    }
+    for raw in &args.dataset_json {
+        datasets.push(parse_json_object(raw, "--dataset-json")?);
+    }
+
+    let mut spec = ComponentSpec::new("chart");
+    spec.props.insert("datasets".into(), Value::Array(datasets));
+    for (key, value) in [
+        ("x_title", &args.x_title),
+        ("y_title", &args.y_title),
+        ("x_labels_align", &args.x_labels_align),
+        ("y_labels_align", &args.y_labels_align),
+        ("x_axis_color", &args.x_axis_color),
+        ("y_axis_color", &args.y_axis_color),
+        ("x_title_color", &args.x_title_color),
+        ("y_title_color", &args.y_title_color),
+        ("legend_position", &args.legend_position),
+    ] {
+        if let Some(value) = value {
+            spec.props.insert(key.into(), Value::String(value.clone()));
+        }
+    }
+    if !args.x_labels.is_empty() {
+        spec.props.insert(
+            "x_labels".into(),
+            Value::Array(args.x_labels.iter().cloned().map(Value::String).collect()),
+        );
+    }
+    if !args.y_labels.is_empty() {
+        spec.props.insert(
+            "y_labels".into(),
+            Value::Array(args.y_labels.iter().cloned().map(Value::String).collect()),
+        );
     }
     if let Some(xb) = &args.x_bounds {
         spec.props.insert("x_bounds".into(), parse_f64_pair(xb)?);
@@ -1123,10 +1238,17 @@ pub fn run_chart(args: &ChartArgs) -> io::Result<i32> {
     if let Some(yb) = &args.y_bounds {
         spec.props.insert("y_bounds".into(), parse_f64_pair(yb)?);
     }
+    if let Some(raw) = &args.legend_width_constraint {
+        let parsed = SizeConstraint::parse_str(raw).map_err(invalid)?;
+        spec.props.insert("legend_width_constraint".into(), Value::String(parsed.canonical_string()));
+    }
+    if let Some(raw) = &args.legend_height_constraint {
+        let parsed = SizeConstraint::parse_str(raw).map_err(invalid)?;
+        spec.props.insert("legend_height_constraint".into(), Value::String(parsed.canonical_string()));
+    }
     apply_common(&mut spec, &args.style, &args.layout)?;
     finish_component(spec, &args.mode, None, None)
 }
-
 fn parse_f64_pair(raw: &str) -> io::Result<Value> {
     let (a, b) = raw
         .split_once(',')

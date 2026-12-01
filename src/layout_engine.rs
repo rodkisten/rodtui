@@ -1595,70 +1595,131 @@ fn render_bar_chart(
     }
     frame.render_widget(chart, area);
 }
-fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolved: &ResolvedStyle) {
-    struct OwnedDataset {
-        name: String,
-        points: Vec<(f64, f64)>,
-        graph_type: GraphType,
-        marker: Marker,
-        color: Color,
+fn chart_marker(raw: Option<&str>) -> Marker {
+    match raw.unwrap_or("braille") {
+        "dot" => Marker::Dot,
+        "block" => Marker::Block,
+        "bar" => Marker::Bar,
+        "half-block" => Marker::HalfBlock,
+        "quadrant" => Marker::Quadrant,
+        "sextant" => Marker::Sextant,
+        "octant" => Marker::Octant,
+        value if value.starts_with("custom:") => value
+            .strip_prefix("custom:")
+            .and_then(|value| value.chars().next())
+            .map(Marker::Custom)
+            .unwrap_or(Marker::Braille),
+        _ => Marker::Braille,
     }
-    let datasets_owned: Vec<OwnedDataset> = node
+}
+
+fn chart_alignment(raw: Option<&str>) -> Alignment {
+    match raw {
+        Some("center") => Alignment::Center,
+        Some("right") => Alignment::Right,
+        _ => Alignment::Left,
+    }
+}
+
+fn chart_legend_position(raw: Option<&str>) -> Option<LegendPosition> {
+    match raw.unwrap_or("top-right") {
+        "hidden" => None,
+        "top" => Some(LegendPosition::Top),
+        "top-left" => Some(LegendPosition::TopLeft),
+        "left" => Some(LegendPosition::Left),
+        "right" => Some(LegendPosition::Right),
+        "bottom" => Some(LegendPosition::Bottom),
+        "bottom-left" => Some(LegendPosition::BottomLeft),
+        "bottom-right" => Some(LegendPosition::BottomRight),
+        _ => Some(LegendPosition::TopRight),
+    }
+}
+
+fn chart_axis_labels(node: &ComponentSpec, key: &str, min: f64, max: f64) -> Vec<String> {
+    node.props
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|values| values.iter().map(value_to_string).collect())
+        .filter(|labels: &Vec<String>| labels.len() >= 2)
+        .unwrap_or_else(|| vec![format!("{min:.0}"), format!("{max:.0}")])
+}
+
+fn chart_bounds(node: &ComponentSpec, key: &str, datasets: &[OwnedChartDataset], x_axis: bool) -> [f64; 2] {
+    if let Some(bounds) = node.props.get(key).and_then(Value::as_array) {
+        if let (Some(min), Some(max)) = (bounds.first().and_then(Value::as_f64), bounds.get(1).and_then(Value::as_f64)) {
+            if min < max {
+                return [min, max];
+            }
+        }
+    }
+
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for dataset in datasets {
+        for &(x, y) in &dataset.points {
+            let value = if x_axis { x } else { y };
+            min = min.min(value);
+            max = max.max(value);
+        }
+        if !x_axis && matches!(dataset.graph_type, GraphType::Area) {
+            min = min.min(dataset.fill_to_y);
+            max = max.max(dataset.fill_to_y);
+        }
+    }
+    if !min.is_finite() || !max.is_finite() {
+        return [0.0, 10.0];
+    }
+    if min == max {
+        return [min - 1.0, max + 1.0];
+    }
+    [min, max]
+}
+
+struct OwnedChartDataset {
+    name: String,
+    points: Vec<(f64, f64)>,
+    graph_type: GraphType,
+    marker: Marker,
+    color: Color,
+    fill_to_y: f64,
+}
+
+fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolved: &ResolvedStyle) {
+    let datasets_owned: Vec<OwnedChartDataset> = node
         .props
         .get("datasets")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
+        .map(|values| {
+            values
+                .iter()
                 .enumerate()
-                .map(|(i, ds)| {
-                    let name = ds
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("series")
-                        .to_owned();
-                    let points = ds
+                .map(|(index, dataset)| {
+                    let name = dataset.get("name").and_then(Value::as_str).unwrap_or("series").to_owned();
+                    let points = dataset
                         .get("points")
-                        .or_else(|| ds.get("data"))
+                        .or_else(|| dataset.get("data"))
                         .and_then(Value::as_array)
-                        .map(|pts| {
-                            pts.iter()
-                                .filter_map(|p| {
-                                    let pair = p.as_array()?;
-                                    Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
-                                })
-                                .collect()
+                        .map(|points| {
+                            points.iter().filter_map(|point| {
+                                let pair = point.as_array()?;
+                                Some((pair.first()?.as_f64()?, pair.get(1)?.as_f64()?))
+                            }).collect()
                         })
                         .unwrap_or_default();
-                    let graph_type = match ds.get("kind").and_then(Value::as_str) {
+                    let graph_type = match dataset.get("kind").and_then(Value::as_str) {
                         Some("scatter") => GraphType::Scatter,
                         Some("bar") => GraphType::Bar,
                         Some("area") => GraphType::Area,
                         _ => GraphType::Line,
                     };
-                    let marker = match ds.get("marker").and_then(Value::as_str) {
-                        Some("dot") => Marker::Dot,
-                        Some("block") => Marker::Block,
-                        Some("bar") => Marker::Bar,
-                        _ => Marker::Braille,
-                    };
-                    let color = ds
+                    let marker = chart_marker(dataset.get("marker").and_then(Value::as_str));
+                    let color = dataset
                         .get("color")
                         .and_then(Value::as_str)
-                        .and_then(|c| {
-                            resolve_color(c, resolved.theme, ColorSupport::TrueColor).ok()
-                        })
-                        .unwrap_or(if i % 2 == 0 {
-                            resolved.theme.primary
-                        } else {
-                            resolved.theme.accent
-                        });
-                    OwnedDataset {
-                        name,
-                        points,
-                        graph_type,
-                        marker,
-                        color,
-                    }
+                        .and_then(|raw| resolve_color(raw, resolved.theme, ColorSupport::TrueColor).ok())
+                        .unwrap_or(if index % 2 == 0 { resolved.theme.primary } else { resolved.theme.accent });
+                    let fill_to_y = dataset.get("fill_to_y").and_then(Value::as_f64).unwrap_or(0.0);
+                    OwnedChartDataset { name, points, graph_type, marker, color, fill_to_y }
                 })
                 .collect()
         })
@@ -1666,52 +1727,61 @@ fn render_chart(frame: &mut Frame<'_>, area: Rect, node: &ComponentSpec, resolve
 
     let datasets: Vec<Dataset<'_>> = datasets_owned
         .iter()
-        .map(|d| {
+        .map(|dataset| {
             Dataset::default()
-                .name(d.name.as_str())
-                .marker(d.marker)
-                .graph_type(d.graph_type)
-                .style(Style::default().fg(d.color))
-                .data(&d.points)
+                .name(dataset.name.as_str())
+                .marker(dataset.marker)
+                .graph_type(dataset.graph_type)
+                .style(Style::default().fg(dataset.color))
+                .fill_to_y(dataset.fill_to_y)
+                .data(&dataset.points)
         })
         .collect();
 
-    let (x_min, x_max) = extract_bounds(node.props.get("x_bounds"), &datasets_owned, true);
-    let (y_min, y_max) = extract_bounds(node.props.get("y_bounds"), &datasets_owned, false);
+    let [x_min, x_max] = chart_bounds(node, "x_bounds", &datasets_owned, true);
+    let [y_min, y_max] = chart_bounds(node, "y_bounds", &datasets_owned, false);
+    let x_labels = chart_axis_labels(node, "x_labels", x_min, x_max);
+    let y_labels = chart_axis_labels(node, "y_labels", y_min, y_max);
 
-    let x_title = prop_str(node, "x_title").unwrap_or_default();
-    let y_title = prop_str(node, "y_title").unwrap_or_default();
+    let x_axis_color = widget_color(node, "x_axis_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.muted);
+    let y_axis_color = widget_color(node, "y_axis_color", resolved, ColorSupport::TrueColor).unwrap_or(resolved.theme.muted);
+    let x_title_color = widget_color(node, "x_title_color", resolved, ColorSupport::TrueColor).unwrap_or(x_axis_color);
+    let y_title_color = widget_color(node, "y_title_color", resolved, ColorSupport::TrueColor).unwrap_or(y_axis_color);
+
+    let x_title = Line::from(prop_str(node, "x_title").unwrap_or_default()).style(Style::default().fg(x_title_color));
+    let y_title = Line::from(prop_str(node, "y_title").unwrap_or_default()).style(Style::default().fg(y_title_color));
     let x_axis = Axis::default()
         .title(x_title)
-        .style(Style::default().fg(resolved.theme.muted))
+        .style(Style::default().fg(x_axis_color))
         .bounds([x_min, x_max])
-        .labels([format!("{x_min:.0}"), format!("{x_max:.0}")]);
+        .labels(x_labels)
+        .labels_alignment(chart_alignment(node.props.get("x_labels_align").and_then(Value::as_str)));
     let y_axis = Axis::default()
         .title(y_title)
-        .style(Style::default().fg(resolved.theme.muted))
+        .style(Style::default().fg(y_axis_color))
         .bounds([y_min, y_max])
-        .labels([format!("{y_min:.0}"), format!("{y_max:.0}")]);
+        .labels(y_labels)
+        .labels_alignment(chart_alignment(node.props.get("y_labels_align").and_then(Value::as_str)));
 
-    let chart = Chart::new(datasets)
+    let mut chart = Chart::new(datasets)
+        .style(resolved.style)
         .x_axis(x_axis)
         .y_axis(y_axis)
-        .legend_position(Some(LegendPosition::TopRight));
-    frame.render_widget(chart, area);
-}
+        .legend_position(chart_legend_position(node.props.get("legend_position").and_then(Value::as_str)));
 
-fn extract_bounds<T>(prop: Option<&Value>, _datasets: &[T], _is_x: bool) -> (f64, f64) {
-    if let Some(arr) = prop.and_then(Value::as_array) {
-        if arr.len() >= 2 {
-            let a = arr[0].as_f64().unwrap_or(0.0);
-            let b = arr[1].as_f64().unwrap_or(10.0);
-            if a < b {
-                return (a, b);
-            }
+    if let (Some(width), Some(height)) = (
+        node.props.get("legend_width_constraint").and_then(Value::as_str),
+        node.props.get("legend_height_constraint").and_then(Value::as_str),
+    ) {
+        if let (Ok(width), Ok(height)) = (SizeConstraint::parse_str(width), SizeConstraint::parse_str(height)) {
+            chart = chart.hidden_legend_constraints((
+                width.to_ratatui(area.width),
+                height.to_ratatui(area.height),
+            ));
         }
     }
-    (0.0, 10.0)
+    frame.render_widget(chart, area);
 }
-
 fn render_calendar(
     frame: &mut Frame<'_>,
     area: Rect,

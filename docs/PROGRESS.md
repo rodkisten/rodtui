@@ -242,3 +242,7 @@ The preferred nullable series syntax remains `--samples 1,3,null,0,7,4`; the sin
 ## 2026-12-01 · Native BarChart groups and per-bar styling
 
 Expanded BarChart parity using Ratatui's native Bar, BarGroup, and BarChart APIs. The CLI now prefers CSV for simple bars via `--bars A:1,B:2` while preserving `--bar` as a visible alias. Native group gap, bar symbol sets, grouped datasets, global bar/value/label colors, rich per-bar text/styles, and rich group JSON are represented in the shared IR. Existing flat `bars` documents remain valid as an unlabeled first group. Compilation and terminal validation of this block are pending.
+
+## 2026-12-01 · BarChart validated and Chart parity expanded
+
+User validation confirmed the native BarChart block on a real mobile SSH terminal: local tests/check/release installation passed, CSV bars rendered, BarGroup labels/gaps rendered, rich per-bar colors/text rendered, and NDJSON preserved grouped data. Chart now exposes multiple datasets, preferred CSV point input, all current native marker families including custom chars, line/scatter/bar/area graph types, area fill baseline, dataset colors, native axis labels/alignment/styles, all legend positions including hidden, and native legend visibility constraints. Automatic bounds now derive from dataset values when explicit bounds are omitted. Compilation and terminal validation of the Chart changes are pending.
