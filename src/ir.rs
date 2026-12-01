@@ -364,6 +364,12 @@ pub enum CrossAlign { Stretch, Start, Center, End }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LayoutProps {
+    #[serde(default, alias = "flex-grow", skip_serializing_if = "Option::is_none")]
+    pub flex_grow: Option<u16>,
+    #[serde(default, alias = "flex-shrink", skip_serializing_if = "Option::is_none")]
+    pub flex_shrink: Option<u16>,
+    #[serde(default, alias = "flex-basis", skip_serializing_if = "Option::is_none")]
+    pub flex_basis: Option<SizeConstraint>,
     /// Independent grid track spacing, falling back to the common gap.
     #[serde(default, alias = "row-gap", skip_serializing_if = "Option::is_none")]
     pub row_gap: Option<u16>,

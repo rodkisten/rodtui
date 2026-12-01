@@ -1069,10 +1069,34 @@ fn render_linear(
         }
         return;
     }
+    // Opt in only when a visible child declares a flex extension.
+    let children: Vec<_> = node.children.iter().zip(&visible).filter_map(|(child, show)| show.then_some(child)).collect();
+    let weighted = children.iter().any(|child| child.layout.flex_grow.is_some() || child.layout.flex_shrink.is_some() || child.layout.flex_basis.is_some());
+    if weighted {
+        let gaps = usize::from(gap).saturating_mul(children.len().saturating_sub(1));
+        let budget = usize::from(available).saturating_sub(gaps) as u16;
+        let items: Vec<_> = children.iter().zip(&constraints).map(|(child, native)| {
+            let natural = if direction == Direction::Horizontal { intrinsic_width(child, available) } else { intrinsic_height(child, area.width) };
+            let basis = match child.layout.flex_basis.as_ref() {
+                Some(SizeConstraint::Auto) => Constraint::Length(natural),
+                Some(size) => size.to_ratatui(budget),
+                None => *native,
+            };
+            let measured = Layout::default().direction(direction).flex(Flex::Start).constraints([basis]).split(area)[0];
+            let size = match basis { Constraint::Fill(_) => natural, _ if direction == Direction::Horizontal => measured.width, _ => measured.height };
+            let (min, max) = if direction == Direction::Horizontal { (child.layout.min_width, child.layout.max_width) } else { (child.layout.min_height, child.layout.max_height) };
+            let max = max.unwrap_or(budget).min(budget);
+            let min = min.unwrap_or(0).min(max);
+            let grow = child.layout.flex_grow.unwrap_or(match native { Constraint::Fill(weight) => *weight, _ => 0 });
+            (size.clamp(min, max), min, max, grow, child.layout.flex_shrink.unwrap_or(1))
+        }).collect();
+        constraints = distribute_flex(&items, budget).into_iter().map(Constraint::Length).collect();
+    }
     let mut layout = Layout::default()
         .direction(direction)
         .spacing(gap)
         .constraints(constraints);
+    if weighted { layout = layout.flex(Flex::Start); }
     if let Some(justify) = node.layout.justify {
         layout = layout.flex(justify.into());
     }
@@ -2197,6 +2221,34 @@ fn truncate_to_width(text: &str, max_width: usize) -> String {
     out
 }
 
+/// Distribute integer terminal cells with bounded weighted shares.
+fn distribute_flex(items: &[(u16, u16, u16, u16, u16)], budget: u16) -> Vec<u16> {
+    let mut sizes: Vec<_> = items.iter().map(|item| item.0).collect();
+    let total: u64 = sizes.iter().map(|&size| u64::from(size)).sum();
+    let grow = total < u64::from(budget);
+    let mut remaining = total.abs_diff(u64::from(budget));
+    // Each pass either consumes cells or removes a saturated item.
+    while remaining > 0 {
+        let weights: Vec<u64> = items.iter().zip(&sizes).map(|(&(basis, min, max, g, s), &size)| {
+            if grow && size < max { u64::from(g) }
+            else if !grow && size > min { u64::from(s) * u64::from(basis) }
+            else { 0 }
+        }).collect();
+        let sum: u64 = weights.iter().sum();
+        if sum == 0 { break; }
+        let round = remaining;
+        for (index, &weight) in weights.iter().enumerate() {
+            if weight == 0 || remaining == 0 { continue; }
+            let (_, min, max, _, _) = items[index];
+            let capacity = if grow { max - sizes[index] } else { sizes[index] - min };
+            let share = ((u128::from(round) * u128::from(weight)) / u128::from(sum)).max(1).min(u128::from(remaining)).min(u128::from(capacity)) as u16;
+            if grow { sizes[index] += share; } else { sizes[index] -= share; }
+            remaining -= u64::from(share);
+        }
+    }
+    sizes
+}
+
 /// Measure the natural width of static text and nested linear containers.
 fn intrinsic_width(node: &ComponentSpec, available: u16) -> u16 {
     if let Some(SizeConstraint::Fixed(width)) = node.layout.width {
@@ -2254,6 +2306,13 @@ mod tests {
     use super::*;
     use crate::ir::LayoutProps;
     use crate::style::StyleProps;
+
+    #[test]
+    fn weighted_flex_respects_bounds() {
+        assert_eq!(distribute_flex(&[(0, 0, 60, 1, 1), (0, 0, 60, 2, 1)], 30), vec![10, 20]);
+        assert_eq!(distribute_flex(&[(20, 0, 40, 0, 1), (20, 0, 40, 0, 1)], 20), vec![10, 10]);
+        assert_eq!(distribute_flex(&[(0, 0, 5, 1, 1), (0, 0, 40, 1, 1)], 30), vec![5, 25]);
+    }
 
     #[test]
     fn intrinsic_width_measures_unicode_and_bounds() {

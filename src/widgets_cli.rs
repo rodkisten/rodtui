@@ -89,6 +89,15 @@ pub struct CommonStyleArgs {
 /// Shared layout flags attached to every composable widget and layout command.
 #[derive(Debug, Clone, Default, Args)]
 pub struct CommonLayoutArgs {
+    /// Weight for distributing remaining main-axis cells.
+    #[arg(long)]
+    pub flex_grow: Option<u16>,
+    /// Weight for reducing the initial main-axis size.
+    #[arg(long)]
+    pub flex_shrink: Option<u16>,
+    /// Initial main-axis size before distributing free space.
+    #[arg(long)]
+    pub flex_basis: Option<String>,
     /// Override the parent cross-axis alignment.
     #[arg(long, value_parser = ["stretch", "start", "center", "end"])]
     pub align_self: Option<String>,
@@ -608,6 +617,9 @@ fn apply_common(
     std::mem::swap(&mut spec.style, &mut s);
     spec.style = s.merge(&spec.style);
 
+    if let Some(value) = layout.flex_grow { spec.layout.flex_grow = Some(value); }
+    if let Some(value) = layout.flex_shrink { spec.layout.flex_shrink = Some(value); }
+    if let Some(value) = &layout.flex_basis { spec.layout.flex_basis = Some(SizeConstraint::parse_str(value).map_err(invalid)?); }
     if let Some(value) = &layout.align_self {
         spec.layout.align_self = Some(serde_json::from_value(Value::String(value.clone())).map_err(|err| invalid(err.to_string()))?);
     }
