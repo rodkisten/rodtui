@@ -82,6 +82,10 @@ fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, l
                 });
             }
         }
+        ExpressionKind::Array(items) => { for item in items { resolve(item, symbols, locals, diagnostics); } }
+        ExpressionKind::Object(pairs) => { for (_, item) in pairs { resolve(item, symbols, locals, diagnostics); } }
+        ExpressionKind::Index { target, index } => { resolve(target, symbols, locals, diagnostics); resolve(index, symbols, locals, diagnostics); }
+        ExpressionKind::Member { target, .. } => resolve(target, symbols, locals, diagnostics),
         ExpressionKind::Call { name, arguments } => {
             if symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
                 diagnostics.push(Diagnostic { code: "E0204".into(), severity: Severity::Error, message: format!("Unknown function {name}"), span: expression.span, suggestion: None });
