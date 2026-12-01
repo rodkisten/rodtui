@@ -1,0 +1,30 @@
+//! CLI curta para pipelines RodLang.
+#[path = "../lang_query.rs"]
+mod query;
+use clap::Parser;
+
+#[derive(Parser)]
+#[command(version, about = "RodLang structured data pipelines")]
+struct Args {
+    expression: String,
+    file: Option<String>,
+    #[arg(short = 'i', long, default_value = "json", value_parser = ["json", "yaml", "csv", "tsv", "ndjson"])]
+    input: String,
+    #[arg(short = 'o', long, default_value = "json", value_parser = ["json", "yaml", "ndjson", "raw"])]
+    output: String,
+    #[arg(short, long)]
+    compact: bool,
+}
+
+fn main() -> std::process::ExitCode {
+    // Clap valida os argumentos antes de abrir arquivos ou ler stdin.
+    let args = Args::parse();
+    match query::query(&args.expression, args.file.as_deref(), &args.input, &args.output, args.compact) {
+        Ok(status) => std::process::ExitCode::from(status as u8),
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("rod: {error}");
+            std::process::ExitCode::from(2)
+        }
+    }
+}
