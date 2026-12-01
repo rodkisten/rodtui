@@ -129,3 +129,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - VPS screenshot confirms release compilation in 15.76s, installation and Circus prompt.
 - Improved missing-argument messages, file path errors, :get state guidance and compact startup banner.
 - New fixes and autocomplete interaction still require validation.
+
+### Mobile feedback follow-up
+
+- VPS screenshot confirms compilation in 15.12s and successful absolute-path load.
+- Fixed missing :get guidance (previous patch only changed :watch); shared symbol diagnostics and command typo suggestions.
+- Added explicit Reedline Tab completion menu and Emacs binding; terminal interaction and compilation pending.
