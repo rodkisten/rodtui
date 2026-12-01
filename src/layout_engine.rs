@@ -364,7 +364,7 @@ fn color_to_sgr(color: Color, fg: bool) -> Option<String> {
 }
 
 /// Compute a conservative intrinsic height in terminal rows for inline viewports.
-pub // Keep overflow policy shared by measurement and the native Paragraph renderer.
+// Keep overflow policy shared by measurement and the native Paragraph renderer.
 fn text_wrap_enabled(node: &ComponentSpec, resolved: &ResolvedStyle) -> bool {
     if matches!(node.layout.overflow, Some(OverflowMode::Clip | OverflowMode::Ellipsis)) {
         return false;
@@ -389,7 +389,7 @@ fn text_intrinsic_rows(text: &str, width: u16, wrap: bool) -> u16 {
     u16::try_from(rows).unwrap_or(u16::MAX).max(1)
 }
 
-fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
+pub(crate) fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
     if let Some(SizeConstraint::Fixed(h)) = node.layout.height {
         return h.max(1);
     }
@@ -442,7 +442,7 @@ fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
                 .unwrap_or_default();
             // Clip and ellipsis consume one row per logical line, not per
             // visual-width chunk. Saturate before converting to terminal cells.
-            text_intrinsic_rows(text, inner_w, text_wrap_enabled(node, &resolved))
+            text_intrinsic_rows(&text, inner_w, text_wrap_enabled(node, &resolved))
         }
         "gauge" | "line_gauge" | "separator" | "badge" | "status" | "spinner" | "button"
         | "checkbox" | "tabs" | "statusbar" | "keybindings" | "input" => 1,
