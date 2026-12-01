@@ -27,3 +27,5 @@ pub mod collection;
 pub mod scalar;
 
 pub mod resource;
+
+pub mod stream;
