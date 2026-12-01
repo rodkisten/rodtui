@@ -217,3 +217,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Native equality, ordering and boolean operators, precedence and short-circuit evaluation; static operand checks and regression test authored.
 - [ ] Parser generation, compilation, tests and Clippy; field shorthand, lambda scopes, native collection operators and grouping parentheses remain pending.
 - Equality is structural and type-sensitive; ordering accepts same-type integers, floats or strings. No implicit mixed numeric comparison. Dependency analysis remains conservative even for short-circuited branches.
+
+### Magician — 2026-12-01
+
+- [x] Record field shorthand `.field`, native lazy-body `filter` and `map`, static arity/input/predicate checks, reactive external dependency regression test authored.
+- [ ] Validate parser/build/tests/Clippy; explicit lambdas, static record-context validation, borrowed evaluation scope and scalar record shorthand remain pending.
+- Record context uses an internal unspellable map key; environment cloned once per operator. Missing fields fail, filter requires bool, order preserved. No jaq execution for these operators.
