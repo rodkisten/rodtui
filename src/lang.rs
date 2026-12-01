@@ -24,6 +24,14 @@ enum LangCommand {
     },
     /// Inspect the concrete syntax tree (CST).
     Ast { file: String },
+    /// Highlight RodLang source using the Circus palette.
+    Highlight {
+        file: String,
+        #[arg(long, conflicts_with = "no_color")]
+        color: bool,
+        #[arg(long)]
+        no_color: bool,
+    },
 }
 
 fn read_source(file: &str) -> io::Result<String> {
@@ -40,9 +48,17 @@ fn read_source(file: &str) -> io::Result<String> {
 pub fn run(args: &LangArgs) -> io::Result<i32> {
     // O match empresta os campos do enum, sem transferir ownership.
     let file = match &args.command {
-        LangCommand::Check { file, .. } | LangCommand::Ast { file } => file,
+        LangCommand::Check { file, .. } | LangCommand::Ast { file } | LangCommand::Highlight { file, .. } => file,
     };
     let source = read_source(file)?;
+    // Highlighting tem seu próprio parser interno; não analisamos duas vezes.
+    if let LangCommand::Highlight { color, no_color, .. } = &args.command {
+        let stdout = io::stdout();
+        let enabled = *color || (!no_color && stdout.is_terminal() && std::env::var_os("NO_COLOR").is_none());
+        let rendered = rodlang::highlight::highlight(&source, enabled)?;
+        stdout.lock().write_all(rendered.as_bytes())?;
+        return Ok(0);
+    }
     let mut parser = RodParser::new().map_err(io::Error::other)?;
     let tree = parser.parse(&source).ok_or_else(|| io::Error::other("Parsing failed"))?;
     let diagnostics = syntax_diagnostics(&tree, &source);
@@ -65,6 +81,7 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
                 }
             }
         }
+        LangCommand::Highlight { .. } => unreachable!("handled above"),
         LangCommand::Ast { .. } => {
             writeln!(io::stdout().lock(), "{}", tree.root_node().to_sexp())?;
         }
