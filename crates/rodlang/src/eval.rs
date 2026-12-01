@@ -141,6 +141,9 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
                 return Ok(Value::Array(output));
             }
             let args = arguments.iter().map(|arg| evaluate_in(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
+            if crate::scalar::arity(name).is_some() {
+                return crate::scalar::call(name, &args);
+            }
             if crate::collection::arity(name).is_some() {
                 return crate::collection::call(name, args);
             }
