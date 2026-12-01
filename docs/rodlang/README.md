@@ -265,3 +265,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Bounded sliding window stage, full-window emission, VecDeque storage and moving-average regression test authored.
 - [ ] Compile/test/Clippy, byte budgets, partial/tumbling/time windows, optimized rolling aggregates and benchmarks.
+
+### Chameleon — 2026-12-01
+
+- [x] Shared decoder-independent streaming driver, CSV/TSV/text input, lazy header initialization, CLI flags and regression tests authored.
+- [ ] Compile/test/Clippy, CSV logical record byte cap, multiline/duplicate-header tests, streaming output codecs and benchmarks.
