@@ -19,3 +19,5 @@ pub mod reactive;
 pub mod function;
 
 pub mod codec;
+
+pub mod query;
