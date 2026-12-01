@@ -198,9 +198,6 @@ impl SizeConstraint {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.aspect_ratio.as_deref().is_some_and(|value| parse_aspect_ratio(value).is_none()) {
-            return Err("aspect_ratio must be a positive W/H ratio, for example 2/1".into());
-        }
         match self {
             Self::Percent(n) if *n > 100 => Err("percentage constraint must be <= 100".into()),
             Self::Fill(0) => Err("flex constraint must be >= 1".into()),
@@ -456,6 +453,9 @@ impl LayoutProps {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if self.aspect_ratio.as_deref().is_some_and(|value| parse_aspect_ratio(value).is_none()) {
+            return Err("aspect_ratio must be a positive W/H ratio, for example 2/1".into());
+        }
         if let Some(w) = &self.width {
             w.validate()?;
         }
