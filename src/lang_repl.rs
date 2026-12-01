@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::io::{self, Write};
 
 fn load(path: &str) -> Result<Store, String> {
-    let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let source = std::fs::read_to_string(path).map_err(|e| format!("Cannot load {path:?}: {e}"))?;
     let mut parser = RodParser::new().map_err(|e| e.to_string())?;
     let tree = parser.parse(&source).ok_or("Parsing failed")?;
     let program = Program::lower(&tree, &source).ok_or("Invalid source; run rodtui lang check")?;
@@ -47,12 +47,17 @@ fn execute(line: &str, store: &mut Option<Store>, watches: &mut BTreeSet<String>
         "" => Ok(String::new()),
         ":help" => Ok(HELP.into()),
         ":load" => {
+            if rest.is_empty() { return Err("Usage: :load FILE (example: :load /tmp/circus.rod)".into()); }
             // A atribuição só ocorre se o novo programa for válido.
             *store = Some(load(rest)?);
             watches.clear();
             Ok(format!("Loaded {rest}"))
         }
         ":state" | ":get" | ":set" | ":deps" | ":watch" | ":unwatch" => {
+            if command != ":state" && rest.is_empty() {
+                return Err(format!("Usage: {command} NAME{}", if command == ":set" { " JSON" } else { "" }));
+            }
+            if command == ":state" && !rest.is_empty() { return Err("Usage: :state".into()); }
             let store = store.as_mut().ok_or("Load a program first with :load FILE")?;
             match command {
                 ":state" => serde_json::to_string_pretty(store.values()).map_err(|e| e.to_string()),
@@ -61,7 +66,10 @@ fn execute(line: &str, store: &mut Option<Store>, watches: &mut BTreeSet<String>
                     serde_json::to_string(&deps).map_err(|e| e.to_string())
                 }
                 ":watch" => {
-                    let value = store.values().get(rest).ok_or("Unknown symbol")?;
+                    let value = store.values().get(rest).ok_or_else(|| {
+                        if rest == "state" { "Unknown symbol state; use :state to list values".to_owned() }
+                        else { format!("Unknown symbol {rest:?}; use :state to list values") }
+                    })?;
                     watches.insert(rest.to_owned());
                     Ok(format!("Watching {rest}: {}", serde_json::to_string(value).map_err(|e| e.to_string())?))
                 }
@@ -127,7 +135,7 @@ pub fn run(file: Option<&str>) -> io::Result<i32> {
         DefaultPromptSegment::Basic("rodlang 🎪".into()),
         DefaultPromptSegment::Empty,
     );
-    eprintln!("RodLang REPL | {HELP}");
+    eprintln!("🎪 RodLang REPL\n   :help  Commands\n   :state Values\n   :quit  Exit");
     loop {
         // O completer possui suas próprias strings; não mantém empréstimos da store.
         editor = editor.with_completer(Box::new(DefaultCompleter::new_with_wordlen(completions(store.as_ref()), 1)));
