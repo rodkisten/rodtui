@@ -130,6 +130,18 @@ mod tests {
     use crate::parser::RodParser;
 
     #[test]
+    fn resource_properties_are_local_and_validated() {
+        let source = "#resource a { command = [\"echo\"]; retain = 2 }\n#resource b { command = [\"echo\"]; retain = 3 }\n#state { retain = 1 }";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = Program::lower(&tree, source).unwrap();
+        assert!(analyze(&program).is_empty());
+        let source = "#resource a { command = []; retain = 0; queue = 2; queue = 3; typo = 1 }";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = Program::lower(&tree, source).unwrap();
+        assert_eq!(analyze(&program).iter().filter(|d| d.code == "E0210").count(), 4);
+    }
+
+    #[test]
     fn rejects_global_capture_and_unknown_local() {
         let source = "#state { count = 1 }\nfn f(amount: int) -> int { return amuont + $count }";
         let tree = RodParser::new().unwrap().parse(source).unwrap();
