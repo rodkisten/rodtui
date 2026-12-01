@@ -235,3 +235,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Native sort_by, unique_by, group_by, count_by; keys evaluated once per record, stable ascending sort, first-occurrence deduplication, sorted groups with key/items or key/count records. Static arity and input checks; regression tests authored.
 - [ ] Build/test/Clippy, float and compound keys, descending option, min/max, summarize and streaming. Current count_by materializes groups; optimize to counters later.
 - Key ordering: null, bool, int, string; unsupported keys fail explicitly. Previous Orb runner validation failed HTTP 400.
+
+### Pocket Circus — 2026-12-01
+
+- [x] [CLI design and examples](cli.md), query subcommand with implicit input, stdin/file, five input codecs and four output modes.
+- [ ] Compile/test/Clippy, CLI integration tests, static preflight, standalone rod binary, -e shorthand, root record dot, streaming and table output.
