@@ -286,3 +286,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Streaming engine extracted into public `rodlang::stream::{run, write}`; CLI delegates to library; tests relocated.
 - [ ] Validate grammar generation, library and CLI compilation/tests; scheduler remains pending.
+
+### Conductor II — 2026-12-01
+
+- [x] Bounded std sync_channel, cloneable producers, nonblocking backpressure with returned value, cooperative cancellation, generation restart, per-tick budget and change callbacks; regression test authored.
+- [ ] Validation blocked by dirty VPS checkout; async process cancellation, byte limits, cross-event batching and UI integration pending.
