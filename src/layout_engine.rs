@@ -480,7 +480,12 @@ pub fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
             let mut height = 0u16;
             for (index, row) in node.children.chunks(cols).enumerate() {
                 if index > 0 { height = height.saturating_add(gap); }
-                height = height.saturating_add(row.iter().map(|child| intrinsic_height(child, cell_width.max(1))).max().unwrap_or(1));
+                // Fixed tracks define the viewport's natural height as well as rendering.
+                let row_height = match &node.layout.auto_rows {
+                    Some(SizeConstraint::Fixed(cells)) => *cells,
+                    _ => row.iter().map(|child| intrinsic_height(child, cell_width.max(1))).max().unwrap_or(1),
+                };
+                height = height.saturating_add(row_height);
             }
             height.max(1)
         }
@@ -2184,6 +2189,23 @@ mod tests {
         assert_eq!(grid_columns(&grid, 25, 1), 2);
         assert_eq!(grid_columns(&grid, 80, 1), 4);
         assert_eq!(intrinsic_height(&grid, 25), 3);
+    }
+
+    #[test]
+    fn fixed_grid_tracks_define_natural_viewport_height() {
+        let mut grid = ComponentSpec::new("grid").with_children(
+            (0..4).map(|_| {
+                let mut child = ComponentSpec::new("text").with_prop("content", Value::from("Orb"));
+                child.style.border = Some(BorderStyleKind::Rounded);
+                child
+            }).collect()
+        );
+        grid.layout.columns = Some(2);
+        grid.layout.gap = Some(1);
+        for (policy, expected) in [(SizeConstraint::Auto, 7), (SizeConstraint::Fixed(4), 9), (SizeConstraint::Fixed(2), 5)] {
+            grid.layout.auto_rows = Some(policy);
+            assert_eq!(intrinsic_height(&grid, 40), expected);
+        }
     }
 
     #[test]
