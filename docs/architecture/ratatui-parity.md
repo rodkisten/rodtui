@@ -4,9 +4,10 @@ Pinned dependency: Ratatui 0.30.0. Functional parity is a goal, not a completed 
 
 | Area | Status |
 |---|---|
-| Constraint Length, Percentage, Ratio, Min, Max, Fill | IR mapping exists |
-| Flex Legacy, Start, Center, End, SpaceBetween, SpaceAround, SpaceEvenly | IR and container CLI exposed; verification pending |
-| Widget options, styles, text spans, stateful rendering, buffers and backend capabilities | Detailed inventory pending |
-| CSS grow/shrink/basis, wrapping and responsive grid | RodTUI extensions; not equivalent to native Flex |
+| Native Length, Percentage, Ratio, Min, Max, Fill | IR mapping exists |
+| Native Flex modes | CLI and IR exposed; user exercised layout |
+| Responsive grid, auto rows, cross-axis alignment, intrinsic sizing, weighted flex | Rodtui extensions; user exercised initial examples |
+| Horizontal wrapping and cell aspect ratio | Implemented; corrected compilation error; revalidation pending |
+| Widget options, styles, text spans, stateful rendering, buffers, backend capabilities | Detailed per-option inventory pending |
 
-Use `--justify space-between` on a row or column with fixed child sizes. JSON/YAML use `layout.justify: space-between`. Run `bash examples/composition/native-flex-kitchen-sink.sh` after installing. Native Ratatui Layout performs distribution.
+Next: audit the pinned API against CLI, JSON, YAML and SDK, recording missing options and test evidence. Layout extensions are not native Ratatui features. See [roadmap](../ROADMAP.md).
