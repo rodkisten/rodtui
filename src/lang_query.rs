@@ -56,33 +56,61 @@ pub fn query(expression: &str, file: Option<&str>, input: &str, output: &str, co
     Ok(0)
 }
 
- // Valida a espinha do pipeline antes de abrir a entrada.
-fn streamable(expr: &rodlang::expression::Expression) -> bool {
-    use rodlang::expression::ExpressionKind;
+// Cada estágio possui seu próprio estado; o plano empresta a AST.
+enum Stage<'a> {
+    Filter(&'a rodlang::expression::Expression),
+    Map(&'a rodlang::expression::Expression),
+    Take(usize),
+    Skip(usize),
+}
+
+fn plan<'a>(expr: &'a rodlang::expression::Expression, stages: &mut Vec<Stage<'a>>) -> io::Result<()> {
+    use rodlang::{expression::ExpressionKind, eval::{evaluate, Value}};
+    use std::collections::BTreeMap;
     match &expr.kind {
-        ExpressionKind::Reference(name) => name == "input",
-        ExpressionKind::Call { name, arguments } if matches!(name.as_str(), "filter" | "map") => {
-            matches!(arguments.as_slice(), [input, _] if streamable(input))
+        ExpressionKind::Reference(name) if name == "input" => Ok(()),
+        ExpressionKind::Call { name, arguments } => {
+            let [input, arg] = arguments.as_slice() else {
+                return Err(io::Error::other("Expected streaming stage with one argument"));
+            };
+            plan(input, stages)?;
+            let stage = match name.as_str() {
+                "filter" => Stage::Filter(arg),
+                "map" => Stage::Map(arg),
+                "take" | "skip" => {
+                    // Avalia o limite uma vez, antes de consumir qualquer registro.
+                    let Value::Int(n) = evaluate(arg, &BTreeMap::new()).map_err(|e| io::Error::other(format!("{e:?}")))? else {
+                        return Err(io::Error::other("Expected integer limit"));
+                    };
+                    let n = usize::try_from(n).map_err(|_| io::Error::other("Expected nonnegative limit"))?;
+                    if name == "take" { Stage::Take(n) } else { Stage::Skip(n) }
+                }
+                _ => return Err(io::Error::other(format!("Unsupported streaming stage {name}"))),
+            };
+            stages.push(stage);
+            Ok(())
         }
-        _ => false,
+        _ => Err(io::Error::other("Expected streaming pipeline")),
     }
 }
 
 fn stream_query(body: &rodlang::expression::Expression, file: Option<&str>, input: &str, output: &str) -> io::Result<i32> {
     use std::io::BufReader;
-    if input != "ndjson" || !matches!(output, "json" | "ndjson" | "raw") || !streamable(body) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Streaming requires NDJSON input, JSON/NDJSON/raw output and filter/map stages"));
+    if input != "ndjson" || !matches!(output, "json" | "ndjson" | "raw") {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Streaming requires NDJSON input, JSON/NDJSON/raw output"));
     }
+    let mut stages = Vec::new();
+    plan(body, &mut stages)?;
     let stdout = io::stdout();
     let mut out = stdout.lock();
     match file {
-        None | Some("-") => process_records(io::stdin().lock(), &mut out, body, output)?,
-        Some(path) => process_records(BufReader::new(std::fs::File::open(path)?), &mut out, body, output)?,
+        None | Some("-") => process_records(io::stdin().lock(), &mut out, &mut stages, output)?,
+        Some(path) => process_records(BufReader::new(std::fs::File::open(path)?), &mut out, &mut stages, output)?,
     }
     Ok(0)
 }
 
-fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, body: &rodlang::expression::Expression, output: &str) -> io::Result<()> {
+fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, stages: &mut [Stage<'_>], output: &str) -> io::Result<()> {
     use rodlang::eval::{evaluate, Value};
     use std::collections::BTreeMap;
     // O limite inclui a quebra de linha e impede crescimento ilimitado do buffer.
@@ -90,6 +118,8 @@ fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, body:
     let mut line = Vec::new();
     let mut number = 0usize;
     loop {
+        // Mesmo take(0) após outros estágios encerra antes da primeira leitura.
+        if stages.iter().any(|stage| matches!(stage, Stage::Take(0))) { break; }
         line.clear();
         // take limita os bytes consumidos por read_until, inclusive em pipes infinitos.
         let read = io::BufRead::read_until(&mut reader.by_ref().take((MAX_RECORD + 1) as u64), b'\n', &mut line)?;
@@ -101,11 +131,34 @@ fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, body:
         if line.iter().all(u8::is_ascii_whitespace) { continue; }
         let parsed = serde_json::from_slice(&line).map_err(|e| io::Error::other(format!("Record {number}: {e}")))?;
         let value = Value::from_json(parsed).map_err(|e| io::Error::other(format!("Record {number}: {e}")))?;
-        // Um array unitário reutiliza a semântica existente de map/filter.
-        let values = BTreeMap::from([("input".to_owned(), Value::Array(vec![value]))]);
-        let result = evaluate(body, &values).map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))?;
-        let Value::Array(items) = result else { return Err(io::Error::other("Expected streaming array")); };
-        for item in items {
+        let mut current = Some(value);
+        for stage in stages.iter_mut() {
+            let Some(item) = current.take() else { break; };
+            current = match stage {
+                Stage::Filter(expr) => {
+                    let scope = BTreeMap::from([("@record".to_owned(), item)]);
+                    match evaluate(expr, &scope).map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))? {
+                        Value::Bool(true) => scope.into_values().next(),
+                        Value::Bool(false) => None,
+                        _ => return Err(io::Error::other(format!("Record {number}: expected boolean predicate"))),
+                    }
+                }
+                Stage::Map(expr) => {
+                    let scope = BTreeMap::from([("@record".to_owned(), item)]);
+                    Some(evaluate(expr, &scope).map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))?)
+                }
+                Stage::Take(remaining) => {
+                    *remaining -= 1;
+                    Some(item)
+                }
+                Stage::Skip(remaining) if *remaining > 0 => {
+                    *remaining -= 1;
+                    None
+                }
+                Stage::Skip(_) => Some(item),
+            };
+        }
+        if let Some(item) = current {
             match (&item, output) {
                 (Value::String(s), "raw") => writer.write_all(s.as_bytes())?,
                 _ => serde_json::to_writer(&mut writer, &item).map_err(io::Error::other)?,
@@ -122,14 +175,27 @@ fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, body:
 mod tests {
     use super::*;
     #[test]
+    fn take_stops_before_invalid_next_record() {
+        let source = "#derive result = $input |> skip(1) |> take(1)";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = rodlang::ast::Program::lower(&tree, source).unwrap();
+        let mut stages = Vec::new();
+        plan(program.declarations[0].expression.as_ref().unwrap(), &mut stages).unwrap();
+        let mut out = Vec::new();
+        process_records(io::Cursor::new(b"1\n2\ninvalid\n"), &mut out, &mut stages, "json").unwrap();
+        assert_eq!(out, b"2\n");
+    }
+
+    #[test]
     fn stream_filters_and_maps_records() {
         let source = "#derive result = $input |> filter(.active) |> map(.name)";
         let tree = RodParser::new().unwrap().parse(source).unwrap();
         let program = rodlang::ast::Program::lower(&tree, source).unwrap();
         let body = program.declarations[0].expression.as_ref().unwrap();
-        assert!(streamable(body));
+        let mut stages = Vec::new();
+        plan(body, &mut stages).unwrap();
         let mut out = Vec::new();
-        process_records(io::Cursor::new(b"{\"active\":true,\"name\":\"A\"}\n{\"active\":false,\"name\":\"B\"}\n"), &mut out, body, "raw").unwrap();
+        process_records(io::Cursor::new(b"{\"active\":true,\"name\":\"A\"}\n{\"active\":false,\"name\":\"B\"}\n"), &mut out, &mut stages, "raw").unwrap();
         assert_eq!(out, b"A\n");
     }
 }
