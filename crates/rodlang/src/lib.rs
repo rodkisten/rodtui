@@ -25,3 +25,5 @@ pub mod query;
 pub mod collection;
 
 pub mod scalar;
+
+pub mod resource;
