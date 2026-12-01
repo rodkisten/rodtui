@@ -1,0 +1,13 @@
+[package]
+name = "rodlang"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+description = "RodLang language foundation"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+strsim = "0.11"
+ariadne = "0.5"
+tree-sitter = "0.25"
