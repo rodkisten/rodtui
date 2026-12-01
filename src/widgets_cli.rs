@@ -250,6 +250,12 @@ pub struct SeparatorArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct GaugeArgs {
+    /// Symbol used for the filled portion of a line gauge.
+    #[arg(long)]
+    pub filled_symbol: Option<String>,
+    /// Symbol used for the unfilled portion of a line gauge.
+    #[arg(long)]
+    pub unfilled_symbol: Option<String>,
     /// Foreground color of the filled portion.
     #[arg(long)]
     pub filled_color: Option<String>,
@@ -334,6 +340,18 @@ pub struct TabsArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct SparklineArgs {
+    /// Nullable sample value. Repeat to preserve gaps: --sample 2 --sample null --sample 8.
+    #[arg(long = "sample", action = clap::ArgAction::Append, conflicts_with = "data")]
+    pub samples: Vec<String>,
+    /// Native bar symbol set.
+    #[arg(long, value_parser = ["three-levels", "nine-levels"])]
+    pub bar_set: Option<String>,
+    /// Symbol rendered for an absent sample.
+    #[arg(long)]
+    pub absent_symbol: Option<String>,
+    /// Foreground color rendered for an absent sample.
+    #[arg(long)]
+    pub absent_color: Option<String>,
     /// Sample rendering direction.
     #[arg(long, value_parser = ["left-to-right", "right-to-left"])]
     pub direction: Option<String>,
@@ -850,6 +868,13 @@ pub fn run_gauge(kind: &str, args: &GaugeArgs) -> io::Result<i32> {
     for (key, value) in [("filled_color", &args.filled_color), ("unfilled_color", &args.unfilled_color)] {
         if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
     }
+    if kind == "line_gauge" || kind == "line-gauge" {
+        for (key, value) in [("filled_symbol", &args.filled_symbol), ("unfilled_symbol", &args.unfilled_symbol)] {
+            if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
+        }
+    } else if args.filled_symbol.is_some() || args.unfilled_symbol.is_some() {
+        return Err(invalid("--filled-symbol and --unfilled-symbol are supported by line-gauge, not gauge"));
+    }
     if let Some(label) = &args.label {
         spec.props
             .insert("label".into(), Value::String(label.clone()));
@@ -903,14 +928,39 @@ pub fn run_tabs(args: &TabsArgs) -> io::Result<i32> {
 
 pub fn run_sparkline(args: &SparklineArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new("sparkline");
-    // Preserve the direction in the shared component document.
-    if let Some(direction) = &args.direction {
-        spec.props.insert("direction".into(), Value::String(direction.clone()));
+    // Preserve native Sparkline options in the shared component document.
+    for (key, value) in [
+        ("direction", &args.direction),
+        ("bar_set", &args.bar_set),
+        ("absent_symbol", &args.absent_symbol),
+        ("absent_color", &args.absent_color),
+    ] {
+        if let Some(value) = value {
+            spec.props.insert(key.into(), Value::String(value.clone()));
+        }
     }
-    spec.props.insert(
-        "data".into(),
-        Value::Array(args.data.iter().copied().map(Value::from).collect()),
-    );
+
+    // Ratatui treats None as an absent sample, which is distinct from numeric zero.
+    let data = if args.samples.is_empty() {
+        args.data.iter().copied().map(Value::from).collect()
+    } else {
+        args.samples
+            .iter()
+            .map(|sample| {
+                let normalized = sample.trim().to_ascii_lowercase();
+                if matches!(normalized.as_str(), "null" | "none") {
+                    return Ok(Value::Null);
+                }
+                sample
+                    .parse::<u64>()
+                    .map(Value::from)
+                    .map_err(|_| invalid(format!(
+                        "invalid --sample {sample:?}; expected an unsigned integer or null"
+                    )))
+            })
+            .collect::<io::Result<Vec<_>>>()?
+    };
+    spec.props.insert("data".into(), Value::Array(data));
     if let Some(max) = args.max {
         spec.props.insert("max".into(), Value::from(max));
     }

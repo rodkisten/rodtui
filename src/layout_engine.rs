@@ -15,7 +15,7 @@ use ratatui::{
     buffer::Buffer,
     layout::{Alignment, Constraint, Direction, Flex, Layout, Rect},
     style::{Color, Modifier, Style},
-    symbols::Marker,
+    symbols::{bar, Marker},
     text::{Line, Span},
     widgets::{
         calendar::{CalendarEventStore, Monthly},
@@ -841,7 +841,7 @@ pub fn render_component(
         }
         "gauge" => render_gauge(frame, inner, node, &resolved, rt, support),
         "line_gauge" => render_line_gauge(frame, inner, node, &resolved, rt, support),
-        "sparkline" => render_sparkline(frame, inner, node, &resolved, rt),
+        "sparkline" => render_sparkline(frame, inner, node, &resolved, rt, support),
         "bar_chart" => render_bar_chart(frame, inner, node, &resolved),
         "chart" => render_chart(frame, inner, node, &resolved),
         "calendar" => render_calendar(frame, inner, node, &resolved),
@@ -1326,11 +1326,20 @@ fn render_line_gauge(
     let unfilled = widget_color(node, "unfilled_color", resolved, support)
         .map_or_else(Style::default, |color| Style::default().fg(color));
     frame.render_widget(
-        LineGauge::default()
-            .ratio(ratio)
-            .label(label)
-            .filled_style(line_style)
-            .unfilled_style(unfilled),
+        {
+            let mut widget = LineGauge::default()
+                .ratio(ratio)
+                .label(label)
+                .filled_style(line_style)
+                .unfilled_style(unfilled);
+            if let Some(symbol) = node.props.get("filled_symbol").and_then(Value::as_str) {
+                widget = widget.filled_symbol(symbol);
+            }
+            if let Some(symbol) = node.props.get("unfilled_symbol").and_then(Value::as_str) {
+                widget = widget.unfilled_symbol(symbol);
+            }
+            widget
+        },
         area,
     );
 }
@@ -1390,23 +1399,38 @@ fn render_sparkline(
     node: &ComponentSpec,
     resolved: &ResolvedStyle,
     rt: &UiRuntimeState,
+    support: ColorSupport,
 ) {
-    let data: Vec<u64> = if let Some(Value::String(s)) = node.props.get("data") {
+    let data: Vec<Option<u64>> = if let Some(Value::String(s)) = node.props.get("data") {
         resolve_state_ref(s, rt)
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_u64).collect())
+            .map(|values| values.iter().map(Value::as_u64).collect())
             .unwrap_or_default()
     } else {
         node.props
             .get("data")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_u64).collect())
+            .map(|values| values.iter().map(Value::as_u64).collect())
             .unwrap_or_default()
     };
-    // Let Ratatui own sample placement, including clipping at the viewport edge.
-    let mut widget = Sparkline::default().data(&data).style(resolved.style);
+
+    // Ratatui distinguishes an absent sample (None) from the number zero.
+    let mut widget = Sparkline::default().data(data).style(resolved.style);
     if node.props.get("direction").and_then(Value::as_str) == Some("right-to-left") {
         widget = widget.direction(ratatui::widgets::RenderDirection::RightToLeft);
+    }
+    if let Some(set) = node.props.get("bar_set").and_then(Value::as_str) {
+        widget = match set {
+            "three-levels" => widget.bar_set(bar::THREE_LEVELS),
+            "nine-levels" => widget.bar_set(bar::NINE_LEVELS),
+            _ => widget,
+        };
+    }
+    if let Some(symbol) = node.props.get("absent_symbol").and_then(Value::as_str) {
+        widget = widget.absent_value_symbol(symbol.to_owned());
+    }
+    if let Some(color) = widget_color(node, "absent_color", resolved, support) {
+        widget = widget.absent_value_style(Style::default().fg(color));
     }
     if let Some(max) = node.props.get("max").and_then(Value::as_u64) {
         widget = widget.max(max);

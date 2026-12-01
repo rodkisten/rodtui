@@ -8,6 +8,8 @@ Pinned dependency: Ratatui 0.30.0. Functional parity is a goal, not a completed 
 | Native Flex modes | CLI and IR exposed; user exercised layout |
 | Responsive grid, auto rows, cross-axis alignment, intrinsic sizing, weighted flex | Rodtui extensions; user exercised initial examples |
 | Horizontal wrapping and cell aspect ratio | Implemented; corrected compilation error; revalidation pending |
+| Sparkline | Direction, max, native three/nine-level sets, absent samples/symbol/style exposed; per-bar styles and custom Set pending |
+| LineGauge | Ratio, filled/unfilled styles and symbols exposed; label styling audit pending |
 | Widget options, styles, text spans, stateful rendering, buffers, backend capabilities | Detailed per-option inventory pending |
 
 Next: audit the pinned API against CLI, JSON, YAML and SDK, recording missing options and test evidence. Layout extensions are not native Ratatui features. See [roadmap](../ROADMAP.md).

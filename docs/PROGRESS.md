@@ -223,3 +223,7 @@ User screenshot confirmed release build, installation, fractional gauges, tab de
 ## Native widget parity · Sparkline direction
 
 User confirmed the 8f2307c release build, colors, tabs and ratio emission. Mise shim shadowing was diagnosed; absolute installed binary works. Added Sparkline direction to CLI and shared IR using native rendering. Compilation pending; upstream documentation endpoint unavailable during this block. Custom sets and missing samples deferred until pinned API verification.
+
+## 2026-11-30 · Sparkline gaps and LineGauge symbols
+
+User validation confirmed the release build and right-to-left Sparkline rendering from commit 7afaf56. This block adds native Sparkline absent samples, absent symbol/style, three-level and nine-level bar sets, plus native LineGauge filled/unfilled symbols. The CLI keeps the existing numeric `--data` surface and adds repeatable `--sample VALUE|null` for nullable data. Ratatui remains responsible for rendering. Compilation and visual verification of this block are pending.
