@@ -363,7 +363,6 @@ fn color_to_sgr(color: Color, fg: bool) -> Option<String> {
     }
 }
 
-/// Compute a conservative intrinsic height in terminal rows for inline viewports.
 // Keep overflow policy shared by measurement and the native Paragraph renderer.
 fn text_wrap_enabled(node: &ComponentSpec, resolved: &ResolvedStyle) -> bool {
     if matches!(node.layout.overflow, Some(OverflowMode::Clip | OverflowMode::Ellipsis)) {
@@ -389,6 +388,7 @@ fn text_intrinsic_rows(text: &str, width: u16, wrap: bool) -> u16 {
     u16::try_from(rows).unwrap_or(u16::MAX).max(1)
 }
 
+/// Compute a conservative intrinsic height in terminal rows for inline viewports.
 pub(crate) fn intrinsic_height(node: &ComponentSpec, width: u16) -> u16 {
     if let Some(SizeConstraint::Fixed(h)) = node.layout.height {
         return h.max(1);
@@ -1050,6 +1050,11 @@ fn render_linear(
                     child.layout.height.as_ref()
                 });
         let constraint = match explicit {
+            Some(SizeConstraint::Auto) => Constraint::Length(if direction == Direction::Horizontal {
+                intrinsic_width(child, available)
+            } else {
+                intrinsic_height(child, area.width)
+            }),
             Some(c) => c.to_ratatui(available),
             None if direction == Direction::Vertical && is_intrinsically_sized(child) => {
                 Constraint::Length(intrinsic_height(child, area.width))
@@ -2192,6 +2197,39 @@ fn truncate_to_width(text: &str, max_width: usize) -> String {
     out
 }
 
+/// Measure the natural width of static text and nested linear containers.
+fn intrinsic_width(node: &ComponentSpec, available: u16) -> u16 {
+    if let Some(SizeConstraint::Fixed(width)) = node.layout.width {
+        return width.min(available);
+    }
+    // Resolve the same style used by rendering; borrow the tree rather than cloning it.
+    let Ok(style) = ResolvedStyle::resolve(&node.style, Style::default(), ThemeName::Default, ColorSupport::TrueColor) else {
+        return available;
+    };
+    let (_, right, _, left) = node.layout.padding.unwrap_or(style.padding).edges();
+    let (_, mr, _, ml) = node.layout.margin.unwrap_or(style.margin).edges();
+    let borders = if style.border == BorderStyleKind::None { 0 } else {
+        u16::from(style.borders.intersects(Borders::LEFT)) + u16::from(style.borders.intersects(Borders::RIGHT))
+    };
+    let chrome = left.saturating_add(right).saturating_add(ml).saturating_add(mr).saturating_add(borders);
+    let inner = available.saturating_sub(chrome);
+    let content = match node.kind.as_str() {
+        "text" => {
+            let text = prop_str(node, "content").or_else(|| prop_str(node, "text")).unwrap_or_default();
+            // Ratatui Text measures display cells, not UTF-8 bytes.
+            u16::try_from(ratatui::text::Text::from(text).width()).unwrap_or(u16::MAX)
+        }
+        "row" => {
+            let gap = style.gap_override.or(node.layout.gap).unwrap_or(0);
+            let count = u16::try_from(node.children.len().saturating_sub(1)).unwrap_or(u16::MAX);
+            node.children.iter().fold(gap.saturating_mul(count), |sum, child| sum.saturating_add(intrinsic_width(child, inner)))
+        }
+        "column" | "stack" => node.children.iter().map(|child| intrinsic_width(child, inner)).max().unwrap_or(0),
+        _ => inner,
+    };
+    content.saturating_add(chrome).max(node.layout.min_width.unwrap_or(0)).min(node.layout.max_width.unwrap_or(available)).min(available)
+}
+
 /// Use native Ratatui constraints and Flex to place a child on the cross axis.
 fn cross_rect(area: Rect, child: &ComponentSpec, direction: Direction, parent: Option<crate::ir::CrossAlign>) -> Rect {
     use crate::ir::CrossAlign;
@@ -2202,7 +2240,7 @@ fn cross_rect(area: Rect, child: &ComponentSpec, direction: Direction, parent: O
     } else {
         (Direction::Horizontal, area.width, child.layout.width.as_ref(), child.layout.min_width, child.layout.max_width)
     };
-    let natural = if axis == Direction::Vertical { intrinsic_height(child, area.width) } else { available };
+    let natural = if axis == Direction::Vertical { intrinsic_height(child, area.width) } else { intrinsic_width(child, available) };
     let constraint = explicit.filter(|size| !matches!(size, SizeConstraint::Auto)).map_or(Constraint::Length(natural), |size| size.to_ratatui(available));
     let measured = Layout::default().direction(axis).flex(ratatui::layout::Flex::Start).constraints([constraint]).split(area)[0];
     let size = if axis == Direction::Vertical { measured.height } else { measured.width };
@@ -2216,6 +2254,17 @@ mod tests {
     use super::*;
     use crate::ir::LayoutProps;
     use crate::style::StyleProps;
+
+    #[test]
+    fn intrinsic_width_measures_unicode_and_bounds() {
+        let mut node = ComponentSpec::new("text").with_prop("content", Value::from("界界"));
+        assert_eq!(intrinsic_width(&node, 20), 4);
+        assert_eq!(intrinsic_width(&node, 2), 2);
+        node.layout.min_width = Some(8);
+        assert_eq!(intrinsic_width(&node, 20), 8);
+        node.layout.max_width = Some(9);
+        assert_eq!(intrinsic_width(&node, 6), 6);
+    }
 
     #[test]
     fn text_measurement_respects_overflow_and_saturates() {
