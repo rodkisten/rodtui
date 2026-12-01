@@ -211,3 +211,7 @@ component vertical slice.
 Implemented: native constraints and Flex, responsive grid and auto rows, text overflow, cross-axis alignment, independent gaps, initial intrinsic sizing, weighted grow/shrink/basis, horizontal wrapping and cell aspect ratios. User visually validated alignment, intrinsic sizing and weighted flex. The wrapping commit initially failed compilation (E0609); the validation was moved to LayoutProps in 7e57e77. Rebuild and visual confirmation remain pending. Do not merge before green checks. Layout maintenance only: vertical wrap, auto wrapped height, parent sizes, grapheme handling and complex intrinsic sizing are deferred unless needed to fix a real defect.
 
 Next: [post-layout roadmap](ROADMAP.md). No new compilation performed in this documentation block.
+
+## 2026-11-30 · Native widget options, first slice
+
+Gauge and LineGauge now accept fractional ratio; Gauge supports native Unicode rendering. Tabs accepts native divider and left/right padding. Shared IR retains options. TachyonFX selected for future motion work. Compilation and kitchen sink verification pending. Sparkline and independent styles remain next.

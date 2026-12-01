@@ -1280,7 +1280,8 @@ fn render_gauge(
     };
     frame.render_widget(
         Gauge::default()
-            .percent(pct)
+            .ratio(resolve_gauge_ratio(node, rt))
+            .use_unicode(node.props.get("use_unicode").and_then(Value::as_bool).unwrap_or(false))
             .label(label)
             .gauge_style(gauge_style),
         area,
@@ -1296,7 +1297,7 @@ fn render_line_gauge(
     support: ColorSupport,
 ) {
     let pct = resolve_gauge_percent(node, rt);
-    let ratio = f64::from(pct) / 100.0;
+    let ratio = resolve_gauge_ratio(node, rt);
     let label = resolve_prop_text(node, "label", rt)
         .filter(|label| !label.is_empty())
         .map_or_else(|| format!("{pct}%"), |label| format!("{label} · {pct}%"));
@@ -1331,7 +1332,22 @@ fn render_plain_gauge(frame: &mut Frame<'_>, area: Rect, pct: u16, label: &str) 
     frame.render_widget(Paragraph::new(text), area);
 }
 
+/// Preserve fractional progress for native gauges while keeping the integer label.
+fn resolve_gauge_ratio(node: &ComponentSpec, rt: &UiRuntimeState) -> f64 {
+    if node.state.bind.is_none() {
+        if let Some(ratio) = node.props.get("ratio").and_then(Value::as_f64) {
+            return ratio.clamp(0.0, 1.0);
+        }
+    }
+    f64::from(resolve_gauge_percent(node, rt)) / 100.0
+}
+
 fn resolve_gauge_percent(node: &ComponentSpec, rt: &UiRuntimeState) -> u16 {
+    if node.state.bind.is_none() {
+        if let Some(ratio) = node.props.get("ratio").and_then(Value::as_f64) {
+            return (ratio.clamp(0.0, 1.0) * 100.0).round() as u16;
+        }
+    }
     if let Some(bind) = &node.state.bind {
         if let Some(v) = resolve_state_ref(bind, rt).and_then(Value::as_u64) {
             return (v.min(100)) as u16;
@@ -1962,13 +1978,16 @@ fn render_tabs(
         .fg(resolved.theme.selected_fg)
         .bg(resolved.theme.selected_bg)
         .add_modifier(Modifier::BOLD);
-    frame.render_widget(
-        Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>())
-            .select(active)
-            .style(resolved.style)
-            .highlight_style(highlight),
-        area,
-    );
+    // Owned strings let the native widget retain optional decorations until rendering.
+    let mut widget = Tabs::new(titles.iter().map(String::as_str).collect::<Vec<_>>())
+        .select(active)
+        .style(resolved.style)
+        .highlight_style(highlight);
+    if let Some(divider) = prop_str(node, "divider") { widget = widget.divider(divider); }
+    if node.props.contains_key("padding_left") || node.props.contains_key("padding_right") {
+        widget = widget.padding(prop_str(node, "padding_left").unwrap_or_else(|| " ".into()), prop_str(node, "padding_right").unwrap_or_else(|| " ".into()));
+    }
+    frame.render_widget(widget, area);
 }
 
 fn render_radio(

@@ -17,3 +17,7 @@ Implemented: native constraints and Flex, responsive grid and auto rows, text ov
 7. **Distribution and hardening**: verify CI, installer, release artifacts, portability and terminal restoration.
 
 Each milestone must include JSON/YAML parity, educational English Rust comments, actionable diagnostics, kitchen sinks, tests and progress updates. Existing implementations must be audited before adding duplicates. No percentage of Ratatui parity is claimed yet.
+
+## Motion dependency decision
+
+TachyonFX is the selected animation library, subject to compatibility with pinned Ratatui and MSRV. Integrate in the motion milestone, not in widget parity.

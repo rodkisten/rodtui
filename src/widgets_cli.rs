@@ -250,6 +250,12 @@ pub struct SeparatorArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct GaugeArgs {
+    /// Fractional progress between zero and one.
+    #[arg(long, conflicts_with = "value")]
+    pub ratio: Option<f64>,
+    /// Use native fractional Unicode blocks.
+    #[arg(long)]
+    pub use_unicode: bool,
     /// Percentage value from 0 to 100.
     #[arg(long, default_value_t = 0)]
     pub value: u16,
@@ -291,6 +297,15 @@ pub struct ListWidgetArgs {
 
 #[derive(Debug, Clone, Args)]
 pub struct TabsArgs {
+    /// Custom native tab separator.
+    #[arg(long)]
+    pub divider: Option<String>,
+    /// Text before each tab title.
+    #[arg(long)]
+    pub padding_left: Option<String>,
+    /// Text after each tab title.
+    #[arg(long)]
+    pub padding_right: Option<String>,
     /// Tab titles.
     #[arg(value_name = "TITLE")]
     pub titles: Vec<String>,
@@ -807,6 +822,12 @@ pub fn run_separator(args: &SeparatorArgs) -> io::Result<i32> {
 
 pub fn run_gauge(kind: &str, args: &GaugeArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new(kind);
+    // Reject invalid fractions before passing them to Ratatui, which requires 0..=1.
+    if let Some(ratio) = args.ratio {
+        if !(0.0..=1.0).contains(&ratio) { return Err(invalid("--ratio must be between 0 and 1")); }
+        spec.props.insert("ratio".into(), json!(ratio));
+    }
+    if args.use_unicode { spec.props.insert("use_unicode".into(), Value::Bool(true)); }
     spec.props
         .insert("value".into(), Value::Number(args.value.into()));
     if let Some(label) = &args.label {
@@ -842,6 +863,10 @@ pub fn run_list(args: &ListWidgetArgs) -> io::Result<i32> {
 
 pub fn run_tabs(args: &TabsArgs) -> io::Result<i32> {
     let mut spec = ComponentSpec::new("tabs");
+    // Keep optional strings in the shared IR so emitted documents retain them.
+    for (key, value) in [("divider", &args.divider), ("padding_left", &args.padding_left), ("padding_right", &args.padding_right)] {
+        if let Some(value) = value { spec.props.insert(key.into(), Value::String(value.clone())); }
+    }
     spec.props.insert(
         "titles".into(),
         Value::Array(args.titles.iter().cloned().map(Value::String).collect()),
