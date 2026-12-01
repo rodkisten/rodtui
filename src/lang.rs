@@ -68,6 +68,7 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
             .ok_or_else(|| io::Error::other("Could not lower syntax tree"))?;
         diagnostics.extend(rodlang::semantic::analyze(&program));
         diagnostics.extend(rodlang::dependency::cycles(&program));
+        diagnostics.extend(rodlang::types::analyze(&program));
         diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
     }
     let status = i32::from(tree.root_node().has_error() || diagnostics.iter().any(|d| d.severity == diagnostic::Severity::Error));
