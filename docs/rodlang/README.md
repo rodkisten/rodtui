@@ -229,3 +229,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Native sum, avg, count, take, skip, reverse; shared arity registry and static checks; unit tests authored.
 - [ ] Validate accumulated parser and Rust changes; group_by, summarize, sorting, lambdas and streaming remain pending.
 - Empty sum is 0, empty avg is null; negative pagination rejected, integer overflow reported, mixed numeric sums use existing arithmetic promotion.
+
+### Organizer — 2026-12-01
+
+- [x] Native sort_by, unique_by, group_by, count_by; keys evaluated once per record, stable ascending sort, first-occurrence deduplication, sorted groups with key/items or key/count records. Static arity and input checks; regression tests authored.
+- [ ] Build/test/Clippy, float and compound keys, descending option, min/max, summarize and streaming. Current count_by materializes groups; optimize to counters later.
+- Key ordering: null, bool, int, string; unsupported keys fail explicitly. Previous Orb runner validation failed HTTP 400.
