@@ -24,11 +24,18 @@ pub fn analyze(program: &Program) -> Vec<Diagnostic> {
     }
     // A segunda passagem resolve referências sem executar expressões.
     for declaration in &program.declarations {
+        if let Some(function) = &declaration.function {
+            // Parâmetros pertencem ao escopo local; funções podem chamar outras funções.
+            let locals: Vec<&str> = function.parameters.iter().map(|p| p.name.as_str()).collect();
+            if let Some(expression) = &function.result {
+                resolve(expression, &symbols, Some(&locals), &mut diagnostics);
+            }
+        }
         if let Some(expression) = &declaration.expression {
-            resolve(expression, &symbols, &mut diagnostics);
+            resolve(expression, &symbols, None, &mut diagnostics);
         }
         for binding in &declaration.bindings {
-            resolve(&binding.expression, &symbols, &mut diagnostics);
+            resolve(&binding.expression, &symbols, None, &mut diagnostics);
         }
     }
     diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
@@ -52,9 +59,17 @@ fn register<'a>(
     }
 }
 
-fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, diagnostics: &mut Vec<Diagnostic>) {
+fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, locals: Option<&[&str]>, diagnostics: &mut Vec<Diagnostic>) {
     match &expression.kind {
-        ExpressionKind::Reference(name) => {
+        ExpressionKind::Identifier(name) | ExpressionKind::Reference(name) if locals.is_some() => {
+            let candidates = locals.unwrap_or_default();
+            if !candidates.contains(&name.as_str()) {
+                diagnostics.push(Diagnostic { code: "E0205".into(), severity: Severity::Error,
+                    message: format!("Unknown local {name}"), span: expression.span,
+                    suggestion: suggest(name, candidates).map(|candidate| format!("Did you mean {candidate}?")) });
+            }
+        }
+        ExpressionKind::Reference(name) | ExpressionKind::Identifier(name) => {
             if !matches!(symbols.get(name.as_str()), Some(DeclarationKind::State | DeclarationKind::Derive)) {
                 let candidates: Vec<_> = symbols.iter().filter_map(|(&name, kind)| {
                     matches!(kind, DeclarationKind::State | DeclarationKind::Derive).then_some(name)
@@ -71,11 +86,11 @@ fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, d
             if symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
                 diagnostics.push(Diagnostic { code: "E0204".into(), severity: Severity::Error, message: format!("Unknown function {name}"), span: expression.span, suggestion: None });
             }
-            for arg in arguments { resolve(arg, symbols, diagnostics); }
+            for arg in arguments { resolve(arg, symbols, locals, diagnostics); }
         }
         ExpressionKind::Binary { left, right, .. } => {
-            resolve(left, symbols, diagnostics);
-            resolve(right, symbols, diagnostics);
+            resolve(left, symbols, locals, diagnostics);
+            resolve(right, symbols, locals, diagnostics);
         }
         _ => {}
     }
@@ -85,6 +100,15 @@ fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, d
 mod tests {
     use super::*;
     use crate::parser::RodParser;
+
+    #[test]
+    fn rejects_global_capture_and_unknown_local() {
+        let source = "#state { count = 1 }\nfn f(amount: int) -> int { return amuont + $count }";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = Program::lower(&tree, source).unwrap();
+        let errors = analyze(&program);
+        assert_eq!(errors.iter().filter(|d| d.code == "E0205").count(), 2);
+    }
 
     #[test]
     fn resolves_state_and_reports_typo() {
