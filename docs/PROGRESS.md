@@ -231,3 +231,10 @@ User validation confirmed the release build and right-to-left Sparkline renderin
 ## 2026-11-30 · Sparkline CSV samples
 
 User validation confirmed native absent samples and LineGauge symbols from commit 76d9406. The preferred nullable-series CLI is now `--samples 1,3,null,0,7`, using Clap's comma delimiter. The singular `--sample` remains a visible alias and may still be repeated, so existing scripts keep working. The older numeric-only `--data` contract is unchanged.
+
+
+## 2026-12-01 · Sparkline CSV validation
+
+Validated on a real mobile SSH terminal after commit de80300. The full local update script completed successfully: tests passed, `cargo check` passed, the release profile compiled, and the binary was installed to `~/.local/bin/rodtui`. The Sparkline kitchen sink rendered nullable samples distinctly, including the configured absent symbol/color, native bar set, right-to-left direction, and the LineGauge symbol customization. NDJSON emission preserved `null`, `bar_set`, and `absent_symbol`.
+
+The preferred nullable series syntax remains `--samples 1,3,null,0,7,4`; the singular `--sample` alias is retained for compatibility.
