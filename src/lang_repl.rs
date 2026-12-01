@@ -1,5 +1,5 @@
 //! Interface interativa; a store continua independente do terminal.
-use reedline::{DefaultPrompt, DefaultPromptSegment, Reedline, Signal, FileBackedHistory, DefaultCompleter, ColumnarMenu, ReedlineMenu, MenuBuilder, default_emacs_keybindings, Emacs, KeyCode, KeyModifiers, ReedlineEvent};
+use reedline::{DefaultPrompt, DefaultPromptSegment, Reedline, Signal, FileBackedHistory, Completer, Suggestion, Span, ColumnarMenu, ReedlineMenu, MenuBuilder, default_emacs_keybindings, Emacs, KeyCode, KeyModifiers, ReedlineEvent};
 use rodlang::{ast::Program, eval::Value, parser::RodParser, reactive::Store};
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -139,6 +139,25 @@ fn completions(store: Option<&Store>) -> Vec<String> {
     words
 }
 
+// O Reedline recebe sugestões com intervalos de bytes explícitos.
+// Substituímos apenas o argumento atual, preservando o comando.
+struct ContextCompleter {
+    words: Vec<String>,
+}
+
+impl Completer for ContextCompleter {
+    fn complete(&mut self, line: &str, pos: usize) -> Vec<Suggestion> {
+        let Some(before) = line.get(..pos) else { return Vec::new(); };
+        self.words.iter().filter(|word| word.starts_with(before))
+            .map(|word| Suggestion {
+                value: word.clone(),
+                span: Span::new(0, pos),
+                append_whitespace: true,
+                ..Suggestion::default()
+            }).collect()
+    }
+}
+
 pub fn run(file: Option<&str>) -> io::Result<i32> {
     let mut store = file.map(load).transpose().map_err(io::Error::other)?;
     let mut watches = BTreeSet::new();
@@ -164,7 +183,7 @@ pub fn run(file: Option<&str>) -> io::Result<i32> {
     eprintln!("🎪 RodLang REPL\n   :help  Commands\n   :state Values\n   :quit  Exit");
     loop {
         // O completer possui suas próprias strings; não mantém empréstimos da store.
-        editor = editor.with_completer(Box::new(DefaultCompleter::new_with_wordlen(completions(store.as_ref()), 1)));
+        editor = editor.with_completer(Box::new(ContextCompleter { words: completions(store.as_ref()) }));
         match editor.read_line(&prompt).map_err(io::Error::other)? {
             Signal::Success(line) => {
                 if matches!(line.trim(), ":quit" | ":exit") { break; }
@@ -188,6 +207,14 @@ mod tests {
     #[test]
     fn suggests_misspelled_commands() {
         assert_eq!(suggestion(":tate", completions(None)).as_deref(), Some(":state"));
+    }
+
+    #[test]
+    fn completes_after_command_space() {
+        let mut completer = ContextCompleter { words: vec![":get price".into(), ":get total".into(), ":state".into()] };
+        let results = completer.complete(":get ", 5);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].value, ":get price");
     }
 
     #[test]
