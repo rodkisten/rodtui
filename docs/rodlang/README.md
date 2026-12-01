@@ -270,3 +270,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Shared decoder-independent streaming driver, CSV/TSV/text input, lazy header initialization, CLI flags and regression tests authored.
 - [ ] Compile/test/Clippy, CSV logical record byte cap, multiline/duplicate-header tests, streaming output codecs and benchmarks.
+
+### Living Circus I — 2026-12-01
+
+- [x] Atomic set_many with selective topological propagation, rollback and tests authored.
+- [x] Synchronous resource event bridge, bounded history, generation invalidation and test authored.
+- [ ] Compile/test/Clippy; connect CLI streaming producer, async scheduler, byte budgets, resource grammar and Ratatui bindings.
