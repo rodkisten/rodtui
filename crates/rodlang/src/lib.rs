@@ -17,3 +17,5 @@ pub mod eval;
 pub mod reactive;
 
 pub mod function;
+
+pub mod codec;
