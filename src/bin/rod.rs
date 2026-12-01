@@ -14,12 +14,14 @@ struct Args {
     output: String,
     #[arg(short, long)]
     compact: bool,
+    #[arg(short, long)]
+    stream: bool,
 }
 
 fn main() -> std::process::ExitCode {
     // Clap valida os argumentos antes de abrir arquivos ou ler stdin.
     let args = Args::parse();
-    match query::query(&args.expression, args.file.as_deref(), &args.input, &args.output, args.compact) {
+    match query::query(&args.expression, args.file.as_deref(), &args.input, &args.output, args.compact, args.stream) {
         Ok(status) => std::process::ExitCode::from(status as u8),
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::ExitCode::SUCCESS,
         Err(error) => {
