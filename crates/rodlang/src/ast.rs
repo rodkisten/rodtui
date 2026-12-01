@@ -22,7 +22,23 @@ pub struct Declaration {
     pub exported: bool,
     pub expression: Option<Expression>,
     pub bindings: Vec<StateBinding>,
+    pub function: Option<FunctionBody>,
     pub span: Span,
+}
+
+/// A assinatura possui strings próprias; nenhum empréstimo da CST sobrevive.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Parameter {
+    pub name: String,
+    pub type_name: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FunctionBody {
+    pub parameters: Vec<Parameter>,
+    pub return_type: Option<String>,
+    pub result: Option<Expression>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,7 +128,38 @@ fn lower_declaration(node: Node<'_>, source: &str) -> Option<Declaration> {
             });
         }
     }
-    Some(Declaration { kind, name, exported, span, expression, bindings })
+    let function = if kind == DeclarationKind::Function {
+        let mut parameters = Vec::new();
+        let mut return_type = None;
+        let mut result = None;
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            match child.kind() {
+                "parameters" => {
+                    let mut cursor = child.walk();
+                    for param in child.named_children(&mut cursor).filter(|n| n.kind() == "parameter") {
+                        parameters.push(Parameter {
+                            name: param.child_by_field_name("name")?.utf8_text(source.as_bytes()).ok()?.to_owned(),
+                            type_name: param.child_by_field_name("type")?.utf8_text(source.as_bytes()).ok()?.to_owned(),
+                            span: Span { start: param.start_byte(), end: param.end_byte() },
+                        });
+                    }
+                }
+                "identifier" if Some(child) != name_node => {
+                    return_type = Some(child.utf8_text(source.as_bytes()).ok()?.to_owned());
+                }
+                "function_body" => {
+                    let mut cursor = child.walk();
+                    if let Some(value) = child.named_children(&mut cursor).find(|n| n.kind() != "comment") {
+                        result = Some(Expression::lower(value, source)?);
+                    };
+                }
+                _ => {}
+            }
+        }
+        Some(FunctionBody { parameters, return_type, result })
+    } else { None };
+    Some(Declaration { kind, name, exported, span, expression, bindings, function })
 }
 
 #[cfg(test)]
@@ -128,6 +175,10 @@ mod tests {
         assert_eq!(program.declarations[0].kind, DeclarationKind::Function);
         assert_eq!(program.declarations[0].name.as_deref(), Some("sum"));
         assert!(program.declarations[0].exported);
+        let function = program.declarations[0].function.as_ref().unwrap();
+        assert_eq!(function.parameters.len(), 2);
+        assert_eq!(function.return_type.as_deref(), Some("int"));
+        assert!(function.result.is_some());
     }
 
     #[test]
