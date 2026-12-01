@@ -12,3 +12,4 @@ pub mod ast;
 pub mod expression;
 pub mod semantic;
 pub mod dependency;
+pub mod types;
