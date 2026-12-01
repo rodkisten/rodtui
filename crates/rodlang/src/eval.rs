@@ -73,6 +73,13 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
             .map(Value::String).map_err(|_| EvalError::InvalidString),
         ExpressionKind::Identifier(name) | ExpressionKind::Reference(name) =>
             values.get(name).cloned().ok_or_else(|| EvalError::UnknownReference(name.clone())),
+        ExpressionKind::RecordField(field) => {
+            // A chave interna não pode ser escrita como identificador RodLang.
+            match values.get("@record") {
+                Some(Value::Object(record)) => record.get(field).cloned().ok_or(EvalError::InvalidOperands),
+                _ => Err(EvalError::InvalidCall("Field shorthand requires a record context".into())),
+            }
+        }
         ExpressionKind::Array(items) => items.iter().map(|item| evaluate_in(item, values, program, depth + 1)).collect::<Result<Vec<_>, _>>().map(Value::Array),
         ExpressionKind::Object(pairs) => {
             let mut object = BTreeMap::new();
@@ -94,6 +101,32 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
             _ => Err(EvalError::InvalidOperands),
         },
         ExpressionKind::Call { name, arguments } => {
+            if matches!(name.as_str(), "filter" | "map") {
+                let [input, body] = arguments.as_slice() else {
+                    return Err(EvalError::InvalidCall(format!("{name} expects input and expression")));
+                };
+                let Value::Array(items) = evaluate_in(input, values, program, depth + 1)? else {
+                    return Err(EvalError::InvalidOperands);
+                };
+                // Uma cópia do ambiente por operação, não por registro.
+                // O contexto interno é substituído a cada iteração.
+                let mut scope = values.clone();
+                let mut output = Vec::with_capacity(items.len());
+                for item in items {
+                    scope.insert("@record".into(), item);
+                    let result = evaluate_in(body, &scope, program, depth + 1)?;
+                    if name == "map" {
+                        output.push(result);
+                    } else {
+                        match result {
+                            Value::Bool(true) => output.push(scope.remove("@record").ok_or(EvalError::InvalidOperands)?),
+                            Value::Bool(false) => {}
+                            _ => return Err(EvalError::InvalidOperands),
+                        }
+                    }
+                }
+                return Ok(Value::Array(output));
+            }
             let args = arguments.iter().map(|arg| evaluate_in(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
             if matches!(name.as_str(), "jq" | "jq_all") {
                 return crate::query::call(name, &args).map_err(EvalError::InvalidCall);
@@ -240,6 +273,14 @@ mod tests {
         let tree = RodParser::new().unwrap().parse(source).unwrap();
         let values = evaluate_globals(&Program::lower(&tree, source).unwrap()).unwrap();
         assert_eq!(values["total"], Value::Int(42));
+    }
+
+    #[test]
+    fn native_collection_operators() {
+        let source = "#state { minimum = 2 }\n#derive names = [{name: \"A\", count: 1}, {name: \"B\", count: 3}] |> filter(.count >= $minimum) |> map(.name)";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let values = evaluate_globals(&Program::lower(&tree, source).unwrap()).unwrap();
+        assert_eq!(values["names"], Value::Array(vec![Value::String("B".into())]));
     }
 
     #[test]
