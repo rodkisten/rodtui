@@ -1,5 +1,5 @@
 //! Inferência estática para expressões globais da fase Genesis.
-use crate::{ast::Program, diagnostic::{Diagnostic, Severity}, expression::{Expression, ExpressionKind}};
+use crate::{ast::{Program, FunctionBody}, diagnostic::{Diagnostic, Severity}, expression::{Expression, ExpressionKind}};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +15,7 @@ pub enum Type {
 /// A inferência usa um mapa de tipos conhecidos. Unknown representa
 /// uma dependência ainda não resolvida, evitando erros em cascata.
 pub fn analyze(program: &Program) -> Vec<Diagnostic> {
+    let functions: BTreeMap<_, _> = program.declarations.iter().filter_map(|d| Some((d.name.as_deref()?, d.function.as_ref()?))).collect();
     let mut expressions = BTreeMap::new();
     for declaration in &program.declarations {
         if let (Some(name), Some(expression)) = (&declaration.name, &declaration.expression) {
@@ -30,7 +31,7 @@ pub fn analyze(program: &Program) -> Vec<Diagnostic> {
     for _ in 0..expressions.len() {
         let mut changed = false;
         for (&name, expression) in &expressions {
-            let inferred = infer(expression, &types, &mut Vec::new());
+            let inferred = infer(expression, &types, &functions, &mut Vec::new());
             if inferred != Type::Unknown && types.insert(name, inferred) != Some(inferred) {
                 changed = true;
             }
@@ -39,29 +40,67 @@ pub fn analyze(program: &Program) -> Vec<Diagnostic> {
     }
     let mut diagnostics = Vec::new();
     for expression in expressions.values() {
-        infer(expression, &types, &mut diagnostics);
+        infer(expression, &types, &functions, &mut diagnostics);
+    }
+    // Cada função possui um mapa local independente dos símbolos globais.
+    for declaration in &program.declarations {
+        let Some(function) = &declaration.function else { continue; };
+        let mut locals = BTreeMap::new();
+        for parameter in &function.parameters {
+            let ty = named_type(&parameter.type_name);
+            if ty == Type::Unknown { report(&mut diagnostics, "E0302", format!("Unknown type {}", parameter.type_name), parameter.span); }
+            if locals.insert(parameter.name.as_str(), ty).is_some() {
+                report(&mut diagnostics, "E0303", format!("Duplicate parameter {}", parameter.name), parameter.span);
+            }
+        }
+        let actual = function.result.as_ref().map(|expr| infer(expr, &locals, &functions, &mut diagnostics)).unwrap_or(Type::Null);
+        if let Some(name) = &function.return_type {
+            let expected = named_type(name);
+            if expected == Type::Unknown { report(&mut diagnostics, "E0302", format!("Unknown return type {name}"), declaration.span); }
+            else if actual != Type::Unknown && actual != expected {
+                report(&mut diagnostics, "E0305", format!("Expected return {expected:?}, found {actual:?}"), function.result.as_ref().map_or(declaration.span, |e| e.span));
+            }
+        }
     }
     diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
     diagnostics
 }
 
-fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, diagnostics: &mut Vec<Diagnostic>) -> Type {
+fn named_type(name: &str) -> Type {
+    match name { "int" => Type::Int, "float" => Type::Float, "string" => Type::String, "bool" => Type::Bool, "null" => Type::Null, _ => Type::Unknown }
+}
+
+fn report(diagnostics: &mut Vec<Diagnostic>, code: &str, message: String, span: crate::syntax::Span) {
+    diagnostics.push(Diagnostic { code: code.into(), severity: Severity::Error, message, span, suggestion: None });
+}
+
+fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTreeMap<&str, &FunctionBody>, diagnostics: &mut Vec<Diagnostic>) -> Type {
     match &expression.kind {
         ExpressionKind::Integer(_) => Type::Int,
         ExpressionKind::Float(_) => Type::Float,
         ExpressionKind::StringLiteral(_) => Type::String,
         ExpressionKind::Boolean(_) => Type::Bool,
         ExpressionKind::Null => Type::Null,
-        ExpressionKind::Identifier(_) => Type::Unknown,
+        ExpressionKind::Identifier(name) => types.get(name.as_str()).copied().unwrap_or(Type::Unknown),
         ExpressionKind::Reference(name) => types.get(name.as_str()).copied().unwrap_or(Type::Unknown),
-        ExpressionKind::Call { arguments, .. } => {
-            for arg in arguments { infer(arg, types, diagnostics); }
-            Type::Unknown
+        ExpressionKind::Call { name, arguments } => {
+            let actual: Vec<_> = arguments.iter().map(|arg| infer(arg, types, functions, diagnostics)).collect();
+            let Some(signature) = functions.get(name.as_str()) else { return Type::Unknown; };
+            if arguments.len() != signature.parameters.len() {
+                report(diagnostics, "E0304", format!("{name} expects {} arguments, found {}", signature.parameters.len(), arguments.len()), expression.span);
+            }
+            for ((arg, actual), parameter) in arguments.iter().zip(actual).zip(&signature.parameters) {
+                let expected = named_type(&parameter.type_name);
+                if actual != Type::Unknown && expected != Type::Unknown && actual != expected {
+                    report(diagnostics, "E0306", format!("Argument {} expects {expected:?}, found {actual:?}", parameter.name), arg.span);
+                }
+            }
+            signature.return_type.as_deref().map(named_type).unwrap_or(Type::Unknown)
         }
         ExpressionKind::Binary { operator, left, right } => {
             // O empréstimo dos filhos evita clonar a AST durante a análise.
-            let lhs = infer(left, types, diagnostics);
-            let rhs = infer(right, types, diagnostics);
+            let lhs = infer(left, types, functions, diagnostics);
+            let rhs = infer(right, types, functions, diagnostics);
             match (lhs, rhs) {
                 (Type::Unknown, _) | (_, Type::Unknown) => Type::Unknown,
                 (Type::String, Type::String) if *operator == crate::expression::BinaryOperator::Add => Type::String,
@@ -90,6 +129,14 @@ mod tests {
     fn check(source: &str) -> Vec<Diagnostic> {
         let tree = RodParser::new().unwrap().parse(source).unwrap();
         analyze(&Program::lower(&tree, source).unwrap())
+    }
+
+    #[test]
+    fn checks_function_contracts() {
+        let errors = check("fn f(a: int) -> bool { return a }\n#derive x = f(\"bad\")\n#derive y = f()");
+        for code in ["E0304", "E0305", "E0306"] {
+            assert!(errors.iter().any(|d| d.code == code), "missing {code}");
+        }
     }
 
     #[test]
