@@ -20,6 +20,7 @@ pub enum ExpressionKind {
     Null,
     Identifier(String),
     Reference(String),
+    RecordField(String),
     Array(Vec<Expression>),
     Object(Vec<(String, Expression)>),
     Index { target: Box<Expression>, index: Box<Expression> },
@@ -101,6 +102,9 @@ fn lower(node: Node<'_>, source: &str, depth: usize) -> Option<Expression> {
             target: Box::new(lower(node.child_by_field_name("target")?, source, depth + 1)?),
             index: Box::new(lower(node.child_by_field_name("index")?, source, depth + 1)?),
         },
+        "record_expression" => ExpressionKind::RecordField(
+            node.child_by_field_name("member")?.utf8_text(source.as_bytes()).ok()?.to_owned()
+        ),
         "member_expression" => ExpressionKind::Member {
             target: Box::new(lower(node.child_by_field_name("target")?, source, depth + 1)?),
             member: node.child_by_field_name("member")?.utf8_text(source.as_bytes()).ok()?.to_owned(),
