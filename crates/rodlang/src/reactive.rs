@@ -32,6 +32,8 @@ impl Store {
         let mut states = BTreeSet::new();
         let mut derived = BTreeMap::new();
         for declaration in &program.declarations {
+        // Configuração de recursos não é estado global.
+        if declaration.kind == crate::ast::DeclarationKind::Resource { continue; }
             for binding in &declaration.bindings {
                 states.insert(binding.name.clone());
             }
