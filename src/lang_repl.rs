@@ -34,7 +34,7 @@ fn eval_expression(source: &str, store: Option<&Store>) -> Result<String, String
     let expression = program.declarations[0].expression.as_ref().ok_or("Expected expression")?;
     let empty = std::collections::BTreeMap::new();
     let values = store.map(Store::values).unwrap_or(&empty);
-    let result = rodlang::eval::evaluate(expression, values).map_err(|e| format!("{e:?}"))?;
+    let result = match store { Some(store) => rodlang::eval::evaluate_in(expression, values, store.program(), 0), None => rodlang::eval::evaluate(expression, values) }.map_err(|e| format!("{e:?}"))?;
     serde_json::to_string_pretty(&result).map_err(|e| e.to_string())
 }
 
