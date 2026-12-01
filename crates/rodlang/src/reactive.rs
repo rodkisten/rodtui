@@ -1,5 +1,5 @@
 //! Store reativa: valores derivados são recalculados apenas quando necessário.
-use crate::{ast::Program, eval::{evaluate, evaluate_globals, EvalError, Value}, expression::{Expression, ExpressionKind}};
+use crate::{ast::Program, eval::{evaluate_in, evaluate_globals, EvalError, Value}, expression::{Expression, ExpressionKind}};
 use std::collections::{BTreeMap, BTreeSet};
 use petgraph::{algo::toposort, graph::DiGraph};
 
@@ -12,6 +12,7 @@ pub enum StoreError {
 }
 
 pub struct Store {
+    program: Program,
     values: BTreeMap<String, Value>,
     states: BTreeSet<String>,
     derived: BTreeMap<String, Expression>,
@@ -50,6 +51,7 @@ impl Store {
                         graph.update_edge(*from, nodes[name], ());
                         dependents.entry(reference.clone()).or_default().insert(name.clone());
                     }
+                    ExpressionKind::Call { arguments, .. } => pending.extend(arguments.iter()),
                     ExpressionKind::Binary { left, right, .. } => {
                         pending.push(left.as_ref());
                         pending.push(right.as_ref());
@@ -62,8 +64,10 @@ impl Store {
         // Assim, toposort garante que os produtores sejam avaliados primeiro.
         let order = toposort(&graph, None).map_err(|_| StoreError::InvalidProgram)?
             .into_iter().map(|index| graph[index].clone()).collect();
-        Ok(Self { values, states, derived, dependents, order })
+        Ok(Self { program: program.clone(), values, states, derived, dependents, order })
     }
+
+    pub fn program(&self) -> &Program { &self.program }
 
     pub fn values(&self) -> &BTreeMap<String, Value> {
         &self.values
@@ -94,7 +98,7 @@ impl Store {
         for symbol in &self.order {
             if !dirty.remove(symbol) { continue; }
             let expression = &self.derived[symbol];
-            let value = evaluate(expression, &next).map_err(StoreError::Evaluation)?;
+            let value = evaluate_in(expression, &next, &self.program, 0).map_err(StoreError::Evaluation)?;
             if next.get(symbol) != Some(&value) {
                 next.insert(symbol.clone(), value);
                 changed.push(symbol.clone());
