@@ -95,6 +95,17 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
         ExpressionKind::Member { target, .. } => { infer(target, types, functions, diagnostics); Type::Unknown }
         ExpressionKind::Call { name, arguments } => {
             let actual: Vec<_> = arguments.iter().map(|arg| infer(arg, types, functions, diagnostics)).collect();
+            if matches!(name.as_str(), "jq" | "jq_all") {
+                if actual.len() != 2 {
+                    report(diagnostics, "E0304", format!("{name} expects two arguments"), expression.span);
+                }
+                if let Some(&ty) = actual.get(1) {
+                    if ty != Type::String && ty != Type::Unknown {
+                        report(diagnostics, "E0306", format!("{name} expects a string filter"), arguments[1].span);
+                    }
+                }
+                return if name == "jq_all" { Type::Array } else { Type::Unknown };
+            }
             if crate::codec::NAMES.contains(&name.as_str()) {
                 if actual.len() != 1 { report(diagnostics, "E0304", format!("{name} expects one argument"), expression.span); }
                 let expected = if name.ends_with("_parse") { Type::String } else if name == "ndjson_stringify" { Type::Array } else { Type::Unknown };
