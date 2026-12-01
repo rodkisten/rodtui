@@ -25,11 +25,12 @@ pub fn cycles(program: &Program) -> Vec<Diagnostic> {
         let mut pending = vec![expression];
         while let Some(item) = pending.pop() {
             match &item.kind {
-                ExpressionKind::Reference(target) => {
+                ExpressionKind::Reference(target) | ExpressionKind::Identifier(target) => {
                     if let Some(&index) = nodes.get(target.as_str()) {
                         graph.update_edge(nodes[name], index, ());
                     }
                 }
+                ExpressionKind::Call { arguments, .. } => pending.extend(arguments.iter()),
                 ExpressionKind::Binary { left, right, .. } => {
                     pending.push(left.as_ref());
                     pending.push(right.as_ref());
