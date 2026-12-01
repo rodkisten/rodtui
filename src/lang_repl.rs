@@ -1,5 +1,5 @@
 //! Interface interativa; a store continua independente do terminal.
-use reedline::{DefaultPrompt, Reedline, Signal};
+use reedline::{DefaultPrompt, DefaultPromptSegment, Reedline, Signal, FileBackedHistory, DefaultCompleter};
 use rodlang::{ast::Program, eval::Value, parser::RodParser, reactive::Store};
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -93,13 +93,44 @@ fn execute(line: &str, store: &mut Option<Store>, watches: &mut BTreeSet<String>
     }
 }
 
+// O histórico persistente é opt-in: comandos podem conter dados sensíveis.
+fn history_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("RODLANG_HISTORY").filter(|value| !value.is_empty()).map(Into::into)
+}
+
+// Cada carregamento reconstrói as sugestões a partir dos símbolos atuais.
+fn completions(store: Option<&Store>) -> Vec<String> {
+    let mut words: Vec<String> = [":load", ":get", ":set", ":state", ":deps", ":watch", ":unwatch", ":help", ":quit", ":exit"]
+        .into_iter().map(str::to_owned).collect();
+    if let Some(store) = store {
+        for name in store.values().keys() {
+            words.push(format!("${name}"));
+            for command in [":get", ":set", ":deps", ":watch", ":unwatch"] {
+                words.push(format!("{command} {name}"));
+            }
+        }
+    }
+    words
+}
+
 pub fn run(file: Option<&str>) -> io::Result<i32> {
     let mut store = file.map(load).transpose().map_err(io::Error::other)?;
     let mut watches = BTreeSet::new();
     let mut editor = Reedline::create();
-    let prompt = DefaultPrompt::default();
+    if let Some(path) = history_path() {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        editor = editor.with_history(Box::new(FileBackedHistory::with_file(1000, path).map_err(io::Error::other)?));
+    }
+    let prompt = DefaultPrompt::new(
+        DefaultPromptSegment::Basic("rodlang 🎪".into()),
+        DefaultPromptSegment::Empty,
+    );
     eprintln!("RodLang REPL | {HELP}");
     loop {
+        // O completer possui suas próprias strings; não mantém empréstimos da store.
+        editor = editor.with_completer(Box::new(DefaultCompleter::new_with_wordlen(completions(store.as_ref()), 1)));
         match editor.read_line(&prompt).map_err(io::Error::other)? {
             Signal::Success(line) => {
                 if matches!(line.trim(), ":quit" | ":exit") { break; }
@@ -119,6 +150,11 @@ pub fn run(file: Option<&str>) -> io::Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn includes_command_completions() {
+        assert!(completions(None).contains(&":watch".to_owned()));
+    }
 
     #[test]
     fn parses_scalar_values() {
