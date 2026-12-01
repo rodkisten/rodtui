@@ -62,6 +62,48 @@ enum Stage<'a> {
     Map(&'a rodlang::expression::Expression),
     Take(usize),
     Skip(usize),
+    Reduce(Accumulator),
+    Scan(Accumulator),
+}
+
+// O acumulador possui somente um total e um contador, nunca os registros.
+struct Accumulator {
+    kind: &'static str,
+    count: i64,
+    total: rodlang::eval::Value,
+}
+
+impl Accumulator {
+    fn new(kind: &'static str) -> Self {
+        Self { kind, count: 0, total: rodlang::eval::Value::Int(0) }
+    }
+
+    fn push(&mut self, item: rodlang::eval::Value) -> io::Result<()> {
+        use rodlang::eval::Value;
+        self.count = self.count.checked_add(1).ok_or_else(|| io::Error::other("Count overflow"))?;
+        if self.kind != "count" {
+            if !matches!(item, Value::Int(_) | Value::Float(_)) {
+                return Err(io::Error::other("Expected numeric record"));
+            }
+            // Reutiliza a aritmética validada da biblioteca, com overflow e promoção.
+            self.total = rodlang::collection::call("sum", vec![Value::Array(vec![self.total.clone(), item])])
+                .map_err(|e| io::Error::other(format!("{e:?}")))?;
+        }
+        Ok(())
+    }
+
+    fn result(&self) -> rodlang::eval::Value {
+        use rodlang::eval::Value;
+        match self.kind {
+            "count" => Value::Int(self.count),
+            "avg" if self.count == 0 => Value::Null,
+            "avg" => {
+                let total = match &self.total { Value::Int(n) => *n as f64, Value::Float(n) => *n, _ => unreachable!("numeric accumulator") };
+                Value::Float(total / self.count as f64)
+            }
+            _ => self.total.clone(),
+        }
+    }
 }
 
 fn plan<'a>(expr: &'a rodlang::expression::Expression, stages: &mut Vec<Stage<'a>>) -> io::Result<()> {
@@ -70,6 +112,20 @@ fn plan<'a>(expr: &'a rodlang::expression::Expression, stages: &mut Vec<Stage<'a
     match &expr.kind {
         ExpressionKind::Reference(name) if name == "input" => Ok(()),
         ExpressionKind::Call { name, arguments } => {
+            if let [input] = arguments.as_slice() {
+                let (kind, scan) = match name.as_str() {
+                    "count" => ("count", false),
+                    "sum" => ("sum", false),
+                    "avg" => ("avg", false),
+                    "scan_count" => ("count", true),
+                    "scan_sum" => ("sum", true),
+                    "scan_avg" => ("avg", true),
+                    _ => return Err(io::Error::other(format!("Unsupported streaming stage {name}"))),
+                };
+                plan(input, stages)?;
+                stages.push(if scan { Stage::Scan(Accumulator::new(kind)) } else { Stage::Reduce(Accumulator::new(kind)) });
+                return Ok(());
+            }
             let [input, arg] = arguments.as_slice() else {
                 return Err(io::Error::other("Expected streaming stage with one argument"));
             };
@@ -101,6 +157,7 @@ fn stream_query(body: &rodlang::expression::Expression, file: Option<&str>, inpu
     }
     let mut stages = Vec::new();
     plan(body, &mut stages)?;
+    validate_plan(&stages)?;
     let stdout = io::stdout();
     let mut out = stdout.lock();
     match file {
@@ -108,6 +165,14 @@ fn stream_query(body: &rodlang::expression::Expression, file: Option<&str>, inpu
         Some(path) => process_records(BufReader::new(std::fs::File::open(path)?), &mut out, &mut stages, output)?,
     }
     Ok(0)
+}
+
+// Reduções finais são terminais nesta versão; scans podem ser encadeados.
+fn validate_plan(stages: &[Stage<'_>]) -> io::Result<()> {
+    if stages.iter().take(stages.len().saturating_sub(1)).any(|stage| matches!(stage, Stage::Reduce(_))) {
+        return Err(io::Error::other("Final reduction must be the last streaming stage"));
+    }
+    Ok(())
 }
 
 fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, stages: &mut [Stage<'_>], output: &str) -> io::Result<()> {
@@ -156,6 +221,14 @@ fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, stage
                     None
                 }
                 Stage::Skip(_) => Some(item),
+                Stage::Reduce(acc) => {
+                    acc.push(item).map_err(|e| io::Error::other(format!("Record {number}: {e}")))?;
+                    None
+                }
+                Stage::Scan(acc) => {
+                    acc.push(item).map_err(|e| io::Error::other(format!("Record {number}: {e}")))?;
+                    Some(acc.result())
+                }
             };
         }
         if let Some(item) = current {
@@ -168,12 +241,33 @@ fn process_records<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, stage
         // Entrega resultados imediatamente, inclusive quando stdout é outro pipe.
         writer.flush()?;
     }
+    // EOF ou encerramento antecipado finaliza a redução uma única vez.
+    if let Some(Stage::Reduce(acc)) = stages.last() {
+        serde_json::to_writer(&mut writer, &acc.result()).map_err(io::Error::other)?;
+        writeln!(writer)?;
+        writer.flush()?;
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reductions_and_scans() {
+        for (query, expected) in [("sum()", "6\n"), ("avg()", "2.0\n"), ("count()", "3\n"), ("scan_sum()", "1\n3\n6\n"), ("scan_count() |> take(2)", "1\n2\n"), ("take(0) |> avg()", "null\n")] {
+            let source = format!("#derive result = $input |> {query}");
+            let tree = RodParser::new().unwrap().parse(&source).unwrap();
+            let program = rodlang::ast::Program::lower(&tree, &source).unwrap();
+            let mut stages = Vec::new();
+            plan(program.declarations[0].expression.as_ref().unwrap(), &mut stages).unwrap();
+            validate_plan(&stages).unwrap();
+            let mut out = Vec::new();
+            process_records(io::Cursor::new(b"1\n2\n3\n"), &mut out, &mut stages, "json").unwrap();
+            assert_eq!(out, expected.as_bytes(), "{query}");
+        }
+    }
+
     #[test]
     fn take_stops_before_invalid_next_record() {
         let source = "#derive result = $input |> skip(1) |> take(1)";
