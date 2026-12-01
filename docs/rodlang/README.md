@@ -240,3 +240,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] [CLI design and examples](cli.md), query subcommand with implicit input, stdin/file, five input codecs and four output modes.
 - [ ] Compile/test/Clippy, CLI integration tests, static preflight, standalone rod binary, -e shorthand, root record dot, streaming and table output.
+
+### Little Giant — 2026-12-01
+
+- [x] Standalone rod binary, shared query adapter, default cargo run preserved, ten scalar builtins and unit tests authored.
+- [ ] Build/test/Clippy, integration tests, static scalar argument checks, root record dot, streaming, watch and table output.
