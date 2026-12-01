@@ -276,3 +276,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Atomic set_many with selective topological propagation, rollback and tests authored.
 - [x] Synchronous resource event bridge, bounded history, generation invalidation and test authored.
 - [ ] Compile/test/Clippy; connect CLI streaming producer, async scheduler, byte budgets, resource grammar and Ratatui bindings.
+
+### Pulse — 2026-12-01
+
+- [x] Typed synchronous event sink, stdout adapter, preserved I/O errors, reactive Resource integration test authored.
+- [ ] Compile/test/Clippy; move driver into library for production resource runtime; scheduler, cancellation and UI bindings.
