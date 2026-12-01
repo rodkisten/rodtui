@@ -41,6 +41,14 @@ pub enum BinaryOperator {
     Subtract,
     Multiply,
     Divide,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    And,
+    Or,
 }
 
 impl Expression {
@@ -127,6 +135,14 @@ fn lower(node: Node<'_>, source: &str, depth: usize) -> Option<Expression> {
                 "-" => BinaryOperator::Subtract,
                 "*" => BinaryOperator::Multiply,
                 "/" => BinaryOperator::Divide,
+                "==" => BinaryOperator::Equal,
+                "!=" => BinaryOperator::NotEqual,
+                "<" => BinaryOperator::Less,
+                "<=" => BinaryOperator::LessEqual,
+                ">" => BinaryOperator::Greater,
+                ">=" => BinaryOperator::GreaterEqual,
+                "&&" => BinaryOperator::And,
+                "||" => BinaryOperator::Or,
                 _ => return None,
             };
             ExpressionKind::Binary {
