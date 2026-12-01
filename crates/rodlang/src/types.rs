@@ -113,7 +113,7 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
                     _ => Type::Unknown,
                 };
             }
-            if matches!(name.as_str(), "filter" | "map") {
+            if crate::collection::keyed(name) || matches!(name.as_str(), "filter" | "map") {
                 if actual.len() != 2 {
                     report(diagnostics, "E0304", format!("{name} expects input and expression"), expression.span);
                 }
