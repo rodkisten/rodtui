@@ -36,6 +36,46 @@ pub fn suggest<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a str> {
         .map(|(_, candidate)| candidate)
 }
 
+
+/// Renderiza um diagnóstico em qualquer destino que implemente Write.
+/// O parâmetro genérico permite usar stderr, arquivos ou Vec<u8> em testes.
+/// Ariadne recebe offsets em bytes explicitamente, preservando Unicode.
+pub fn render<W: std::io::Write>(
+    diagnostic: &Diagnostic,
+    filename: &str,
+    source: &str,
+    writer: W,
+    color: bool,
+) -> std::io::Result<()> {
+    use ariadne::{Config, IndexType, Label, Report, ReportKind, Source};
+
+    // Validamos os limites antes de entregá-los à biblioteca externa.
+    if diagnostic.span.slice(source).is_none() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Invalid diagnostic span",
+        ));
+    }
+
+    let kind = match diagnostic.severity {
+        Severity::Error => ReportKind::Error,
+        Severity::Warning => ReportKind::Warning,
+        Severity::Hint => ReportKind::Advice,
+    };
+    let span = (filename, diagnostic.span.start..diagnostic.span.end);
+    let mut report = Report::build(kind, span.clone())
+        .with_config(Config::default().with_index_type(IndexType::Byte).with_color(color))
+        .with_code(&diagnostic.code)
+        .with_message(&diagnostic.message)
+        .with_label(Label::new(span).with_message(&diagnostic.message));
+
+    // O pattern matching extrai a sugestão sem mover a String do diagnóstico.
+    if let Some(suggestion) = &diagnostic.suggestion {
+        report = report.with_help(suggestion);
+    }
+    report.finish().write((filename, Source::from(source)), writer)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
