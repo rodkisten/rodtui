@@ -21,7 +21,7 @@ enum LangCommand {
     Query {
         expression: String,
         file: Option<String>,
-        #[arg(short = 'i', long, default_value = "json", value_parser = ["json", "yaml", "csv", "tsv", "ndjson"])]
+        #[arg(short = 'i', long, default_value = "json", value_parser = ["json", "yaml", "csv", "tsv", "ndjson", "text"])]
         input: String,
         #[arg(short = 'o', long, default_value = "json", value_parser = ["json", "yaml", "ndjson", "raw"])]
         output: String,
