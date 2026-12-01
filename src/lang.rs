@@ -3,6 +3,8 @@
 mod repl;
 #[path = "lang_call.rs"]
 mod call;
+#[path = "lang_query.rs"]
+mod query;
 use clap::{Args, Subcommand};
 use rodlang::{check::syntax_diagnostics, diagnostic, parser::RodParser};
 use std::io::{self, IsTerminal, Read, Write};
@@ -76,7 +78,7 @@ fn read_source(file: &str) -> io::Result<String> {
 
 pub fn run(args: &LangArgs) -> io::Result<i32> {
     if let LangCommand::Query { expression, file, input, output, compact } = &args.command {
-        return query(expression, file.as_deref(), input, output, *compact);
+        return query::query(expression, file.as_deref(), input, output, *compact);
     }
     if let LangCommand::Repl { file } = &args.command {
         return repl::run(file.as_deref());
@@ -180,47 +182,3 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
     Ok(status)
 }
 
- // Mantém a expressão separada dos dados: nunca interpolamos stdin no código.
-fn query(expression: &str, file: Option<&str>, input: &str, output: &str, compact: bool) -> io::Result<i32> {
-    use rodlang::{ast::Program, eval::{evaluate, Value}};
-    use std::collections::BTreeMap;
-    // O ponto isolado é identidade; os demais estágios recebem a entrada implicitamente.
-    let expression = expression.trim();
-    let source = if expression == "." {
-        "#derive result = $input".to_owned()
-    } else {
-        format!("#derive result = $input |> {expression}")
-    };
-    let mut parser = RodParser::new().map_err(io::Error::other)?;
-    let tree = parser.parse(&source).ok_or_else(|| io::Error::other("Parsing failed"))?;
-    if tree.root_node().has_error() {
-        for item in syntax_diagnostics(&tree, &source) {
-            diagnostic::render(&item, "<query>", &source, io::stderr().lock(), false)?;
-        }
-        return Ok(1);
-    }
-    let program = Program::lower(&tree, &source).ok_or_else(|| io::Error::other("Invalid expression"))?;
-    let [declaration] = program.declarations.as_slice() else {
-        return Err(io::Error::other("Expected one pipeline expression"));
-    };
-    let body = declaration.expression.as_ref().ok_or_else(|| io::Error::other("Expected expression"))?;
-    let raw = read_source(file.unwrap_or("-"))?;
-    let value = rodlang::codec::call(&format!("{input}_parse"), &[Value::String(raw)]).map_err(io::Error::other)?;
-    let values = BTreeMap::from([("input".to_owned(), value)]);
-    let result = evaluate(body, &values).map_err(|error| io::Error::other(format!("{error:?}")))?;
-    // Serializa antes de escrever para evitar saída parcial em caso de erro.
-    let rendered = match output {
-        "json" if compact => serde_json::to_string(&result).map_err(io::Error::other)?,
-        "json" => serde_json::to_string_pretty(&result).map_err(io::Error::other)?,
-        "raw" => match result { Value::String(s) => s, _ => serde_json::to_string(&result).map_err(io::Error::other)? },
-        "yaml" | "ndjson" => match rodlang::codec::call(&format!("{output}_stringify"), &[result]).map_err(io::Error::other)? {
-            Value::String(s) => s,
-            _ => return Err(io::Error::other("Expected encoded text")),
-        },
-        _ => return Err(io::Error::other("Unsupported output format")),
-    };
-    let mut out = io::stdout().lock();
-    out.write_all(rendered.as_bytes())?;
-    if !rendered.ends_with('\n') { writeln!(out)?; }
-    Ok(0)
-}
