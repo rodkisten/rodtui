@@ -439,3 +439,12 @@ Twelve new string helpers: substring, index_of, last_index_of, repeat, pad_start
 ### Error Couture III
 
 Query diagnostics now run semantic preflight before evaluation. Unknown builtin typos are reported against the exact call span, use the same E0401 query-facing code, and suggest only the nearest function name without inventing arguments. Syntax/runtime diagnostics share one renderer against the original user expression, and the standalone `rod` binary uses the non-buffered wrapper so release builds remain warning-free.
+
+
+### Signature Boutique I
+
+Builtin metadata now lives in `crates/rodlang/src/builtin.rs`. The registry is the source of truth for builtin name, family, implicit-input-aware arity, parameter names/types, return type, runtime validation, type checking, typo candidates and user-facing signatures.
+
+Examples include `pad_start(width: int, fill: string) -> string` and `chunk(size: int) -> array`. Query mode now runs semantic and type preflight before evaluation, so a literal type error can point at the exact argument and show the official signature in Help. Overloaded inputs that cannot yet be expressed precisely remain `any` in the first registry version.
+
+Run `bash examples/rodlang/signature-boutique.sh` after building the release binary.
