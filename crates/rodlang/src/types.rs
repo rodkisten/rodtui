@@ -108,7 +108,8 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
                     "int" | "length" => Type::Int,
                     "float" => Type::Float,
                     "contains" | "starts_with" | "ends_with" | "has" => Type::Bool,
-                    "split" | "keys" | "values" => Type::Array,
+                    "split" | "keys" | "values" | "entries" => Type::Array,
+                    "from_entries" | "pick" | "omit" | "merge" | "set" | "del" => Type::Object,
                     "get" | "default" | "abs" => Type::Unknown,
                     _ => Type::String,
                 };
