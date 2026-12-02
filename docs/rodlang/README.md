@@ -332,3 +332,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - Added isolated microbenchmarks (10k warmup, 7 samples of 100k operations per case), CSV artifact and manually dispatchable CI workflow with cancellation of superseded runs.
 - Arithmetic baseline is not a Store comparison. Equivalent Store workload, fan-out, memory, locked dependency resolution and MSRV validation remain pending.
+
+### Reactive Arena IV — Great Duel
+
+- Initial isolated CI succeeded (run 46783196988); median ns/op: signal write 143.01857, cached read 93.95373, write/read 582.99536, unrelated write/read 175.5818.
+- Added real Store vs ArcMemo fanout workloads (10/100/1000/10000), correctness checks, seven samples, setup excluded, parser CLI installation and RodLang test gate. Store interprets expressions and returns change names; ArcMemo uses compiled closures, so results measure end-to-end implementations rather than isolated graph algorithms. Memory and transaction parity pending.
