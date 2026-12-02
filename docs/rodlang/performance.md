@@ -16,6 +16,8 @@ Correctness precedes speed. Preserve atomic rollback, topological ordering, dete
 | Fast Lane I | Borrowed streaming record scope | CI 46851775450 |
 | Buffered Beast | Optional 64 KiB output buffer | CI 46865769398 / 46865777439 |
 | Naked String I | Exact AST specialization for text/raw contains + projection | CI 46866516093 / 46866524013 pending at writing |
+| Heap Hunter I | Isolated DHAT allocation accounting for streaming workloads | CI 46927888642 |
+| Output Needle I | Direct serde_json writer removes per-emission staging Vec | CI 46928869836 / 46928852803 |
 
 ## Reproduce
 
@@ -207,3 +209,39 @@ The same run also validated Nushell 0.105.0 after adding explicit `--stdin` and 
 Other same-run 1M medians: NDJSON sum Rod 269.335 ms / 4540 KiB, jq 778.929 / 3464, jaq 1000.637 / 12836; NDJSON count Rod 225.506 / 4688, jq 631.471 / 3464, jaq 597.551 / 12832. Text integer sum remains an intentional weak spot for this fixture: Rod 259.431 ms / 4688 KiB versus awk 102.976 / 4160 and gawk 102.658 / 4092.
 
 All timing/RSS comparisons above are valid only within this measurement protocol and runner. GNU time peak RSS is process RSS, not heap size or allocation count.
+
+
+### Heap Hunter I / Output Needle I
+
+Heap Hunter is an isolated release-mode profiling crate under `experiments/heap-hunter`. It wraps only the profiling harness with DHAT and reuses the real query adapter; the production `rod` binary keeps its normal allocator. DHAT timing is not used as a performance claim because allocator instrumentation changes runtime behavior. Allocation counts, allocated bytes and live-heap peaks are the relevant measurements.
+
+Baseline run 46927888642, source `56fbc7b6d87ef94d7e1c646f53bf1d7a64e19ac2`:
+
+| Workload | Records | Total allocations | Total bytes | Peak live bytes | End live bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| NDJSON filter/project | 1,000 | 3,537 | 777,534 | 77,841 | 9,237 |
+| NDJSON filter/project | 10,000 | 35,037 | 7,068,534 | 77,841 | 9,237 |
+| NDJSON sum | 1,000 | 3,032 | 713,080 | 77,643 | 9,226 |
+| NDJSON sum | 10,000 | 30,032 | 6,428,080 | 77,643 | 9,226 |
+| Fused text filter | 1,000 | 41 | 78,628 | 77,431 | 9,227 |
+| Fused text filter | 10,000 | 41 | 78,628 | 77,431 | 9,227 |
+
+The flat peak between 1k and 10k records rules out record-count-proportional retained heap in these fixtures. NDJSON instead showed linear allocation churn: 3.5 allocations / 699 bytes per record for filter/project and 3.0 / 635 for sum. The fused text path showed zero incremental heap allocations over the same interval.
+
+Inspection of `process_input_policy` found that every non-string emission used `serde_json::to_vec` before writing. Commit `b4d87895e28e9f618e2e9ee8c825fc53f31b9fa8` replaced that staging buffer with `serde_json::to_writer`, preserving serde_json formatting while writing directly to the destination.
+
+Post-fix run 46928869836:
+
+| Workload | Records | Total allocations | Total bytes | Peak live bytes |
+| --- | ---: | ---: | ---: | ---: |
+| NDJSON filter/project | 1,000 | 3,037 | 713,534 | 77,841 |
+| NDJSON filter/project | 10,000 | 30,037 | 6,428,534 | 77,841 |
+| NDJSON sum | 1,000 | 3,031 | 712,952 | 77,643 |
+| NDJSON sum | 10,000 | 30,031 | 6,427,952 | 77,643 |
+| Fused text filter | 10,000 | 41 | 78,628 | 77,431 |
+
+The filter fixture therefore removed exactly 5,000 allocations and 640,000 allocated bytes at 10k records: one allocation and 128 bytes for each of the 5,000 emitted records. Sum removed one fixed 128-byte allocation for its final emission. Function Benchmarks run 46928852803 passed after the change, including unit tests, release build and byte-equivalent jq/jaq fixtures.
+
+After removing output staging, both NDJSON fixtures converge to approximately three incremental allocations and 635 bytes per input record. The native `ValueVisitor::visit_map` constructs a `BTreeMap<String, Value>`, so owned object keys and object storage are the next likely source. This relationship is strongly suggested by the measured shape and source structure but still needs call-site profiling or a controlled decoder experiment before attribution is considered proven.
+
+Next target: Selective JSON Decoder I. For compiled field comparisons/projections/reductions, decode only required fields from each NDJSON object, retain last-value-wins behavior for duplicate relevant keys, and fall back to the canonical `Value::parse_json` path whenever the pipeline or input shape is unsupported.

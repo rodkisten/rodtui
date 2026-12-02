@@ -53,5 +53,5 @@ jobs:
           fi
           git add benchmarks.md
           git diff --cached --quiet && exit 0
-          git commit -m 'docs: update function benchmarks [skip ci]'
+          git commit -m 'docs: update function benchmarks [skip ci]' -m 'Co-authored-by: Rodolfo da Costa Clemente <rodolfocostaclemente@gmail.com>'
           git push origin HEAD:main

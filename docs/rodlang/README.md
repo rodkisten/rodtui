@@ -477,3 +477,24 @@ First Blood in the same run measured first visible line medians of Rod 1.274222 
 The CI Rod binary is a dynamically linked PIE, not stripped, and links only the normal system runtime libraries reported by `ldd` (libgcc_s, libc and loader). The package-level `cargo tree` still lists TUI/REPL dependencies but does not prove they are linked into the standalone `rod` binary. A controlled strip/size experiment is reasonable later; no runtime or RSS gain is assumed.
 
 Nushell 0.105.0 is now validated with explicit `--stdin` for `nu -c`. At 1M records in this run, NDJSON filter/project median was Rod buffered 274.892 ms / 4720 KiB versus jq 903.524 ms / 3476 KiB, jaq 2288.328 ms / 12764 KiB and Nu 3846.415 ms / 144452 KiB. Text filter median was Rod buffered 41.883 ms / 4604 KiB versus awk 85.942 ms / 4188 KiB and Nu 1238.961 ms / 127020 KiB. These are fixture-specific same-run results, not general language rankings.
+
+
+### Heap Hunter I / Output Needle I
+
+Heap Hunter run 46927888642 established the allocation baseline with an isolated DHAT harness, leaving the production `rod` allocator untouched. Three samples were collected at 1, 1k and 10k records for buffered NDJSON filter/project, NDJSON sum and the fused text filter.
+
+The important result is shape, not profiler wall time: live heap stayed flat as record count increased. At 10k records, NDJSON filter/project peaked at 77,841 bytes and ended at 9,237 live bytes; NDJSON sum peaked at 77,643 and ended at 9,226. Text filter peaked at 77,431 and ended at 9,227. Between 1k and 10k records the peak did not increase at all.
+
+Before the output fix, incremental allocation cost from 1k to 10k was:
+
+| Workload | Allocations / record | Bytes / record |
+| --- | ---: | ---: |
+| NDJSON filter/project | 3.5 | 699 |
+| NDJSON sum | 3.0 | 635 |
+| Fused text filter | 0 | 0 |
+
+The extra 0.5 allocation in filter/project corresponded exactly to one `serde_json::to_vec` staging allocation for each emitted record. Replacing it with `serde_json::to_writer` in commit `b4d87895` removed 5,000 allocations and 640,000 allocated bytes from the 10k-record filter fixture, exactly one allocation and 128 bytes per emission. The final sum emission likewise dropped one fixed 128-byte allocation.
+
+Post-fix Heap Hunter run 46928869836 converged both NDJSON workloads to approximately 3.0 allocations and 635 incremental bytes per input record, with unchanged peak heap. Function Benchmarks run 46928852803 passed all language tests and byte-equivalence checks after the change.
+
+The remaining NDJSON churn is now the next target. The native JSON visitor builds each object into a `BTreeMap<String, Value>`; the measured three-allocation-per-record shape is consistent with owned object-key strings plus object storage. This is a hypothesis about allocation call sites, not yet a call-stack proof. The next experiment should profile or specialize compiled field pipelines so they can decode only required fields while preserving the generic fallback and duplicate-key semantics.
