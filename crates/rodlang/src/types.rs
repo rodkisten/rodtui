@@ -250,6 +250,16 @@ mod tests {
     }
 
     #[test]
+    fn builtin_signature_reports_exact_argument_and_help() {
+        let source = "#derive result = $input |> pad_start(5, 0)";
+        let diagnostics = check(source);
+        let diagnostic = diagnostics.iter().find(|item| item.code == "E0306").unwrap();
+        assert_eq!(diagnostic.message, "pad_start: fill expects string, received int");
+        assert_eq!(diagnostic.span.slice(source), Some("0"));
+        assert_eq!(diagnostic.suggestion.as_deref(), Some("Signature: pad_start(width: int, fill: string) -> string"));
+    }
+
+    #[test]
     fn checks_function_contracts() {
         let errors = check("fn f(a: int) -> bool { return a }\n#derive x = f(\"bad\")\n#derive y = f()");
         for code in ["E0304", "E0305", "E0306"] {
