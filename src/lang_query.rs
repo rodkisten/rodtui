@@ -39,13 +39,19 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
         return Ok(1);
     }
     let program = Program::lower(&tree, &source).ok_or_else(|| io::Error::other("Invalid expression"))?;
-    let semantic = rodlang::semantic::analyze(&program).into_iter().filter_map(|mut item| {
+    let mut preflight = rodlang::semantic::analyze(&program);
+    preflight.extend(rodlang::types::analyze(&program));
+    let semantic = preflight.into_iter().filter_map(|mut item| {
         if item.code == "E0202" && item.message == "Unknown reactive reference $input" {
             return None;
         }
         // A CLI de consulta expõe códigos de runtime, mesmo quando o erro foi
         // detectado cedo pelo analisador semântico.
-        if item.code == "E0204" { item.code = "E0401".into(); }
+        item.code = match item.code.as_str() {
+            "E0204" | "E0304" | "E0306" => "E0401".into(),
+            "E0301" => "E0402".into(),
+            _ => item.code,
+        };
         Some(item)
     }).collect::<Vec<_>>();
     if !semantic.is_empty() {
