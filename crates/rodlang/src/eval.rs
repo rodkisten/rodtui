@@ -394,3 +394,18 @@ mod tests {
         assert_eq!(arithmetic(BinaryOperator::Add, Value::Int(i64::MAX), Value::Int(1)), Err(EvalError::Overflow));
     }
 }
+
+#[cfg(test)]
+mod native_json_tests {
+    use super::*;
+    #[test]
+    fn native_decoder_matches_json_tree() {
+        for raw in ["null", "true", "-9223372036854775808", "9223372036854775807", "1.5", "1e2", r#"{"a":[null,true,1,"é"],"b":2,"b":3}"#] {
+            let expected = Value::from_json(serde_json::from_str(raw).unwrap()).unwrap();
+            assert_eq!(Value::parse_json(raw.as_bytes()).unwrap(), expected, "{raw}");
+        }
+        for raw in ["9223372036854775808", "1e999", "[1,]", "true false"] {
+            assert!(Value::parse_json(raw.as_bytes()).is_err(), "{raw}");
+        }
+    }
+}
