@@ -19,8 +19,13 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
     let mut parser = RodParser::new().map_err(io::Error::other)?;
     let tree = parser.parse(&source).ok_or_else(|| io::Error::other("Parsing failed"))?;
     if tree.root_node().has_error() {
-        for item in syntax_diagnostics(&tree, &source) {
-            diagnostic::render(&item, "<query>", &source, io::stderr().lock(), false)?;
+        use std::io::IsTerminal;
+        let color = io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+        let prefix = source.len().saturating_sub(expression.len());
+        for mut item in syntax_diagnostics(&tree, &source) {
+            item.span.start = item.span.start.saturating_sub(prefix).min(expression.len());
+            item.span.end = item.span.end.saturating_sub(prefix).min(expression.len());
+            diagnostic::render(&item, "<query>", expression, io::stderr().lock(), color)?;
         }
         return Ok(1);
     }
