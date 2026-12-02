@@ -2,6 +2,21 @@
 use std::io::{self, Read, Write};
 use rodlang::{parser::RodParser, check::syntax_diagnostics, diagnostic};
 
+fn render_query_diagnostics(
+    diagnostics: impl IntoIterator<Item = diagnostic::Diagnostic>,
+    expression: &str,
+    prefix: usize,
+) -> io::Result<()> {
+    use std::io::IsTerminal;
+    let color = io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    for mut item in diagnostics {
+        item.span.start = item.span.start.saturating_sub(prefix).min(expression.len());
+        item.span.end = item.span.end.saturating_sub(prefix).min(expression.len());
+        diagnostic::render(&item, "<query>", expression, io::stderr().lock(), color)?;
+    }
+    Ok(())
+}
+
 pub fn query(expression: &str, file: Option<&str>, input: &str, output: &str, compact: bool, stream: bool) -> io::Result<i32> {
     query_with_buffer(expression, file, input, output, compact, stream, false)
 }
@@ -18,18 +33,19 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
     };
     let mut parser = RodParser::new().map_err(io::Error::other)?;
     let tree = parser.parse(&source).ok_or_else(|| io::Error::other("Parsing failed"))?;
+    let prefix = source.len().saturating_sub(expression.len());
     if tree.root_node().has_error() {
-        use std::io::IsTerminal;
-        let color = io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-        let prefix = source.len().saturating_sub(expression.len());
-        for mut item in syntax_diagnostics(&tree, &source) {
-            item.span.start = item.span.start.saturating_sub(prefix).min(expression.len());
-            item.span.end = item.span.end.saturating_sub(prefix).min(expression.len());
-            diagnostic::render(&item, "<query>", expression, io::stderr().lock(), color)?;
-        }
+        render_query_diagnostics(syntax_diagnostics(&tree, &source), expression, prefix)?;
         return Ok(1);
     }
     let program = Program::lower(&tree, &source).ok_or_else(|| io::Error::other("Invalid expression"))?;
+    let semantic = rodlang::semantic::analyze(&program).into_iter().filter(|item| {
+        !(item.code == "E0202" && item.message == "Unknown reactive reference $input")
+    }).collect::<Vec<_>>();
+    if !semantic.is_empty() {
+        render_query_diagnostics(semantic, expression, prefix)?;
+        return Ok(2);
+    }
     let [declaration] = program.declarations.as_slice() else {
         return Err(io::Error::other("Expected one pipeline expression"));
     };
@@ -70,13 +86,7 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
                 code: code.into(), severity: diagnostic::Severity::Error,
                 message, span: body.span, suggestion,
             };
-            let color = io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-            // Remove o prefixo sintético antes de apresentar a consulta ao usuário.
-            let prefix = source.len().saturating_sub(expression.len());
-            let mut item = item;
-            item.span.start = item.span.start.saturating_sub(prefix).min(expression.len());
-            item.span.end = item.span.end.saturating_sub(prefix).min(expression.len());
-            diagnostic::render(&item, "<query>", expression, io::stderr().lock(), color)?;
+            render_query_diagnostics([item], expression, prefix)?;
             return Ok(2);
         }
     };
