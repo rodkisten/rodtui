@@ -128,3 +128,7 @@ Fusion Reactor CI 46867700041 / 46867712644 passed. Compile field-versus-numeric
 ### Key Thief I
 
 JSON Assassin I/II tests passed in 46869086969. Compile direct map(.field) to ProjectField and remove the selected value from the consumed BTreeMap rather than cloning it. Text fusion recognizes the new projection stage. Differential tests compare nested values, null, missing fields and scalar errors. Jurassic VI still running at implementation time; no measured projection speedup yet.
+
+### Accountant Turbo / Memory Hunger Games I
+
+Key Thief CI 46869563526 / 46869586375 passed. JSON Assassin VI (46869094988) 100k median ms: NDJSON buffered Rod 35.851374, immediate 80.130089, jq 129.620181, jaq 282.279472; text buffered Rod 6.417253, awk 16.109703. Accumulator now calls checked arithmetic directly instead of allocating two temporary vectors per numeric record. Differential tests cover empty/mixed/overflow reductions. Jurassic CSV now includes peak_rss_kib from GNU time %M for each child process; wall time includes wrapper overhead, so compare only within the same measurement protocol. RSS is not allocation count or heap size. Pending new CI.
