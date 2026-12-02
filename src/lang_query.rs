@@ -3,6 +3,10 @@ use std::io::{self, Read, Write};
 use rodlang::{parser::RodParser, check::syntax_diagnostics, diagnostic};
 
 pub fn query(expression: &str, file: Option<&str>, input: &str, output: &str, compact: bool, stream: bool) -> io::Result<i32> {
+    query_with_buffer(expression, file, input, output, compact, stream, false)
+}
+
+pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, output: &str, compact: bool, stream: bool, buffered: bool) -> io::Result<i32> {
     use rodlang::{ast::Program, eval::{evaluate, Value}};
     use std::collections::BTreeMap;
     // O ponto isolado é identidade; os demais estágios recebem a entrada implicitamente.
@@ -26,7 +30,7 @@ pub fn query(expression: &str, file: Option<&str>, input: &str, output: &str, co
     };
     let body = declaration.expression.as_ref().ok_or_else(|| io::Error::other("Expected expression"))?;
     if stream {
-        return stream_query(body, file, input, output);
+        return stream_query(body, file, input, output, buffered);
     }
     if input == "text" { return Err(io::Error::other("Text input requires --stream")); }
     let raw = match file {
@@ -57,13 +61,20 @@ pub fn query(expression: &str, file: Option<&str>, input: &str, output: &str, co
     Ok(0)
 }
 
-fn stream_query(body: &rodlang::expression::Expression, file: Option<&str>, input: &str, output: &str) -> io::Result<i32> {
+fn stream_query(body: &rodlang::expression::Expression, file: Option<&str>, input: &str, output: &str, buffered: bool) -> io::Result<i32> {
     use std::io::BufReader;
     if !matches!(input, "ndjson" | "csv" | "tsv" | "text") || !matches!(output, "json" | "ndjson" | "raw") {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "Streaming requires NDJSON/CSV/TSV/text input, JSON/NDJSON/raw output"));
     }
     let stdout = io::stdout();
     let mut out = stdout.lock();
+    if buffered {
+        match file {
+            None | Some("-") => rodlang::stream::write_buffered(body, io::stdin().lock(), &mut out, input, output)?,
+            Some(path) => rodlang::stream::write_buffered(body, BufReader::new(std::fs::File::open(path)?), &mut out, input, output)?,
+        }
+        return Ok(0);
+    }
     match file {
         None | Some("-") => rodlang::stream::write(body, io::stdin().lock(), &mut out, input, output)?,
         Some(path) => rodlang::stream::write(body, BufReader::new(std::fs::File::open(path)?), &mut out, input, output)?,
