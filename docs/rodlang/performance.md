@@ -116,3 +116,7 @@ Same-run immediate/buffered comparison. Historical runs may use different hardwa
 ### Fusion Reactor I
 
 Naked String CI 46866516093 / 46866524013 passed. Text 100k median ms: Rod buffered 6.187830, immediate 36.802819, sed 12.369167, awk 13.081744, gawk 13.230292. Buffered Rod beats awk 2.11x on this fixture, not general text workloads. New compiled TextOp plan supports ordered literal contains filters, skip/take and exactly one line projection; filters after projection and unsupported operations fall back. Differential tests cover order and take(0). Pending CI. Historical benchmark comparisons use different runners.
+
+### JSON Assassin I
+
+Native Serde visitor builds RodLang Value directly for NDJSON, eliminating the intermediate serde_json tree. Finite floats and i64 range preserved; failed native decoding retries legacy conversion to preserve diagnostics and duplicate-key overwrite behavior. Added differential tests. Fusion Reactor runs were still in progress at start. No speedup claimed yet.
