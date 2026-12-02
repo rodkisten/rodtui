@@ -226,7 +226,7 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
                     crate::function::CallError::UnknownFunction => {
                         let names: Vec<_> = program.declarations.iter().filter(|d| d.kind == crate::ast::DeclarationKind::Function).filter_map(|d| d.name.as_deref()).collect();
                         let hint = crate::diagnostic::suggest_function(name, &names)
-                            .map(|candidate| format!(". Use {candidate}()")).unwrap_or_default();
+                            .map(|candidate| format!(". Use {candidate}")).unwrap_or_default();
                         EvalError::InvalidCall(format!("Unknown function {name}{hint}"))
                     },
                     other => EvalError::InvalidCall(format!("{other:?}")) })
