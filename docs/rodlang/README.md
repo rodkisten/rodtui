@@ -346,3 +346,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - Great Duel run 46784143851 succeeded. Median ns/update+all reads (Store vs reactive_graph): 10: 2800.194/3209.798; 100: 37720.179/43600.24; 1000: 617151.05/1787918.63; 10000: 7777018.8/149812261.6. Keep Store pending broader workloads; no general superiority claim.
 - Added unrelated string payload benchmark (0, 1 KiB, 64 KiB, 1 MiB, 8 MiB), seven samples, bounded iterations and final correctness checks. Measures latency, not allocations or RSS. Baseline before optimization; investigate transactional overlay and shared values after measurements.
+
+### Ghost Copy — transactional overlay
+
+- Memory Palace baseline run 46785357733 passed; median ns/update by payload bytes: 0=317.985, 1024=311.862, 65536=1765.49, 1048576=35261.6875, 8388608=575085.5.
+- Introduced borrowed ValueScope and record-local scope; public evaluate_in remains unchanged. Store evaluates against base plus staged changes, then extends base only after successful evaluation. Existing rollback tests retained; new test checks unchanged string allocation identity. Referenced values still clone when evaluated; no RSS or allocation count claim. Awaiting CI and benchmark comparison.
