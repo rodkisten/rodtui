@@ -46,7 +46,7 @@ for tool in ["awk", "gawk", "sed", "jq", "jaq"]:
     if not shutil.which(tool):
         raise RuntimeError(f"Required competitor missing: {tool}")
 
-for count in [1, 1000, 100000]:
+for count in [1, 1000, 100000, 1000000]:
     rows = [{"n": i % 100, "id": i} for i in range(count)]
     data = b"".join((json.dumps(row, separators=(",", ":")) + "\n").encode() for row in rows)
     expected = b"".join(f"{row['id']}\n".encode() for row in rows if row["n"] >= 50)
