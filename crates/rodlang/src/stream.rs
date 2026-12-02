@@ -480,6 +480,29 @@ mod tests {
     }
 
     #[test]
+    fn compiled_comparisons_match_generic_errors_and_values() {
+        for predicate in [".n >= 50", ".n == 50", ".n != 50", ".n < 50.0"] {
+            let source = format!("#derive result = $input |> filter({predicate})");
+            let tree = RodParser::new().unwrap().parse(&source).unwrap();
+            let program = crate::ast::Program::lower(&tree, &source).unwrap();
+            let body = program.declarations[0].expression.as_ref().unwrap();
+            let crate::expression::ExpressionKind::Call { arguments, .. } = &body.kind else { panic!("expected call"); };
+            for input in [b"{\"n\":50}\n".as_slice(), b"{\"n\":49}\n", b"{\"n\":50.0}\n", b"{}\n", b"null\n"] {
+                let mut generic = vec![Stage::Filter(&arguments[1])];
+                let mut compiled = Vec::new();
+                plan(body, &mut compiled).unwrap();
+                assert!(matches!(compiled.as_slice(), [Stage::CompareField { .. }]));
+                let mut expected = Vec::new();
+                let mut actual = Vec::new();
+                let a = process_records(io::Cursor::new(input), &mut expected, &mut generic, "raw");
+                let b = process_records(io::Cursor::new(input), &mut actual, &mut compiled, "raw");
+                assert_eq!(a.err().map(|e| e.to_string()), b.err().map(|e| e.to_string()));
+                assert_eq!(expected, actual);
+            }
+        }
+    }
+
+    #[test]
     fn streaming_codecs() {
         for (input, bytes, query, expected) in [
             ("csv", "name,amount\nA,10\nB,20\n", "map(int(.amount)) |> sum()", "30\n"),
