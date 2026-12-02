@@ -15,6 +15,7 @@ pub struct Store {
     program: Program,
     values: BTreeMap<String, Value>,
     states: BTreeSet<String>,
+    resources: BTreeSet<String>,
     derived: BTreeMap<String, Expression>,
     dependents: BTreeMap<String, BTreeSet<String>>,
     order: Vec<String>,
@@ -30,10 +31,14 @@ impl Store {
         }
         let values = evaluate_globals(program).map_err(StoreError::Evaluation)?;
         let mut states = BTreeSet::new();
+        let mut resources = BTreeSet::new();
         let mut derived = BTreeMap::new();
         for declaration in &program.declarations {
         // Configuração de recursos não é estado global.
-        if declaration.kind == crate::ast::DeclarationKind::Resource { continue; }
+        if declaration.kind == crate::ast::DeclarationKind::Resource {
+                resources.insert(declaration.name.clone().ok_or(StoreError::InvalidProgram)?);
+                continue;
+            }
             for binding in &declaration.bindings {
                 states.insert(binding.name.clone());
             }
@@ -70,7 +75,7 @@ impl Store {
         // Assim, toposort garante que os produtores sejam avaliados primeiro.
         let order = toposort(&graph, None).map_err(|_| StoreError::InvalidProgram)?
             .into_iter().map(|index| graph[index].clone()).collect();
-        Ok(Self { program: program.clone(), values, states, derived, dependents, order })
+        Ok(Self { program: program.clone(), values, states, resources, derived, dependents, order })
     }
 
     pub fn program(&self) -> &Program { &self.program }
@@ -99,10 +104,19 @@ impl Store {
     where
         I: IntoIterator<Item = (String, Value)>,
     {
+        self.apply(updates, false)
+    }
+
+    /// Apenas o runtime pode atualizar o snapshot de um recurso.
+    pub(crate) fn set_resource(&mut self, name: &str, value: Value) -> Result<Vec<String>, StoreError> {
+        self.apply([(name.to_owned(), value)], true)
+    }
+
+    fn apply<I: IntoIterator<Item = (String, Value)>>(&mut self, updates: I, resource: bool) -> Result<Vec<String>, StoreError> {
         // Valida todas as entradas antes de alterar o snapshot.
         let mut pending = BTreeMap::new();
         for (name, value) in updates {
-            if !self.states.contains(&name) { return Err(StoreError::UnknownState); }
+            if !(if resource { self.resources.contains(&name) } else { self.states.contains(&name) }) { return Err(StoreError::UnknownState); }
             if std::mem::discriminant(&self.values[&name]) != std::mem::discriminant(&value)
                 || !value.is_finite() {
                 return Err(StoreError::TypeMismatch);
@@ -149,6 +163,17 @@ mod tests {
     fn store(source: &str) -> Store {
         let tree = RodParser::new().unwrap().parse(source).unwrap();
         Store::new(&Program::lower(&tree, source).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn resource_snapshot_is_read_only_and_reactive() {
+        let mut store = store("#resource logs { command = [\"echo\"] }\n#derive total = $logs.data |> count()");
+        assert_eq!(store.values()["total"], Value::Int(0));
+        assert_eq!(store.set("logs", crate::resource::initial_value()), Err(StoreError::UnknownState));
+        let Value::Object(mut snapshot) = crate::resource::initial_value() else { unreachable!() };
+        snapshot.insert("data".into(), Value::Array(vec![Value::Int(1)]));
+        store.set_resource("logs", Value::Object(snapshot)).unwrap();
+        assert_eq!(store.values()["total"], Value::Int(1));
     }
 
     #[test]
