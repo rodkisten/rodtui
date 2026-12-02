@@ -144,3 +144,7 @@ Marathon / First Blood run 46870872815 passed. At 1M records, NDJSON filter/proj
 ### Function Factory I
 
 Prioritize jq-inspired native functions with JS familiarity. Added keys, values, type, abs, starts_with, ends_with, has, get, default. Object order is sorted; default is eager and null-only (not jq false-or-null); missing get returns null; has distinguishes present null. Negative array indices are unsupported. Function benchmarks compare equivalent fixtures with jq/jaq and publish root benchmarks.md after validated CI, refusing stale source commits. Full Jurassic Arena remains available manually. New results pending.
+
+### Object Magic II
+
+Added entries/from_entries (key/value records), pick/omit (array of string keys), merge (shallow, right wins), set/del (literal top-level key). All return new objects; missing keys ignored by pick/omit/del, duplicate entries last wins. Example: `rod 'pick(["name"]) |> set("active", true)'`. Seven new jq/jaq fixtures; previous Function Benchmarks run 46878138699 passed and automatically published root benchmarks.md. Full Jurassic Arena now dispatch-only. New validation pending.
