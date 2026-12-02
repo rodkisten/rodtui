@@ -28,7 +28,67 @@ fn write_with_policy<R: io::BufRead, W: Write>(body: &crate::expression::Express
     let mut stages = Vec::new();
     plan(body, &mut stages)?;
     validate_plan(&stages)?;
+    // Especializa somente a forma exata cuja semântica é conhecida.
+    if input == "text" && output == "raw" {
+        if let Some(needle) = text_contains_plan(&stages) {
+            return write_text_contains(reader, writer, &needle, immediate);
+        }
+    }
     process_input_policy(reader, writer, &mut stages, input, output, immediate)
+}
+
+// Reconhece filter(contains(.line, literal)) |> map(.line).
+// Qualquer outra expressão continua no avaliador genérico.
+fn text_contains_plan(stages: &[Stage<'_>]) -> Option<String> {
+    use crate::expression::ExpressionKind;
+    let [Stage::Filter(predicate), Stage::Map(projection)] = stages else { return None; };
+    if !matches!(&projection.kind, ExpressionKind::RecordField(field) if field == "line") {
+        return None;
+    }
+    let ExpressionKind::Call { name, arguments } = &predicate.kind else { return None; };
+    let [field, literal] = arguments.as_slice() else { return None; };
+    if name != "contains" || !matches!(&field.kind, ExpressionKind::RecordField(field) if field == "line") {
+        return None;
+    }
+    let ExpressionKind::StringLiteral(raw) = &literal.kind else { return None; };
+    serde_json::from_str(raw).ok()
+}
+
+fn write_text_contains<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, needle: &str, immediate: bool) -> io::Result<()> {
+    // Reutiliza o mesmo buffer, sem criar Value, mapa ou string por registro.
+    let mut line = Vec::new();
+    let mut number = 0usize;
+    let result = (|| -> io::Result<()> {
+        while read_bounded_line(&mut reader, &mut line, &mut number)? {
+            strip_text_terminator(&mut line);
+            let text = std::str::from_utf8(&line).map_err(io::Error::other)?;
+            if text.contains(needle) {
+                writer.write_all(&line)?;
+                writer.write_all(b"\n")?;
+                if immediate { writer.flush()?; }
+            }
+        }
+        Ok(())
+    })();
+    let flushed = writer.flush();
+    result.and(flushed)
+}
+
+fn read_bounded_line<R: io::BufRead>(reader: &mut R, line: &mut Vec<u8>, number: &mut usize) -> io::Result<bool> {
+    const MAX_RECORD: usize = 8 * 1024 * 1024;
+    line.clear();
+    let read = io::BufRead::read_until(&mut reader.by_ref().take((MAX_RECORD + 1) as u64), b'\n', line)?;
+    if read == 0 { return Ok(false); }
+    *number += 1;
+    if line.len() > MAX_RECORD { return Err(io::Error::other(format!("Line {number}: exceeds 8 MiB limit"))); }
+    Ok(true)
+}
+
+fn strip_text_terminator(line: &mut Vec<u8>) {
+    if line.last() == Some(&b'\n') {
+        line.pop();
+        if line.last() == Some(&b'\r') { line.pop(); }
+    }
 }
 
 // Cada estágio possui seu próprio estado; o plano empresta a AST.
@@ -192,18 +252,9 @@ fn process_events<R: io::BufRead, E: FnMut(crate::eval::Value) -> io::Result<()>
     let mut line = Vec::new();
     let mut number = 0usize;
     drive(stages, emit, || loop {
-        const MAX_RECORD: usize = 8 * 1024 * 1024;
-        line.clear();
-        let read = io::BufRead::read_until(&mut reader.by_ref().take((MAX_RECORD + 1) as u64), b'\n', &mut line)?;
-        if read == 0 { return Ok(None); }
-        number += 1;
-        if line.len() > MAX_RECORD { return Err(io::Error::other(format!("Line {number}: exceeds 8 MiB limit"))); }
+        if !read_bounded_line(&mut reader, &mut line, &mut number)? { return Ok(None); }
         if input == "text" {
-            // Remove apenas o terminador, preservando espaços e linhas vazias.
-            if line.last() == Some(&b'\n') {
-                line.pop();
-                if line.last() == Some(&b'\r') { line.pop(); }
-            }
+            strip_text_terminator(&mut line);
             let value = std::str::from_utf8(&line).map_err(io::Error::other)?;
             return Ok(Some(Value::Object(BTreeMap::from([("line".to_owned(), Value::String(value.to_owned()))]))));
         }
