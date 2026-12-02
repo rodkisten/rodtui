@@ -402,3 +402,7 @@ Native Serde visitor builds RodLang Value directly for NDJSON, eliminating the i
 ### JSON Assassin II
 
 Fusion Reactor CI 46867700041 / 46867712644 passed. Compile field-versus-numeric-literal comparisons into a borrowed field lookup and canonical compare operation; no numeric coercion changes. Other expressions remain interpreted. Differential tests cover missing fields, scalar records, mixed numeric types and comparison results. Native decoder and compiled comparisons await CI.
+
+### Key Thief I
+
+JSON Assassin I/II tests passed in 46869086969. Compile direct map(.field) to ProjectField and remove the selected value from the consumed BTreeMap rather than cloning it. Text fusion recognizes the new projection stage. Differential tests compare nested values, null, missing fields and scalar errors. Jurassic VI still running at implementation time; no measured projection speedup yet.
