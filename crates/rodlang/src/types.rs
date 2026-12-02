@@ -118,7 +118,8 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
                 if actual.len() != arity {
                     report(diagnostics, "E0304", format!("{name} expects {arity} arguments"), expression.span);
                 }
-                for (index, expected) in [Type::Array, Type::Int].into_iter().take(arity).enumerate() {
+                let expected_args = [Type::Array, if matches!(name.as_str(), "zip" | "concat") { Type::Array } else { Type::Int }, Type::Int];
+                for (index, expected) in expected_args.into_iter().take(arity).enumerate() {
                     if let Some(&ty) = actual.get(index) {
                         if ty != expected && ty != Type::Unknown {
                             report(diagnostics, "E0306", format!("{name} expects {expected:?}"), arguments[index].span);
@@ -127,7 +128,7 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
                 }
                 return match name.as_str() {
                     "count" => Type::Int,
-                    "take" | "skip" | "reverse" => Type::Array,
+                    "take" | "skip" | "reverse" | "slice" | "flatten" | "unique" | "compact" | "chunk" | "zip" | "concat" => Type::Array,
                     _ => Type::Unknown,
                 };
             }
