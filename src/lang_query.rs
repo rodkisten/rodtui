@@ -39,8 +39,14 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
         return Ok(1);
     }
     let program = Program::lower(&tree, &source).ok_or_else(|| io::Error::other("Invalid expression"))?;
-    let semantic = rodlang::semantic::analyze(&program).into_iter().filter(|item| {
-        !(item.code == "E0202" && item.message == "Unknown reactive reference $input")
+    let semantic = rodlang::semantic::analyze(&program).into_iter().filter_map(|mut item| {
+        if item.code == "E0202" && item.message == "Unknown reactive reference $input" {
+            return None;
+        }
+        // A CLI de consulta expõe códigos de runtime, mesmo quando o erro foi
+        // detectado cedo pelo analisador semântico.
+        if item.code == "E0204" { item.code = "E0401".into(); }
+        Some(item)
     }).collect::<Vec<_>>();
     if !semantic.is_empty() {
         render_query_diagnostics(semantic, expression, prefix)?;
@@ -68,7 +74,6 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
         Ok(value) => value,
         Err(error) => {
             use rodlang::eval::EvalError;
-            use std::io::IsTerminal;
             let (code, message) = match error {
                 EvalError::InvalidCall(message) => ("E0401", message),
                 EvalError::InvalidOperands => ("E0402", "Incompatible operand or argument types".into()),
