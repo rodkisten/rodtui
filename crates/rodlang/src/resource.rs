@@ -2,6 +2,17 @@
 use crate::{eval::Value, reactive::{Store, StoreError}};
 use std::collections::BTreeMap;
 
+/// Snapshot inicial observável, sem iniciar qualquer processo.
+pub fn initial_value() -> Value {
+    Value::Object(BTreeMap::from([
+        ("data".into(), Value::Array(Vec::new())),
+        ("loading".into(), Value::Bool(false)),
+        ("status".into(), Value::String("idle".into())),
+        ("error".into(), Value::Null),
+        ("generation".into(), Value::Int(0)),
+    ]))
+}
+
 /// Um evento possui os valores até transferi-los ao store.
 pub struct ResourceEvent {
     pub generation: u64,
