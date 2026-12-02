@@ -21,6 +21,7 @@ REPOSITORY_URL="https://github.com/rodkisten/rodtui.git"
 REPOSITORY_DIR="${ROD_REPO_DIR:-$HOME/code/rodtui}"
 INSTALL_DIR="${ROD_INSTALL_DIR:-$HOME/.local/bin}"
 BINARY_PATH="$INSTALL_DIR/rod"
+TREE_SITTER_VERSION="0.25.10"
 STASH_CREATED=0
 STASH_BEFORE=""
 RESTORED=0
@@ -67,6 +68,22 @@ require_command git
 require_command cargo
 require_command install
 require_command mkdir
+
+# A gramática da RodLang é gerada no build e depende do CLI compatível.
+# Instalamos pelo Cargo para não depender de Node/npm nem de permissões globais.
+ensure_tree_sitter() {
+  if command -v tree-sitter >/dev/null 2>&1; then
+    current_version="$(tree-sitter --version 2>/dev/null || true)"
+    case "$current_version" in
+      *"$TREE_SITTER_VERSION"*) return 0 ;;
+    esac
+  fi
+
+  say "Instalando tree-sitter-cli $TREE_SITTER_VERSION"
+  cargo install tree-sitter-cli --version "$TREE_SITTER_VERSION" --locked
+}
+
+ensure_tree_sitter
 
 # Clona apenas quando o checkout ainda não existe.
 if [ ! -d "$REPOSITORY_DIR/.git" ]; then
