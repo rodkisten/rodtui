@@ -118,6 +118,7 @@ fn strip_text_terminator(line: &mut Vec<u8>) {
 // Cada estágio possui seu próprio estado; o plano empresta a AST.
 enum Stage<'a> {
     Filter(&'a crate::expression::Expression),
+    CompareField { field: &'a str, operator: crate::expression::BinaryOperator, literal: crate::eval::Value },
     Map(&'a crate::expression::Expression),
     Take(usize),
     Skip(usize),
@@ -191,7 +192,7 @@ fn plan<'a>(expr: &'a crate::expression::Expression, stages: &mut Vec<Stage<'a>>
             };
             plan(input, stages)?;
             let stage = match name.as_str() {
-                "filter" => Stage::Filter(arg),
+                "filter" => compile_comparison(arg).unwrap_or(Stage::Filter(arg)),
                 "map" => Stage::Map(arg),
                 "take" | "skip" | "window" => {
                     // Avalia o limite uma vez, antes de consumir qualquer registro.
@@ -214,6 +215,20 @@ fn plan<'a>(expr: &'a crate::expression::Expression, stages: &mut Vec<Stage<'a>>
         }
         _ => Err(io::Error::other("Expected streaming pipeline")),
     }
+}
+
+// Compila apenas comparações campo/literal numérico; outras expressões mantêm a AST.
+fn compile_comparison(expr: &crate::expression::Expression) -> Option<Stage<'_>> {
+    use crate::{expression::{BinaryOperator::*, ExpressionKind}, eval::Value};
+    let ExpressionKind::Binary { operator, left, right } = &expr.kind else { return None; };
+    if !matches!(operator, Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual) { return None; }
+    let ExpressionKind::RecordField(field) = &left.kind else { return None; };
+    let literal = match &right.kind {
+        ExpressionKind::Integer(n) => Value::Int(*n),
+        ExpressionKind::Float(n) => Value::Float(*n),
+        _ => return None,
+    };
+    Some(Stage::CompareField { field, operator: *operator, literal })
 }
 
 // Reduções finais são terminais nesta versão; scans podem ser encadeados.
@@ -321,6 +336,15 @@ fn drive<E: FnMut(crate::eval::Value) -> io::Result<()>, F: FnMut() -> io::Resul
                         Value::Bool(false) => None,
                         _ => return Err(io::Error::other(format!("Record {number}: expected boolean predicate"))),
                     }
+                }
+                Stage::CompareField { field, operator, literal } => {
+                    // Consulta o campo por empréstimo e reutiliza a comparação oficial.
+                    let result = match &item {
+                        Value::Object(record) => record.get(*field).ok_or(crate::eval::EvalError::InvalidOperands)
+                            .and_then(|value| crate::eval::compare(*operator, value, literal)),
+                        _ => Err(crate::eval::EvalError::InvalidCall("Field shorthand requires a record context".into())),
+                    }.map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))?;
+                    if result == Value::Bool(true) { Some(item) } else { None }
                 }
                 Stage::Map(expr) => {
                     Some(evaluate_record(expr, &item).map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))?)
