@@ -107,10 +107,10 @@ Same-run immediate/buffered comparison. Historical runs may use different hardwa
 
 ## Outstanding work
 
-- Confirm Naked String CI and record results.
-- Extract aggregation measurements; add first-output latency, RSS, isolated startup, Nushell and larger datasets.
+- Profile allocations and retained memory in streaming paths; peak RSS is measured, but heap ownership and allocator behavior are not.
+- Run a controlled stripped-vs-unstripped binary-size experiment before changing release profile or packaging.
 - Generalize compiled operations and stage fusion without changing semantics.
-- Add paired same-run baselines and allocation measurements.
+- Add more paired same-run baselines for future optimizations; do not compare historical runners as if they were controlled experiments.
 - Keep README working log and this reference synchronized; record commit/run identifiers, commands, limitations and failures. Never infer a speedup from code alone.
 
 ### Fusion Reactor I
@@ -139,7 +139,7 @@ Accountant Turbo and RSS CI 46870070219 / 46870079254 passed. Recorded 100k medi
 
 ### Colosseum I
 
-Marathon / First Blood run 46870872815 passed. At 1M records, NDJSON filter/project median ms / KiB: Rod buffered 228.368 / 4728, Rod immediate 412.819 / 4636, jq 803.198 / 3468, jaq 1547.345 / 12768. Text buffered 35.672 ms vs awk 70.704 ms. NDJSON sum Rod 235.040 ms vs jq 686.128 and jaq 749.255. First visible line median ms: Rod 0.948195, jq unbuffered 2.105926, jaq 2.600313; Rod buffered 0/7 visible within 2s. Nushell 0.105.0 added to filter workloads, materialized string join for exact output, including empty output. Installation and syntax await CI; no Nushell performance claim yet.
+Marathon / First Blood run 46870872815 passed. At 1M records, NDJSON filter/project median ms / KiB: Rod buffered 228.368 / 4728, Rod immediate 412.819 / 4636, jq 803.198 / 3468, jaq 1547.345 / 12768. Text buffered 35.672 ms vs awk 70.704 ms. NDJSON sum Rod 235.040 ms vs jq 686.128 and jaq 749.255. First visible line median ms: Rod 0.948195, jq unbuffered 2.105926, jaq 2.600313; Rod buffered 0/7 visible within 2s. Nushell 0.105.0 was added to filter workloads. Its initial integration exposed two fixture/runtime issues later resolved in The Guillotine I: empty projections must not use `get id`, and `nu -c` requires explicit `--stdin` to expose piped input as `$in`.
 
 ### Function Factory I
 
@@ -171,3 +171,39 @@ Run 46888251961 validated the central builtin registry at source commit `7e5aae3
 ### Semantic Highlighting I
 
 The semantic renderer does not change benchmark semantics because subprocess-captured stdout is non-TTY and therefore remains plain JSON. Existing jq/jaq comparison fixtures continue to validate exact JSON equivalence. New unit coverage verifies that color-disabled rendering exactly matches `serde_json` and that runtime integer/float rendering uses distinct ANSI styles.
+
+
+### The Guillotine I
+
+Run 46920607853 passed at source `993618ce9dc541cbee47d256f54b3ffdbc3c2dee`. The new `guillotine.py` benchmark runs 15 randomized samples per process-baseline case and records wall time, GNU time peak RSS, binary bytes and output hash. The `version` case measures process/argument startup rather than equivalent data processing; `single_ndjson` is the closer query baseline.
+
+| Case | Engine | Median ms | Peak RSS KiB | Binary bytes |
+| --- | --- | ---: | ---: | ---: |
+| `--version` | Rod | 1.784376 | 3328 | 6,267,384 |
+| `--version` | jq | 1.872767 | 2728 | 30,952 |
+| `--version` | jaq | 2.055347 | 5660 | 7,273,736 |
+| one NDJSON record | Rod | 2.137318 | 4612 | 6,267,384 |
+| one NDJSON record | jq | 3.349648 | 3460 | 30,952 |
+| one NDJSON record | jaq | 3.272109 | 11352 | 7,273,736 |
+
+Rod is fastest in both same-run baseline cases, while jq retains the lowest peak RSS. Rod exceeds jq by 600 KiB on `--version` and 1152 KiB on the one-record query. This does not justify a package split for startup latency. The next memory work should target allocation/retention evidence rather than dependency-tree appearance.
+
+First Blood in the same run: Rod 1.274222 ms, jq unbuffered 2.345063 ms, jaq 1.996650 ms. Buffered Rod was censored in all seven samples because its 64 KiB policy intentionally delays visibility until flush/EOF.
+
+The CI release `rod` is a 6,267,384-byte dynamically linked PIE and is not stripped. `ldd` reports only libgcc_s, libc and the loader. The root package's `cargo tree -e normal` includes TUI and REPL dependencies, but that graph describes package dependency availability and is not evidence that every dependency is linked into the standalone `rod` executable. A future strip experiment should measure file size separately and must not assume latency or RSS improvements.
+
+The same run also validated Nushell 0.105.0 after adding explicit `--stdin` and an empty-safe projection. At 1M records:
+
+| Workload | Engine | Median ms | Peak RSS KiB |
+| --- | --- | ---: | ---: |
+| NDJSON filter/project | Rod buffered | 274.892 | 4720 |
+| NDJSON filter/project | jq | 903.524 | 3476 |
+| NDJSON filter/project | jaq | 2288.328 | 12764 |
+| NDJSON filter/project | Nu | 3846.415 | 144452 |
+| Text filter | Rod buffered | 41.883 | 4604 |
+| Text filter | awk | 85.942 | 4188 |
+| Text filter | Nu | 1238.961 | 127020 |
+
+Other same-run 1M medians: NDJSON sum Rod 269.335 ms / 4540 KiB, jq 778.929 / 3464, jaq 1000.637 / 12836; NDJSON count Rod 225.506 / 4688, jq 631.471 / 3464, jaq 597.551 / 12832. Text integer sum remains an intentional weak spot for this fixture: Rod 259.431 ms / 4688 KiB versus awk 102.976 / 4160 and gawk 102.658 / 4092.
+
+All timing/RSS comparisons above are valid only within this measurement protocol and runner. GNU time peak RSS is process RSS, not heap size or allocation count.

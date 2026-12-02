@@ -455,3 +455,25 @@ Run `bash examples/rodlang/signature-boutique.sh` after building the release bin
 RodLang already uses `tree-sitter-highlight` for lexical source highlighting. Semantic terminal rendering now adds a second layer based on evaluated `Value` types. Strings, integers, floats, booleans, nulls, object keys and punctuation have distinct shared palette tokens. Human-facing JSON is colored only when stdout is a TTY and `NO_COLOR` is absent; redirected or piped output stays byte-clean JSON. The palette is centralized in `palette.rs` and rendered through `anstyle`, avoiding duplicated raw ANSI definitions.
 
 This is intentionally closer to an inspector than a token colorizer: integer and float values can receive different colors even though both are JSON numbers. Source-level inferred-type overlays for references and expressions remain the next semantic-highlighting phase.
+
+
+### The Guillotine I
+
+Jurassic Arena run 46920607853 passed at source `993618ce9dc541cbee47d256f54b3ffdbc3c2dee`. The Guillotine now measures isolated process baseline with 15 randomized samples, GNU time peak RSS, binary size and exact-output validation before the full arena.
+
+Median process baselines on the same runner:
+
+| Case | Engine | Median ms | Peak RSS KiB | Binary bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `--version` | Rod | 1.784376 | 3328 | 6,267,384 |
+| `--version` | jq | 1.872767 | 2728 | 30,952 |
+| `--version` | jaq | 2.055347 | 5660 | 7,273,736 |
+| one NDJSON record | Rod | 2.137318 | 4612 | 6,267,384 |
+| one NDJSON record | jq | 3.349648 | 3460 | 30,952 |
+| one NDJSON record | jaq | 3.272109 | 11352 | 7,273,736 |
+
+First Blood in the same run measured first visible line medians of Rod 1.274222 ms, jq 2.345063 ms and jaq 1.996650 ms; buffered Rod intentionally produced no visible line before EOF in all seven samples. Cold start is therefore not the current optimization target. Rod uses more peak RSS than jq in these tiny process cases, so memory/allocation profiling remains more useful than splitting the CLI purely to chase startup.
+
+The CI Rod binary is a dynamically linked PIE, not stripped, and links only the normal system runtime libraries reported by `ldd` (libgcc_s, libc and loader). The package-level `cargo tree` still lists TUI/REPL dependencies but does not prove they are linked into the standalone `rod` binary. A controlled strip/size experiment is reasonable later; no runtime or RSS gain is assumed.
+
+Nushell 0.105.0 is now validated with explicit `--stdin` for `nu -c`. At 1M records in this run, NDJSON filter/project median was Rod buffered 274.892 ms / 4720 KiB versus jq 903.524 ms / 3476 KiB, jaq 2288.328 ms / 12764 KiB and Nu 3846.415 ms / 144452 KiB. Text filter median was Rod buffered 41.883 ms / 4604 KiB versus awk 85.942 ms / 4188 KiB and Nu 1238.961 ms / 127020 KiB. These are fixture-specific same-run results, not general language rankings.
