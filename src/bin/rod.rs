@@ -16,12 +16,15 @@ struct Args {
     compact: bool,
     #[arg(short, long)]
     stream: bool,
+    /// Buffer output in 64 KiB batches instead of flushing each record.
+    #[arg(long, requires = "stream")]
+    buffered: bool,
 }
 
 fn main() -> std::process::ExitCode {
     // Clap valida os argumentos antes de abrir arquivos ou ler stdin.
     let args = Args::parse();
-    match query::query(&args.expression, args.file.as_deref(), &args.input, &args.output, args.compact, args.stream) {
+    match query::query_with_buffer(&args.expression, args.file.as_deref(), &args.input, &args.output, args.compact, args.stream, args.buffered) {
         Ok(status) => std::process::ExitCode::from(status as u8),
         Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => std::process::ExitCode::SUCCESS,
         Err(error) => {
