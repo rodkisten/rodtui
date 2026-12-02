@@ -1,0 +1,32 @@
+name: Reactive Arena
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/reactive-arena/**'
+      - '.github/workflows/reactive-arena.yml'
+permissions:
+  contents: read
+concurrency:
+  group: reactive-arena-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  arena:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📦 Checkout
+        uses: actions/checkout@v4
+      - name: 🦀 Rust version
+        run: rustc --version && cargo --version
+      - name: 🧪 Tests
+        run: cargo test --manifest-path experiments/reactive-arena/Cargo.toml
+      - name: 🏎️ Benchmarks
+        run: |
+          set -o pipefail
+          cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench arena | tee arena.csv
+      - name: 📊 Upload measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: reactive-arena
+          path: arena.csv
