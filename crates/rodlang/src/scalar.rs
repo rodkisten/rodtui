@@ -3,9 +3,9 @@ use crate::eval::{EvalError, Value};
 
 pub fn arity(name: &str) -> Option<usize> {
     match name {
-        "int" | "float" | "trim" | "upper" | "lower" | "length" | "keys" | "values" | "type" | "abs" => Some(1),
-        "split" | "join" | "contains" | "starts_with" | "ends_with" | "has" | "get" | "default" => Some(2),
-        "replace" => Some(3),
+        "int" | "float" | "trim" | "upper" | "lower" | "length" | "keys" | "values" | "type" | "abs" | "entries" | "from_entries" => Some(1),
+        "split" | "join" | "contains" | "starts_with" | "ends_with" | "has" | "get" | "default" | "pick" | "omit" | "merge" | "del" => Some(2),
+        "replace" | "set" => Some(3),
         _ => None,
     }
 }
@@ -53,6 +53,40 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
         // Apenas null ativa o fallback; false, zero e texto vazio são valores válidos.
         ("default", [Null, fallback]) => fallback.clone(),
         ("default", [v, _]) => v.clone(),
+        ("entries", [Object(o)]) => Array(o.iter().map(|(k, v)| Object(std::collections::BTreeMap::from([
+            ("key".into(), String(k.clone())), ("value".into(), v.clone())
+        ]))).collect()),
+        ("from_entries", [Array(items)]) => {
+            let mut out = std::collections::BTreeMap::new();
+            for item in items {
+                let Object(entry) = item else { return Err(EvalError::InvalidOperands); };
+                let (Some(String(key)), Some(value)) = (entry.get("key"), entry.get("value")) else { return Err(EvalError::InvalidOperands); };
+                out.insert(key.clone(), value.clone());
+            }
+            Object(out)
+        }
+        ("pick" | "omit", [Object(o), Array(keys)]) => {
+            let keys = keys.iter().map(|key| match key {
+                String(k) => Ok(k.as_str()), _ => Err(EvalError::InvalidOperands),
+            }).collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+            Object(o.iter().filter(|(k, _)| keys.contains(k.as_str()) == (name == "pick"))
+                .map(|(k, v)| (k.clone(), v.clone())).collect())
+        }
+        ("merge", [Object(a), Object(b)]) => {
+            let mut out = a.clone();
+            out.extend(b.clone());
+            Object(out)
+        }
+        ("set", [Object(o), String(key), value]) => {
+            let mut out = o.clone();
+            out.insert(key.clone(), value.clone());
+            Object(out)
+        }
+        ("del", [Object(o), String(key)]) => {
+            let mut out = o.clone();
+            out.remove(key);
+            Object(out)
+        }
         ("replace", [String(s), String(from), String(to)]) => String(s.replace(from, to)),
         _ => return Err(EvalError::InvalidCall(format!("Invalid arguments for {name}"))),
     };
@@ -62,6 +96,20 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn object_transformations() {
+        let a = Value::Object(std::collections::BTreeMap::from([("a".into(), Value::Null), ("b".into(), Value::Int(2))]));
+        let entries = call("entries", &[a.clone()]).unwrap();
+        assert_eq!(call("from_entries", &[entries]), Ok(a.clone()));
+        let key = Value::String("a".into());
+        let picked = call("pick", &[a.clone(), Value::Array(vec![key.clone()])]).unwrap();
+        assert_eq!(call("has", &[picked, key.clone()]), Ok(Value::Bool(true)));
+        let removed = call("del", &[a.clone(), key.clone()]).unwrap();
+        assert_eq!(call("omit", &[a.clone(), Value::Array(vec![key.clone()])]), Ok(removed));
+        let updated = call("set", &[a.clone(), key.clone(), Value::Int(3)]).unwrap();
+        assert_eq!(call("merge", &[a, updated.clone()]), Ok(updated));
+        assert!(call("from_entries", &[Value::Array(vec![Value::Null])]).is_err());
+    }
     #[test]
     fn object_and_null_helpers() {
         let object = Value::Object(std::collections::BTreeMap::from([("a".into(), Value::Null)]));
