@@ -39,9 +39,9 @@ pub fn suggest<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a str> {
 
 /// Sugere funções nativas e funções declaradas pelo usuário.
 pub fn suggest_function<'a>(name: &str, user: &[&'a str]) -> Option<&'a str> {
-    let candidates: Vec<&str> = crate::scalar::NAMES.iter().chain(crate::collection::NAMES)
-        .chain(crate::codec::NAMES).copied()
-        .chain(["filter", "map", "sort_by", "group_by", "unique_by", "count_by", "jq", "jq_all"])
+    let candidates: Vec<&str> = crate::builtin::names()
+        .chain(crate::codec::NAMES.iter().copied())
+        .chain(["jq", "jq_all"])
         .chain(user.iter().copied()).collect();
     suggest(name, &candidates)
 }
