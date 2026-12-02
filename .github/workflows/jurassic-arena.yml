@@ -1,0 +1,46 @@
+name: Jurassic Arena
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/jurassic-arena/**'
+      - 'crates/rodlang/**'
+      - 'src/bin/rod.rs'
+      - 'src/lang_query.rs'
+      - '.github/workflows/jurassic-arena.yml'
+permissions:
+  contents: read
+concurrency:
+  group: jurassic-arena-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: 🌳 Parser generator
+        run: npm install -g tree-sitter-cli@0.25.10
+      - name: 🦖 Install competitors
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gawk jq sed
+          cargo install jaq --version 3.0.0 --locked
+      - name: 🦀 Build Rod
+        run: cargo build --release --bin rod
+      - name: 📋 Record versions
+        run: |
+          { rustc --version; target/release/rod --version; awk -W version 2>&1 || true; gawk --version; sed --version; jq --version; jaq --version; uname -a; lscpu; } > versions.txt
+      - name: ⚔️ Compare equivalent outputs
+        run: |
+          set -o pipefail
+          python3 experiments/jurassic-arena/benchmark.py target/release/rod | tee jurassic.csv
+      - name: 📊 Upload results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jurassic-arena
+          path: |
+            jurassic.csv
+            versions.txt
