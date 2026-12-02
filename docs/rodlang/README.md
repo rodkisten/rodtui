@@ -377,3 +377,7 @@ Run 46851015630 succeeded; all 147 timed executions matched expected bytes. Medi
 ### Fast Lane I
 
 - Streaming filter/map now borrow the record through evaluate_record instead of allocating a BTreeMap scope for each stage and record. Existing output flushing is deliberately unchanged to preserve live streaming semantics. Existing stream tests cover text/CSV/NDJSON and early termination. Pending CI and paired benchmark; record objects and referenced strings still allocate/clone.
+
+### Buffered Beast
+
+- Fast Lane I and Jurassic II CI passed (46851775450 and 46851450371). Added opt-in `rod --stream --buffered` with 64 KiB output buffer, explicit final flush including valid prefix on input error, default immediate mode preserved. Added parity regression and paired buffered/unbuffered CLI cases (378 timed runs). `rodtui lang query` remains immediate. First-output latency not yet measured.
