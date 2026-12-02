@@ -434,3 +434,8 @@ Object Magic II run 46878819398 passed. Added first/last/at (null on missing), s
 ### String Symphony I
 
 Twelve new string helpers: substring, index_of, last_index_of, repeat, pad_start/end, trim_start/end, replace_first, chars, lines, capitalize. Unicode scalar indexing (not graphemes/UTF-16), missing search -1, substring clamps and swaps endpoints, lines follows Rust str::lines. Repeat/padding growth bounded to 8 MiB (padding conservative worst-case UTF-8). Case conversion helpers deferred. Run `bash examples/rodlang/string-symphony.sh` after release build. Comparative fixtures use equivalent outputs, some jq expressions fixture-specific. CI pending.
+
+
+### Error Couture III
+
+Query diagnostics now run semantic preflight before evaluation. Unknown builtin typos are reported against the exact call span, use the same E0401 query-facing code, and suggest only the nearest function name without inventing arguments. Syntax/runtime diagnostics share one renderer against the original user expression, and the standalone `rod` binary uses the non-buffered wrapper so release builds remain warning-free.
