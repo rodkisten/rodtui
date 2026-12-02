@@ -186,6 +186,26 @@ Planned: nested layouts, responsive breakpoints, focus routing, menus with neste
 
 Planned: timelines, easing, spinner/progress animation, slide/reveal/expand transitions, reduced-motion support, and redraw-on-demand. Terminal opacity is simulated with color interpolation, not actual alpha blending.
 
+## Development installer
+
+Enquanto os artefatos de release ainda não são publicados, o binário `rod` pode ser
+instalado diretamente da `main` com o instalador de desenvolvimento:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rodkisten/rodtui/main/scripts/install-rod.sh | bash
+```
+
+O mesmo script também pode ser executado com Zsh:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rodkisten/rodtui/main/scripts/install-rod.sh | zsh
+```
+
+Ele clona ou entra em `~/code/rodtui`, preserva alterações locais rastreadas e
+não rastreadas, sincroniza a `main`, compila `rod` em release, executa os testes
+da RodLang e instala o binário em `~/.local/bin/rod`. O PATH é configurado de
+forma idempotente em Bash e Zsh.
+
 ## Installation (planned, not yet published)
 
 After the first verified release, the supported install command will be:
