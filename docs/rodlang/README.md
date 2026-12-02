@@ -426,3 +426,7 @@ Prioritize jq-inspired native functions with JS familiarity. Added keys, values,
 ### Object Magic II
 
 Added entries/from_entries (key/value records), pick/omit (array of string keys), merge (shallow, right wins), set/del (literal top-level key). All return new objects; missing keys ignored by pick/omit/del, duplicate entries last wins. Example: `rod 'pick(["name"]) |> set("active", true)'`. Seven new jq/jaq fixtures; previous Function Benchmarks run 46878138699 passed and automatically published root benchmarks.md. Full Jurassic Arena now dispatch-only. New validation pending.
+
+### Array Wonderland I
+
+Object Magic II run 46878819398 passed. Added first/last/at (null on missing), slice (exclusive end, clamped negative indices), flatten (one level), compact (null only), unique (stable, null/bool/int/string keys only), chunk (positive size), zip (shortest input), concat. Ten functions, owned collection operations, type inference and comparative fixtures. Example: `rod 'compact() |> unique() |> chunk(2)'`. Full validation pending.
