@@ -76,6 +76,33 @@ fn named_type(name: &str) -> Type {
     match name { "int" => Type::Int, "float" => Type::Float, "string" => Type::String, "bool" => Type::Bool, "null" => Type::Null, _ => Type::Unknown }
 }
 
+fn builtin_type(kind: crate::builtin::Kind) -> Type {
+    use crate::builtin::Kind;
+    match kind {
+        Kind::Int => Type::Int,
+        Kind::Float => Type::Float,
+        Kind::String => Type::String,
+        Kind::Bool => Type::Bool,
+        Kind::Array => Type::Array,
+        Kind::Object => Type::Object,
+        Kind::Any | Kind::Number => Type::Unknown,
+    }
+}
+
+fn accepts_builtin(kind: crate::builtin::Kind, actual: Type) -> bool {
+    use crate::builtin::Kind;
+    actual == Type::Unknown || match kind {
+        Kind::Any => true,
+        Kind::Int => actual == Type::Int,
+        Kind::Float => actual == Type::Float,
+        Kind::Number => matches!(actual, Type::Int | Type::Float),
+        Kind::String => actual == Type::String,
+        Kind::Bool => actual == Type::Bool,
+        Kind::Array => actual == Type::Array,
+        Kind::Object => actual == Type::Object,
+    }
+}
+
 fn report(diagnostics: &mut Vec<Diagnostic>, code: &str, message: String, span: crate::syntax::Span) {
     diagnostics.push(Diagnostic { code: code.into(), severity: Severity::Error, message, span, suggestion: None });
 }
@@ -100,37 +127,30 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
         ExpressionKind::Member { target, .. } => { infer(target, types, functions, diagnostics); Type::Unknown }
         ExpressionKind::Call { name, arguments } => {
             let actual: Vec<_> = arguments.iter().map(|arg| infer(arg, types, functions, diagnostics)).collect();
-            if let Some(arity) = crate::scalar::arity(name) {
-                if actual.len() != arity {
-                    report(diagnostics, "E0304", format!("{name} expects {arity} arguments"), expression.span);
+            if let Some(signature) = crate::builtin::signature(name)
+                .filter(|signature| matches!(signature.family, crate::builtin::Family::Scalar | crate::builtin::Family::Collection))
+            {
+                if actual.len() != signature.params.len() {
+                    diagnostics.push(Diagnostic {
+                        code: "E0304".into(),
+                        severity: Severity::Error,
+                        message: format!("{name} expects {} arguments, found {}", signature.params.len(), actual.len()),
+                        span: expression.span,
+                        suggestion: crate::builtin::display(name).map(|signature| format!("Signature: {signature}")),
+                    });
                 }
-                return match name.as_str() {
-                    "int" | "length" | "index_of" | "last_index_of" => Type::Int,
-                    "float" => Type::Float,
-                    "contains" | "starts_with" | "ends_with" | "has" => Type::Bool,
-                    "split" | "keys" | "values" | "entries" | "chars" | "lines" => Type::Array,
-                    "from_entries" | "pick" | "omit" | "merge" | "set" | "del" => Type::Object,
-                    "get" | "default" | "abs" => Type::Unknown,
-                    _ => Type::String,
-                };
-            }
-            if let Some(arity) = crate::collection::arity(name) {
-                if actual.len() != arity {
-                    report(diagnostics, "E0304", format!("{name} expects {arity} arguments"), expression.span);
-                }
-                let expected_args = [Type::Array, if matches!(name.as_str(), "zip" | "concat") { Type::Array } else { Type::Int }, Type::Int];
-                for (index, expected) in expected_args.into_iter().take(arity).enumerate() {
-                    if let Some(&ty) = actual.get(index) {
-                        if ty != expected && ty != Type::Unknown {
-                            report(diagnostics, "E0306", format!("{name} expects {expected:?}"), arguments[index].span);
-                        }
+                for ((argument, actual), parameter) in arguments.iter().zip(actual.iter().copied()).zip(signature.params.iter()) {
+                    if !accepts_builtin(parameter.kind, actual) {
+                        diagnostics.push(Diagnostic {
+                            code: "E0306".into(),
+                            severity: Severity::Error,
+                            message: format!("{name}: {} expects {}, received {:?}", parameter.name, parameter.kind.label(), actual).to_lowercase(),
+                            span: argument.span,
+                            suggestion: crate::builtin::display(name).map(|signature| format!("Signature: {signature}")),
+                        });
                     }
                 }
-                return match name.as_str() {
-                    "count" => Type::Int,
-                    "take" | "skip" | "reverse" | "slice" | "flatten" | "unique" | "compact" | "chunk" | "zip" | "concat" => Type::Array,
-                    _ => Type::Unknown,
-                };
+                return builtin_type(signature.returns);
             }
             if crate::collection::keyed(name) || matches!(name.as_str(), "filter" | "map") {
                 if actual.len() != 2 {
