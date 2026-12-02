@@ -152,6 +152,17 @@ mod tests {
     }
 
     #[test]
+    fn suggests_builtin_without_inventing_a_call_signature() {
+        let source = "#derive result = uppper()";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = Program::lower(&tree, source).unwrap();
+        let diagnostics = analyze(&program);
+        let diagnostic = diagnostics.iter().find(|item| item.code == "E0204").unwrap();
+        assert_eq!(diagnostic.suggestion.as_deref(), Some("Did you mean upper?"));
+        assert_eq!(diagnostic.span.slice(source), Some("uppper()"));
+    }
+
+    #[test]
     fn resolves_state_and_reports_typo() {
         let source = "#state { count = 1 }\n#derive good = $count\n#derive bad = $coutn";
         let tree = RodParser::new().unwrap().parse(source).unwrap();
