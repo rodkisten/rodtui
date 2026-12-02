@@ -27,11 +27,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gawk jq sed time
           cargo install jaq --version 3.0.0 --locked
+          curl -fsSL https://github.com/nushell/nushell/releases/download/0.105.0/nu-0.105.0-x86_64-unknown-linux-gnu.tar.gz -o /tmp/nu.tar.gz
+          tar -xzf /tmp/nu.tar.gz -C /tmp
+          sudo install /tmp/nu-0.105.0-x86_64-unknown-linux-gnu/nu /usr/local/bin/nu
       - name: 🦀 Build Rod
         run: cargo build --release --bin rod
       - name: 📋 Record versions
         run: |
-          { /usr/bin/time --version; rustc --version; target/release/rod --version; awk -W version 2>&1 || true; gawk --version; sed --version; jq --version; jaq --version; uname -a; lscpu; } > versions.txt
+          { /usr/bin/time --version; rustc --version; target/release/rod --version; awk -W version 2>&1 || true; gawk --version; sed --version; jq --version; jaq --version; nu --version; uname -a; lscpu; } > versions.txt
       - name: ⚔️ Compare equivalent outputs
         run: |
           set -o pipefail
