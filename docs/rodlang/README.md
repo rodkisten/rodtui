@@ -341,3 +341,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 ### Great Duel — Semantic repair
 
 - Run 46783877764 compiled RodLang; 54 passed, 3 failed because builtin count reserved state names. Restrict builtin reservation to function declarations; regression test covers state and builtin coexistence and function rejection. Removed unused stream test import. Awaiting clean rerun.
+
+### Memory Palace I — 2026-12-01
+
+- Great Duel run 46784143851 succeeded. Median ns/update+all reads (Store vs reactive_graph): 10: 2800.194/3209.798; 100: 37720.179/43600.24; 1000: 617151.05/1787918.63; 10000: 7777018.8/149812261.6. Keep Store pending broader workloads; no general superiority claim.
+- Added unrelated string payload benchmark (0, 1 KiB, 64 KiB, 1 MiB, 8 MiB), seven samples, bounded iterations and final correctness checks. Measures latency, not allocations or RSS. Baseline before optimization; investigate transactional overlay and shared values after measurements.
