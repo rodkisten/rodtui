@@ -257,9 +257,9 @@ fn process_input_policy<R: io::BufRead, W: Write>(reader: R, mut writer: W, stag
         match (&item, output) {
             (crate::eval::Value::String(s), "raw") => writer.write_all(s.as_bytes())?,
             _ => {
-                // Serializa antes de escrever para preservar BrokenPipe como erro de I/O.
-                let bytes = serde_json::to_vec(&item).map_err(io::Error::other)?;
-                writer.write_all(&bytes)?;
+                // Stream JSON directly into the destination. This preserves serde_json
+                // formatting while avoiding one temporary Vec allocation per emission.
+                serde_json::to_writer(&mut writer, &item).map_err(io::Error::other)?;
             }
         }
         writeln!(writer)?;
@@ -448,6 +448,20 @@ mod tests {
         buffered.clear();
         assert!(write_buffered(body, io::Cursor::new(b"{\"name\":\"A\"}\ninvalid\n"), &mut buffered, "ndjson", "raw").is_err());
         assert_eq!(buffered, b"A\n");
+    }
+
+    #[test]
+    fn raw_scalar_output_matches_serde_json_without_staging_buffer() {
+        let source = "#derive result = $input |> map(.value)";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = crate::ast::Program::lower(&tree, source).unwrap();
+        let body = program.declarations[0].expression.as_ref().unwrap();
+        let input = b"{\"value\":42}\n{\"value\":true}\n{\"value\":null}\n{\"value\":1.25}\n";
+        let mut output = Vec::new();
+
+        write_buffered(body, io::Cursor::new(input), &mut output, "ndjson", "raw").unwrap();
+
+        assert_eq!(output, b"42\ntrue\nnull\n1.25\n");
     }
 
     #[test]
