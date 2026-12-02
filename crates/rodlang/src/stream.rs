@@ -283,8 +283,15 @@ fn process_events<R: io::BufRead, E: FnMut(crate::eval::Value) -> io::Result<()>
             return Ok(Some(Value::Object(BTreeMap::from([("line".to_owned(), Value::String(value.to_owned()))]))));
         }
         if line.iter().all(u8::is_ascii_whitespace) { continue; }
-        let parsed = serde_json::from_slice(&line).map_err(|e| io::Error::other(format!("Line {number}: {e}")))?;
-        let value = Value::from_json(parsed).map_err(|e| io::Error::other(format!("Line {number}: {e:?}")))?;
+        // O caminho antigo preserva diagnósticos e a semântica de chaves duplicadas
+        // quando um valor inválido anterior é sobrescrito por outro válido.
+        let value = match Value::parse_json(&line) {
+            Ok(value) => value,
+            Err(_) => {
+                let parsed = serde_json::from_slice(&line).map_err(|e| io::Error::other(format!("Line {number}: {e}")))?;
+                Value::from_json(parsed).map_err(|e| io::Error::other(format!("Line {number}: {e:?}")))?
+            }
+        };
         return Ok(Some(value));
     })
 }
