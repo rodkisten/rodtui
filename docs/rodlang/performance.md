@@ -156,3 +156,8 @@ Object Magic II run 46878819398 passed. Added first/last/at (null on missing), s
 ### String Symphony I
 
 Twelve new string helpers: substring, index_of, last_index_of, repeat, pad_start/end, trim_start/end, replace_first, chars, lines, capitalize. Unicode scalar indexing (not graphemes/UTF-16), missing search -1, substring clamps and swaps endpoints, lines follows Rust str::lines. Repeat/padding growth bounded to 8 MiB (padding conservative worst-case UTF-8). Case conversion helpers deferred. Run `bash examples/rodlang/string-symphony.sh` after release build. Comparative fixtures use equivalent outputs, some jq expressions fixture-specific. CI pending.
+
+
+### Diagnostics-only validation
+
+Error Couture III changes diagnostics and CLI routing only; no function implementation changed. The Function Benchmarks workflow remains the regression gate and will republish `benchmarks.md` from the validated main SHA.
