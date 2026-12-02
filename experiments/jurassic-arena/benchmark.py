@@ -55,7 +55,7 @@ for count in [1, 1000, 100000, 1000000]:
         ("rod_buffered", [rod, "-i", "ndjson", "-o", "raw", "-s", "--buffered", "filter(.n >= 50) |> map(.id)"]),
         ("jq", ["jq", "-r", "select(.n >= 50) | .id"]),
         ("jaq", ["jaq", "-r", "select(.n >= 50) | .id"]),
-        ("nu", ["nu", "--no-config-file", "-c", "$in | lines | each {|line| $line | from json} | where n >= 50 | get id | each {|id| $id | into string} | str join (char nl) | $in + (char nl) | print --no-newline"]),
+        ("nu", ["nu", "--no-config-file", "-c", "$in | lines | each {|line| $line | from json} | where n >= 50 | get id | each {|id| $id | into string} | str join (char nl) | if ($in | is-empty) { \"\" } else { $in + (char nl) } | print --no-newline"]),
     ])
     text = b"".join(f"{'keep' if i % 2 else 'drop'} {i}\n".encode() for i in range(count))
     expected = b"".join(f"keep {i}\n".encode() for i in range(count) if i % 2)
