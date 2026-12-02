@@ -81,9 +81,9 @@ fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, l
             }
         }
         ExpressionKind::Reference(name) | ExpressionKind::Identifier(name) => {
-            if !matches!(symbols.get(name.as_str()), Some(DeclarationKind::State | DeclarationKind::Derive)) {
+            if !matches!(symbols.get(name.as_str()), Some(DeclarationKind::State | DeclarationKind::Derive | DeclarationKind::Resource)) {
                 let candidates: Vec<_> = symbols.iter().filter_map(|(&name, kind)| {
-                    matches!(kind, DeclarationKind::State | DeclarationKind::Derive).then_some(name)
+                    matches!(kind, DeclarationKind::State | DeclarationKind::Derive | DeclarationKind::Resource).then_some(name)
                 }).collect();
                 diagnostics.push(Diagnostic {
                     code: "E0202".into(), severity: Severity::Error,
