@@ -306,3 +306,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Idle resource snapshots in global evaluation, semantic references, read-only user state, internal transactional resource writes, bounded snapshot publication and reactive regression test authored.
 - [ ] Validate compilation and parser; scheduler dispatch to snapshots, lifecycle transitions, typed member validation and process execution remain pending.
+
+### Ringmaster I — 2026-12-01
+
+- [x] Scheduler::from_program registers declarative resources, sums queue capacities (shared queue, maximum 10000), dispatches snapshot events, preserves legacy array targets; integration test authored.
+- [ ] Lifecycle transitions, process execution, individual queue quotas and validation pending.
