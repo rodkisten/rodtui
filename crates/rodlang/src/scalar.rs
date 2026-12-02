@@ -129,6 +129,13 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
         }
         ("replace_first", [String(s), String(from), String(to)]) => String(s.replacen(from, to, 1)),
         ("replace", [String(s), String(from), String(to)]) => String(s.replace(from, to)),
+        ("pad_start" | "pad_end", [String(_), Int(_), actual]) => {
+            let received = match actual {
+                Int(_) => "int", Float(_) => "float", Bool(_) => "bool",
+                Null => "null", Array(_) => "array", Object(_) => "object", String(_) => "string",
+            };
+            return Err(EvalError::InvalidCall(format!("{name}: fill expects string, received {received}. Use {name}(5, \"0\") in a pipeline")));
+        }
         _ => return Err(EvalError::InvalidCall(format!("Invalid arguments for {name}"))),
     };
     if result.is_finite() { Ok(result) } else { Err(EvalError::Overflow) }
@@ -137,6 +144,11 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn padding_reports_wrong_fill_type() {
+        let error = call("pad_start", &[Value::String("7".into()), Value::Int(5), Value::Int(0)]).unwrap_err();
+        assert!(matches!(error, EvalError::InvalidCall(message) if message.contains("fill expects string, received int")));
+    }
     #[test]
     fn unicode_string_helpers() {
         let s = Value::String("🦀éabc".into());
