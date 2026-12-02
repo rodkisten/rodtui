@@ -381,6 +381,25 @@ mod tests {
     }
 
     #[test]
+    fn text_specialization_matches_generic_pipeline() {
+        for literal in ["\"\"", "\"keep\"", "\"é\"", "\"\\t\""] {
+            let source = format!("#derive result = $input |> filter(contains(.line, {literal})) |> map(.line)");
+            let tree = RodParser::new().unwrap().parse(&source).unwrap();
+            let program = crate::ast::Program::lower(&tree, &source).unwrap();
+            let body = program.declarations[0].expression.as_ref().unwrap();
+            let mut stages = Vec::new();
+            plan(body, &mut stages).unwrap();
+            assert!(text_contains_plan(&stages).is_some());
+            let input = "keep\r\n\né\n\tkeep\nlast\r".as_bytes();
+            let mut expected = Vec::new();
+            process_input(io::Cursor::new(input), &mut expected, &mut stages, "text", "raw").unwrap();
+            let mut actual = Vec::new();
+            write_buffered(body, io::Cursor::new(input), &mut actual, "text", "raw").unwrap();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn streaming_codecs() {
         for (input, bytes, query, expected) in [
             ("csv", "name,amount\nA,10\nB,20\n", "map(int(.amount)) |> sum()", "30\n"),
