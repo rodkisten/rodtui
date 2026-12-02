@@ -10,6 +10,7 @@ description = "RodLang language foundation"
 serde = { version = "1", features = ["derive"] }
 strsim = "0.11"
 ariadne = "0.5"
+anstyle = "1.0.14"
 tree-sitter = "0.25"
 tree-sitter-language = "0.1"
 
