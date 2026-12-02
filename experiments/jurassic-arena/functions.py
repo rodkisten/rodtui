@@ -12,6 +12,12 @@ writer = csv.writer(sys.stdout)
 writer.writerow(["case", "engine", "sample", "elapsed_ns"])
 rng = random.Random(42)
 cases = [
+    ("regex_test", "rod-42", 'test("\\\\d+")', 'test("\\\\d+")'),
+    ("regex_match", "rod-42", 'match("\\\\d+")', 'match("\\\\d+").string'),
+    ("regex_match_all", "a1 b22 c333", 'match_all("\\\\d+")', '[match("\\\\d+";"g").string]'),
+    ("regex_capture", "2026-12", 'capture("(?<year>\\\\d{4})-(?<month>\\\\d{2})")', 'capture("(?<year>\\\\d{4})-(?<month>\\\\d{2})")'),
+    ("regex_replace", "a1 b22", 'regex_replace("\\\\d+", "#")', 'gsub("\\\\d+";"#")'),
+    ("regex_split", "a, b,c", 'regex_split(",\\\\s*")', '[splits(",\\\\s*")]'),
     ("substring", "🦀éabc", "substring(0, 2)", ".[0:2]"),
     ("index_of", "abcabc", 'index_of("bc")', 'index("bc")'),
     ("last_index_of", "abcabc", 'last_index_of("bc")', 'rindex("bc")'),
