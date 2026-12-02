@@ -424,6 +424,31 @@ mod tests {
     }
 
     #[test]
+    fn fused_text_plan_preserves_stage_order() {
+        for query in [
+            "map(.line)",
+            "filter(contains(.line, \"a\")) |> filter(contains(.line, \"b\")) |> map(.line)",
+            "skip(1) |> filter(contains(.line, \"a\")) |> map(.line) |> take(2)",
+            "take(2) |> filter(contains(.line, \"b\")) |> map(.line)",
+            "map(.line) |> take(0)",
+        ] {
+            let source = format!("#derive result = $input |> {query}");
+            let tree = RodParser::new().unwrap().parse(&source).unwrap();
+            let program = crate::ast::Program::lower(&tree, &source).unwrap();
+            let body = program.declarations[0].expression.as_ref().unwrap();
+            let mut stages = Vec::new();
+            plan(body, &mut stages).unwrap();
+            assert!(compile_text_plan(&stages).is_some());
+            let input = b"a\nb\nab\nabc\n";
+            let mut expected = Vec::new();
+            process_input(io::Cursor::new(input), &mut expected, &mut stages, "text", "raw").unwrap();
+            let mut actual = Vec::new();
+            write(body, io::Cursor::new(input), &mut actual, "text", "raw").unwrap();
+            assert_eq!(actual, expected, "{query}");
+        }
+    }
+
+    #[test]
     fn streaming_codecs() {
         for (input, bytes, query, expected) in [
             ("csv", "name,amount\nA,10\nB,20\n", "map(int(.amount)) |> sum()", "30\n"),
