@@ -1,0 +1,62 @@
+"""Benchmark de processos reais, com validação byte a byte antes da medição."""
+import csv
+import hashlib
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+rod = str(Path(sys.argv[1]).resolve())
+rng = random.Random(42)
+samples = 7
+writer = csv.writer(sys.stdout)
+writer.writerow(["case", "engine", "records", "sample", "elapsed_ns", "input_bytes", "output_sha256"])
+
+def execute(command, data):
+    # Inclui startup, leitura, processamento e escrita; exclui geração dos dados.
+    start = time.perf_counter_ns()
+    result = subprocess.run(command, input=data, capture_output=True, check=True, timeout=120)
+    return result.stdout, time.perf_counter_ns() - start
+
+def measure(case, count, data, expected, commands):
+    # Não aceita resultados incorretos nem ferramentas ausentes silenciosamente.
+    for engine, command in commands:
+        actual, _ = execute(command, data)
+        if actual != expected:
+            raise RuntimeError(f"{case}/{engine}: output mismatch")
+    for sample in range(1, samples + 1):
+        order = commands.copy()
+        rng.shuffle(order)
+        for engine, command in order:
+            actual, elapsed = execute(command, data)
+            if actual != expected:
+                raise RuntimeError(f"{case}/{engine}: output mismatch")
+            writer.writerow([case, engine, count, sample, elapsed, len(data), hashlib.sha256(actual).hexdigest()])
+            sys.stdout.flush()
+
+for tool in ["awk", "gawk", "sed", "jq", "jaq"]:
+    if not shutil.which(tool):
+        raise RuntimeError(f"Required competitor missing: {tool}")
+
+for count in [1, 1000, 100000]:
+    rows = [{"n": i % 100, "id": i} for i in range(count)]
+    data = b"".join((json.dumps(row, separators=(",", ":")) + "\n").encode() for row in rows)
+    expected = b"".join(f"{row['id']}\n".encode() for row in rows if row["n"] >= 50)
+    measure("ndjson_filter_project", count, data, expected, [
+        ("rod", [rod, "-i", "ndjson", "-o", "raw", "-s", "filter(.n >= 50) |> map(.id)"]),
+        ("jq", ["jq", "-r", "select(.n >= 50) | .id"]),
+        ("jaq", ["jaq", "-r", "select(.n >= 50) | .id"]),
+    ])
+    text = b"".join(f"{'keep' if i % 2 else 'drop'} {i}\n".encode() for i in range(count))
+    expected = b"".join(f"keep {i}\n".encode() for i in range(count) if i % 2)
+    measure("text_filter", count, text, expected, [
+        ("rod", [rod, "-i", "text", "-o", "raw", "-s", 'filter(contains(.line, "keep ")) |> map(.line)']),
+        ("awk", ["awk", "/^keep /"]),
+        ("gawk", ["gawk", "/^keep /"]),
+        ("sed", ["sed", "-n", "/^keep /p"]),
+    ])
