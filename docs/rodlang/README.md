@@ -418,3 +418,7 @@ Accountant Turbo and RSS CI 46870070219 / 46870079254 passed. Recorded 100k medi
 ### Colosseum I
 
 Marathon / First Blood run 46870872815 passed. At 1M records, NDJSON filter/project median ms / KiB: Rod buffered 228.368 / 4728, Rod immediate 412.819 / 4636, jq 803.198 / 3468, jaq 1547.345 / 12768. Text buffered 35.672 ms vs awk 70.704 ms. NDJSON sum Rod 235.040 ms vs jq 686.128 and jaq 749.255. First visible line median ms: Rod 0.948195, jq unbuffered 2.105926, jaq 2.600313; Rod buffered 0/7 visible within 2s. Nushell 0.105.0 added to filter workloads, materialized string join for exact output, including empty output. Installation and syntax await CI; no Nushell performance claim yet.
+
+### Function Factory I
+
+Prioritize jq-inspired native functions with JS familiarity. Added keys, values, type, abs, starts_with, ends_with, has, get, default. Object order is sorted; default is eager and null-only (not jq false-or-null); missing get returns null; has distinguishes present null. Negative array indices are unsupported. Function benchmarks compare equivalent fixtures with jq/jaq and publish root benchmarks.md after validated CI, refusing stale source commits. Full Jurassic Arena remains available manually. New results pending.
