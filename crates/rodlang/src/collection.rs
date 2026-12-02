@@ -3,7 +3,7 @@ use crate::{eval::{arithmetic, EvalError, Value}, expression::BinaryOperator};
 
 /// Uma única tabela de aridade serve ao runtime e à análise estática.
 pub fn keyed(name: &str) -> bool {
-    matches!(name, "sort_by" | "group_by" | "unique_by" | "count_by")
+    crate::builtin::signature(name).is_some_and(|signature| signature.family == crate::builtin::Family::Keyed)
 }
 
 // Chaves escalares ordenáveis, sem converter inteiros para floats.
@@ -59,15 +59,8 @@ pub fn organize(name: &str, items: Vec<(Value, Value)>) -> Result<Value, EvalErr
     }
 }
 
-pub const NAMES: &[&str] = &["sum", "avg", "count", "reverse", "first", "last", "flatten", "unique", "compact", "take", "skip", "at", "chunk", "zip", "concat", "slice"];
-
 pub fn arity(name: &str) -> Option<usize> {
-    match name {
-        "sum" | "avg" | "count" | "reverse" | "first" | "last" | "flatten" | "unique" | "compact" => Some(1),
-        "take" | "skip" | "at" | "chunk" | "zip" | "concat" => Some(2),
-        "slice" => Some(3),
-        _ => None,
-    }
+    crate::builtin::arity(name, crate::builtin::Family::Collection)
 }
 
 // Normaliza índices negativos sem overflow, inclusive i64::MIN.
