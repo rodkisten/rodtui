@@ -271,7 +271,7 @@ fn drive<E: FnMut(crate::eval::Value) -> io::Result<()>, F: FnMut() -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ast::Program, parser::RodParser};
+    use crate::parser::RodParser;
     #[test]
     fn stream_publishes_reactive_resource() {
         use crate::{ast::Program, eval::Value, reactive::Store, resource::{Resource, ResourceEvent}};
