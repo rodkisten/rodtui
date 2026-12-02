@@ -1,14 +1,6 @@
 name: Jurassic Arena
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'experiments/jurassic-arena/**'
-      - 'crates/rodlang/**'
-      - 'src/bin/rod.rs'
-      - 'src/lang_query.rs'
-      - '.github/workflows/jurassic-arena.yml'
 permissions:
   contents: read
 concurrency:
