@@ -26,21 +26,8 @@ pub fn analyze(program: &Program) -> Vec<Diagnostic> {
     // A segunda passagem resolve referências sem executar expressões.
     for declaration in &program.declarations {
         if declaration.kind == DeclarationKind::Resource {
-            // As propriedades são locais e aceitam apenas configuração literal.
-            let mut seen = std::collections::BTreeSet::new();
-            for binding in &declaration.bindings {
-                let valid = seen.insert(binding.name.as_str()) && match (binding.name.as_str(), &binding.expression.kind) {
-                    ("command", ExpressionKind::Array(items)) => !items.is_empty() && items.iter().all(|item| matches!(&item.kind, ExpressionKind::StringLiteral(_))),
-                    ("format", ExpressionKind::StringLiteral(s)) => matches!(s.as_str(), "\"ndjson\"" | "\"csv\"" | "\"tsv\"" | "\"text\""),
-                    ("retain" | "queue", ExpressionKind::Integer(n)) => (1..=10_000).contains(n),
-                    _ => false,
-                };
-                if !valid {
-                    diagnostics.push(Diagnostic { code: "E0210".into(), severity: Severity::Error, message: format!("Invalid or duplicate resource property {}", binding.name), span: binding.span, suggestion: None });
-                }
-            }
-            if !seen.contains("command") {
-                diagnostics.push(Diagnostic { code: "E0210".into(), severity: Severity::Error, message: "Resource requires command".into(), span: declaration.span, suggestion: None });
+            if let Err(errors) = crate::resource_config::ResourceConfig::lower(declaration) {
+                diagnostics.extend(errors);
             }
             continue;
         }
