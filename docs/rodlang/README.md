@@ -316,3 +316,9 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Typed lifecycle transitions, atomic metadata updates, stale generation rejection, scheduler supervisor API and regression test authored.
 - [ ] Automatic producer lifecycle, terminal data rejection, restart coordination, external process execution and compilation validation pending. History is retained across transitions.
+
+### Reactive Arena I — 2026-12-01
+
+- [x] Isolated experiment at `experiments/reactive-arena`, pinned reactive_graph 0.2.7 (declared MSRV 1.88), candidate transaction validation, ArcMemo lazy computation and unrelated-signal regression tests authored.
+- [ ] Run `cargo test --manifest-path experiments/reactive-arena/Cargo.toml`; verify transitive MSRV, benchmark against current Store, test dynamic dependencies, diamond graphs, concurrency and effects. Single-signal atomic publication proves only the scalar candidate model; no general rollback or runtime migration yet.
+- Reference: https://docs.rs/crate/reactive_graph/0.2.7
