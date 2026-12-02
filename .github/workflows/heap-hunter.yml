@@ -1,0 +1,52 @@
+name: Heap Hunter
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heap-hunter-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 🌳 Install parser generator
+        run: npm install -g tree-sitter-cli@0.25.10
+
+      - name: 🦀 Build allocation harness
+        run: |
+          cargo build \
+            --release \
+            --manifest-path experiments/heap-hunter/Cargo.toml \
+            --target-dir target/heap-hunter
+
+      - name: 🔬 Profile streaming allocations
+        run: |
+          set -o pipefail
+          python3 experiments/heap-hunter/benchmark.py \
+            target/heap-hunter/release/rodlang-heap-hunter \
+            | tee heap-hunter.csv
+
+      - name: 📦 Record profiler versions
+        run: |
+          {
+            rustc --version
+            cargo --version
+            cargo tree --manifest-path experiments/heap-hunter/Cargo.toml
+          } > heap-hunter-versions.txt
+
+      - name: 📊 Upload allocation report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: heap-hunter
+          path: |
+            heap-hunter.csv
+            heap-hunter-versions.txt
