@@ -2,12 +2,10 @@
 import csv
 import hashlib
 import json
-import os
 import random
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -59,4 +57,22 @@ for count in [1, 1000, 100000]:
         ("awk", ["awk", "/^keep /"]),
         ("gawk", ["gawk", "/^keep /"]),
         ("sed", ["sed", "-n", "/^keep /p"]),
+    ])
+
+    # Agregações inteiras evitam divergências de arredondamento entre engines.
+    for operation in ["sum", "count"]:
+        expected = f"{sum(row['n'] for row in rows) if operation == 'sum' else count}\n".encode()
+        expression = "map(.n) |> sum()" if operation == "sum" else "count()"
+        reducer = "reduce inputs as $row (0; . + $row.n)" if operation == "sum" else "reduce inputs as $row (0; . + 1)"
+        measure("ndjson_" + operation, count, data, expected, [
+            ("rod", [rod, "-i", "ndjson", "-o", "raw", "-s", expression]),
+            ("jq", ["jq", "-n", "-r", reducer]),
+            ("jaq", ["jaq", "-n", "-r", reducer]),
+        ])
+    numbers = b"".join(f"{i % 100}\n".encode() for i in range(count))
+    expected = f"{sum(i % 100 for i in range(count))}\n".encode()
+    measure("text_sum", count, numbers, expected, [
+        ("rod", [rod, "-i", "text", "-o", "raw", "-s", "map(int(.line)) |> sum()"]),
+        ("awk", ["awk", "{total += $1} END {print total+0}"]),
+        ("gawk", ["gawk", "{total += $1} END {print total+0}"]),
     ])
