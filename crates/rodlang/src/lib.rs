@@ -31,3 +31,5 @@ pub mod resource;
 pub mod stream;
 
 pub mod scheduler;
+
+pub mod resource_config;
