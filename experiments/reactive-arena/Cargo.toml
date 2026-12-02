@@ -7,3 +7,7 @@ publish = false
 
 [dependencies]
 reactive_graph = "=0.2.7"
+
+[[bench]]
+name = "arena"
+harness = false
