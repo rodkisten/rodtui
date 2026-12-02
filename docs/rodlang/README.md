@@ -430,3 +430,7 @@ Added entries/from_entries (key/value records), pick/omit (array of string keys)
 ### Array Wonderland I
 
 Object Magic II run 46878819398 passed. Added first/last/at (null on missing), slice (exclusive end, clamped negative indices), flatten (one level), compact (null only), unique (stable, null/bool/int/string keys only), chunk (positive size), zip (shortest input), concat. Ten functions, owned collection operations, type inference and comparative fixtures. Example: `rod 'compact() |> unique() |> chunk(2)'`. Full validation pending.
+
+### String Symphony I
+
+Twelve new string helpers: substring, index_of, last_index_of, repeat, pad_start/end, trim_start/end, replace_first, chars, lines, capitalize. Unicode scalar indexing (not graphemes/UTF-16), missing search -1, substring clamps and swaps endpoints, lines follows Rust str::lines. Repeat/padding growth bounded to 8 MiB (padding conservative worst-case UTF-8). Case conversion helpers deferred. Run `bash examples/rodlang/string-symphony.sh` after release build. Comparative fixtures use equivalent outputs, some jq expressions fixture-specific. CI pending.
