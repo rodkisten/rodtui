@@ -13,13 +13,22 @@ pub fn run<R: io::BufRead, E: FnMut(crate::eval::Value) -> io::Result<()>>(body:
 
 /// Adaptador textual compartilhado pelos executáveis.
 pub fn write<R: io::BufRead, W: Write>(body: &crate::expression::Expression, reader: R, writer: W, input: &str, output: &str) -> io::Result<()> {
+    write_with_policy(body, reader, writer, input, output, true)
+}
+
+/// Saída em lote com buffer limitado; mantém o modo imediato como padrão.
+pub fn write_buffered<R: io::BufRead, W: Write>(body: &crate::expression::Expression, reader: R, writer: W, input: &str, output: &str) -> io::Result<()> {
+    write_with_policy(body, reader, io::BufWriter::with_capacity(64 * 1024, writer), input, output, false)
+}
+
+fn write_with_policy<R: io::BufRead, W: Write>(body: &crate::expression::Expression, reader: R, writer: W, input: &str, output: &str, immediate: bool) -> io::Result<()> {
     if !matches!(input, "ndjson" | "csv" | "tsv" | "text") || !matches!(output, "json" | "ndjson" | "raw") {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unsupported streaming format"));
     }
     let mut stages = Vec::new();
     plan(body, &mut stages)?;
     validate_plan(&stages)?;
-    process_input(reader, writer, &mut stages, input, output)
+    process_input_policy(reader, writer, &mut stages, input, output, immediate)
 }
 
 // Cada estágio possui seu próprio estado; o plano empresta a AST.
@@ -132,8 +141,13 @@ fn validate_plan(stages: &[Stage<'_>]) -> io::Result<()> {
 }
 
 // O decoder fornece um registro por chamada; o motor não conhece o formato.
-fn process_input<R: io::BufRead, W: Write>(reader: R, mut writer: W, stages: &mut [Stage<'_>], input: &str, output: &str) -> io::Result<()> {
-    process_events(reader, stages, input, |item| {
+#[cfg(test)]
+fn process_input<R: io::BufRead, W: Write>(reader: R, writer: W, stages: &mut [Stage<'_>], input: &str, output: &str) -> io::Result<()> {
+    process_input_policy(reader, writer, stages, input, output, true)
+}
+
+fn process_input_policy<R: io::BufRead, W: Write>(reader: R, mut writer: W, stages: &mut [Stage<'_>], input: &str, output: &str, immediate: bool) -> io::Result<()> {
+    let result = process_events(reader, stages, input, |item| {
         match (&item, output) {
             (crate::eval::Value::String(s), "raw") => writer.write_all(s.as_bytes())?,
             _ => {
@@ -143,8 +157,12 @@ fn process_input<R: io::BufRead, W: Write>(reader: R, mut writer: W, stages: &mu
             }
         }
         writeln!(writer)?;
-        writer.flush()
-    })
+        if immediate { writer.flush()?; }
+        Ok(())
+    });
+    // Entrega também o prefixo válido quando um registro posterior falha.
+    let flushed = writer.flush();
+    result.and(flushed)
 }
 
 // O destino recebe ownership do valor, sem serialização intermediária.
