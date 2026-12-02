@@ -6,8 +6,13 @@ rust-version = "1.88"
 publish = false
 
 [dependencies]
+rodlang = { path = "../../crates/rodlang" }
 reactive_graph = "=0.2.7"
 
 [[bench]]
 name = "arena"
+harness = false
+
+[[bench]]
+name = "duel"
 harness = false
