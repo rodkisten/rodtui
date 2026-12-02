@@ -148,7 +148,10 @@ impl Accumulator {
                 return Err(io::Error::other("Expected numeric record"));
             }
             // Reutiliza a aritmética validada da biblioteca, com overflow e promoção.
-            self.total = crate::collection::call("sum", vec![Value::Array(vec![self.total.clone(), item])])
+            if !item.is_finite() { return Err(io::Error::other("InvalidOperands")); }
+            // O total é escalar; transfere ownership sem vetores intermediários.
+            let total = std::mem::replace(&mut self.total, Value::Int(0));
+            self.total = crate::eval::arithmetic(crate::expression::BinaryOperator::Add, total, item)
                 .map_err(|e| io::Error::other(format!("{e:?}")))?;
         }
         Ok(())
@@ -533,6 +536,22 @@ mod tests {
             assert_eq!(a.err().map(|e| e.to_string()), b.err().map(|e| e.to_string()));
             assert_eq!(expected, actual);
         }
+    }
+
+    #[test]
+    fn accumulator_matches_materialized_reductions() {
+        use crate::eval::Value;
+        for kind in ["sum", "avg", "count"] {
+            for items in [vec![], vec![Value::Int(2), Value::Int(3)], vec![Value::Int(2), Value::Float(0.5)]] {
+                let expected = crate::collection::call(kind, vec![Value::Array(items.clone())]).unwrap();
+                let mut acc = Accumulator::new(kind);
+                for item in items { acc.push(item).unwrap(); }
+                assert_eq!(acc.result(), expected);
+            }
+        }
+        let mut acc = Accumulator::new("sum");
+        acc.push(Value::Int(i64::MAX)).unwrap();
+        assert!(acc.push(Value::Int(1)).is_err());
     }
 
     #[test]
