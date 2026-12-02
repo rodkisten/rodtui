@@ -43,7 +43,29 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
     };
     let value = rodlang::codec::call(&format!("{input}_parse"), &[Value::String(raw)]).map_err(io::Error::other)?;
     let values = BTreeMap::from([("input".to_owned(), value)]);
-    let result = evaluate(body, &values).map_err(|error| io::Error::other(format!("{error:?}")))?;
+    let result = match evaluate(body, &values) {
+        Ok(value) => value,
+        Err(error) => {
+            use rodlang::eval::EvalError;
+            use std::io::IsTerminal;
+            let (code, message) = match error {
+                EvalError::InvalidCall(message) => ("E0401", message),
+                EvalError::InvalidOperands => ("E0402", "Incompatible operand or argument types".into()),
+                EvalError::DivisionByZero => ("E0403", "Cannot divide by zero".into()),
+                EvalError::Overflow => ("E0404", "Numeric or allocation limit exceeded".into()),
+                EvalError::UnknownReference(name) => ("E0405", format!("Unknown reference: {name}")),
+                EvalError::InvalidString => ("E0406", "Invalid string literal".into()),
+                EvalError::UnresolvedDependencies => ("E0407", "Unresolved dependencies".into()),
+            };
+            let item = diagnostic::Diagnostic {
+                code: code.into(), severity: diagnostic::Severity::Error,
+                message, span: body.span, suggestion: None,
+            };
+            let color = io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+            diagnostic::render(&item, "<query>", &source, io::stderr().lock(), color)?;
+            return Ok(2);
+        }
+    };
     // Serializa antes de escrever para evitar saída parcial em caso de erro.
     let rendered = match output {
         "json" if compact => serde_json::to_string(&result).map_err(io::Error::other)?,
