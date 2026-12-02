@@ -59,6 +59,8 @@ pub fn organize(name: &str, items: Vec<(Value, Value)>) -> Result<Value, EvalErr
     }
 }
 
+pub const NAMES: &[&str] = &["sum", "avg", "count", "reverse", "first", "last", "flatten", "unique", "compact", "take", "skip", "at", "chunk", "zip", "concat", "slice"];
+
 pub fn arity(name: &str) -> Option<usize> {
     match name {
         "sum" | "avg" | "count" | "reverse" | "first" | "last" | "flatten" | "unique" | "compact" => Some(1),
