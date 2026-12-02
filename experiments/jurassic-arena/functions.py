@@ -12,6 +12,18 @@ writer = csv.writer(sys.stdout)
 writer.writerow(["case", "engine", "sample", "elapsed_ns"])
 rng = random.Random(42)
 cases = [
+    ("substring", "🦀éabc", "substring(0, 2)", ".[0:2]"),
+    ("index_of", "abcabc", 'index_of("bc")', 'index("bc")'),
+    ("last_index_of", "abcabc", 'last_index_of("bc")', 'rindex("bc")'),
+    ("repeat", "abc", "repeat(100)", ". * 100"),
+    ("trim_start", "  abc ", "trim_start()", 'sub("^ +"; "")'),
+    ("trim_end", " abc  ", "trim_end()", 'sub(" +$"; "")'),
+    ("chars", "🦀éabc", "chars()", "explode | map([.] | implode)"),
+    ("lines", "a\nb", "lines()", 'split("\\n")'),
+    ("capitalize", "abc", "capitalize()", '.[0:1] | ascii_upcase + "bc"'),
+    ("pad_start", "7", 'pad_start(3,"0")', '"00" + .'),
+    ("pad_end", "7", 'pad_end(3,"0")', '. + "00"'),
+    ("replace_first", "abcabc", 'replace_first("a","x")', 'sub("a";"x")'),
     ("first", [1,2,3], "first()", ".[0]"),
     ("last", [1,2,3], "last()", ".[-1]"),
     ("at", [1,2,3], "at(1)", ".[1]"),
