@@ -63,6 +63,31 @@ pub fn evaluate(expression: &Expression, values: &BTreeMap<String, Value>) -> Re
 
 /// O programa é emprestado durante chamadas aninhadas; a profundidade limita recursão.
 pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, program: &Program, depth: usize) -> Result<Value, EvalError> {
+    evaluate_scope(expression, values, program, depth)
+}
+
+/// Consulta emprestada: o avaliador não precisa possuir nem copiar o ambiente.
+pub(crate) trait ValueScope {
+    fn get(&self, name: &str) -> Option<&Value>;
+}
+
+impl ValueScope for BTreeMap<String, Value> {
+    fn get(&self, name: &str) -> Option<&Value> { BTreeMap::get(self, name) }
+}
+
+/// Um registro local sombreia o contexto externo sem clonar seus valores.
+struct RecordScope<'a> {
+    parent: &'a dyn ValueScope,
+    record: &'a Value,
+}
+
+impl ValueScope for RecordScope<'_> {
+    fn get(&self, name: &str) -> Option<&Value> {
+        if name == "@record" { Some(self.record) } else { self.parent.get(name) }
+    }
+}
+
+pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, program: &Program, depth: usize) -> Result<Value, EvalError> {
     if depth >= 128 { return Err(EvalError::InvalidCall("Call depth exceeded".into())); }
     match &expression.kind {
         ExpressionKind::Integer(n) => Ok(Value::Int(*n)),
@@ -80,36 +105,34 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
                 _ => Err(EvalError::InvalidCall("Field shorthand requires a record context".into())),
             }
         }
-        ExpressionKind::Array(items) => items.iter().map(|item| evaluate_in(item, values, program, depth + 1)).collect::<Result<Vec<_>, _>>().map(Value::Array),
+        ExpressionKind::Array(items) => items.iter().map(|item| evaluate_scope(item, values, program, depth + 1)).collect::<Result<Vec<_>, _>>().map(Value::Array),
         ExpressionKind::Object(pairs) => {
             let mut object = BTreeMap::new();
             for (key, expr) in pairs {
                 if object.contains_key(key) { return Err(EvalError::InvalidOperands); }
-                object.insert(key.clone(), evaluate_in(expr, values, program, depth + 1)?);
+                object.insert(key.clone(), evaluate_scope(expr, values, program, depth + 1)?);
             }
             Ok(Value::Object(object))
         }
         ExpressionKind::Index { target, index } => {
-            match (evaluate_in(target, values, program, depth + 1)?, evaluate_in(index, values, program, depth + 1)?) {
+            match (evaluate_scope(target, values, program, depth + 1)?, evaluate_scope(index, values, program, depth + 1)?) {
                 (Value::Array(items), Value::Int(index)) => usize::try_from(index).ok().and_then(|i| items.get(i).cloned()).ok_or(EvalError::InvalidOperands),
                 (Value::Object(mut items), Value::String(key)) => items.remove(&key).ok_or(EvalError::InvalidOperands),
                 _ => Err(EvalError::InvalidOperands),
             }
         }
-        ExpressionKind::Member { target, member } => match evaluate_in(target, values, program, depth + 1)? {
+        ExpressionKind::Member { target, member } => match evaluate_scope(target, values, program, depth + 1)? {
             Value::Object(mut items) => items.remove(member).ok_or(EvalError::InvalidOperands),
             _ => Err(EvalError::InvalidOperands),
         },
         ExpressionKind::Call { name, arguments } => {
             if crate::collection::keyed(name) {
                 let [input, body] = arguments.as_slice() else { return Err(EvalError::InvalidCall(format!("{name} expects input and key expression"))); };
-                let Value::Array(items) = evaluate_in(input, values, program, depth + 1)? else { return Err(EvalError::InvalidOperands); };
-                let mut scope = values.clone();
+                let Value::Array(items) = evaluate_scope(input, values, program, depth + 1)? else { return Err(EvalError::InvalidOperands); };
                 let mut pairs = Vec::with_capacity(items.len());
                 for item in items {
-                    scope.insert("@record".into(), item);
-                    let key = evaluate_in(body, &scope, program, depth + 1)?;
-                    let item = scope.remove("@record").ok_or(EvalError::InvalidOperands)?;
+                    let scope = RecordScope { parent: values, record: &item };
+                    let key = evaluate_scope(body, &scope, program, depth + 1)?;
                     pairs.push((key, item));
                 }
                 return crate::collection::organize(name, pairs);
@@ -118,21 +141,19 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
                 let [input, body] = arguments.as_slice() else {
                     return Err(EvalError::InvalidCall(format!("{name} expects input and expression")));
                 };
-                let Value::Array(items) = evaluate_in(input, values, program, depth + 1)? else {
+                let Value::Array(items) = evaluate_scope(input, values, program, depth + 1)? else {
                     return Err(EvalError::InvalidOperands);
                 };
-                // Uma cópia do ambiente por operação, não por registro.
-                // O contexto interno é substituído a cada iteração.
-                let mut scope = values.clone();
+                // O registro empresta o ambiente externo, sem cópia profunda.
                 let mut output = Vec::with_capacity(items.len());
                 for item in items {
-                    scope.insert("@record".into(), item);
-                    let result = evaluate_in(body, &scope, program, depth + 1)?;
+                    let scope = RecordScope { parent: values, record: &item };
+                    let result = evaluate_scope(body, &scope, program, depth + 1)?;
                     if name == "map" {
                         output.push(result);
                     } else {
                         match result {
-                            Value::Bool(true) => output.push(scope.remove("@record").ok_or(EvalError::InvalidOperands)?),
+                            Value::Bool(true) => output.push(item),
                             Value::Bool(false) => {}
                             _ => return Err(EvalError::InvalidOperands),
                         }
@@ -140,7 +161,7 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
                 }
                 return Ok(Value::Array(output));
             }
-            let args = arguments.iter().map(|arg| evaluate_in(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
+            let args = arguments.iter().map(|arg| evaluate_scope(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
             if crate::scalar::arity(name).is_some() {
                 return crate::scalar::call(name, &args);
             }
@@ -158,19 +179,19 @@ pub fn evaluate_in(expression: &Expression, values: &BTreeMap<String, Value>, pr
         }
         ExpressionKind::Binary { operator, left, right } => {
             use BinaryOperator::*;
-            let lhs = evaluate_in(left, values, program, depth + 1)?;
+            let lhs = evaluate_scope(left, values, program, depth + 1)?;
             // Curto-circuito: o lado direito só é executado quando necessário.
             if matches!(operator, And | Or) {
                 let Value::Bool(flag) = lhs else { return Err(EvalError::InvalidOperands); };
                 if (*operator == And && !flag) || (*operator == Or && flag) {
                     return Ok(Value::Bool(flag));
                 }
-                return match evaluate_in(right, values, program, depth + 1)? {
+                return match evaluate_scope(right, values, program, depth + 1)? {
                     Value::Bool(value) => Ok(Value::Bool(value)),
                     _ => Err(EvalError::InvalidOperands),
                 };
             }
-            let rhs = evaluate_in(right, values, program, depth + 1)?;
+            let rhs = evaluate_scope(right, values, program, depth + 1)?;
             if matches!(operator, Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual) {
                 return compare(*operator, &lhs, &rhs);
             }
