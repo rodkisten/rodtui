@@ -12,6 +12,13 @@ writer = csv.writer(sys.stdout)
 writer.writerow(["case", "engine", "sample", "elapsed_ns"])
 rng = random.Random(42)
 cases = [
+    ("entries", {"a": 1, "b": 2}, "entries()", "to_entries"),
+    ("from_entries", [{"key": "a", "value": 1}], "from_entries()", "from_entries"),
+    ("pick", {"a": 1, "b": 2}, 'pick(["a"])', '{a}'),
+    ("omit", {"a": 1, "b": 2}, 'omit(["a"])', 'del(.a)'),
+    ("merge", {"a": 1}, 'merge({"b":2})', '. + {b:2}'),
+    ("set", {"a": 1}, 'set("a", 2)', '.a = 2'),
+    ("del", {"a": 1, "b": 2}, 'del("a")', 'del(.a)'),
     ("keys", {f"k{i:05}": i for i in range(10000)}, "keys()", "keys"),
     ("values", {f"k{i:05}": i for i in range(10000)}, "values()", "[to_entries[].value]"),
     ("has", {"a": None}, 'has("a")', 'has("a")'),
