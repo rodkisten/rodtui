@@ -28,8 +28,9 @@ pub struct Store {
     values: BTreeMap<String, Value>,
     states: BTreeSet<String>,
     resources: BTreeSet<String>,
-    derived: BTreeMap<String, Expression>,
-    dependents: BTreeMap<String, BTreeSet<String>>,
+    derived: Vec<Option<Expression>>,
+    dependents: Vec<Vec<usize>>,
+    parents: Vec<Vec<usize>>,
     order: Vec<String>,
     ranks: BTreeMap<String, usize>,
 }
@@ -88,8 +89,24 @@ impl Store {
         // Assim, toposort garante que os produtores sejam avaliados primeiro.
         let order: Vec<String> = toposort(&graph, None).map_err(|_| StoreError::InvalidProgram)?
             .into_iter().map(|index| graph[index].clone()).collect();
-        let ranks = order.iter().enumerate().map(|(rank, name)| (name.clone(), rank)).collect();
-        Ok(Self { program: program.clone(), values, states, resources, derived, dependents, order, ranks })
+        let ranks: BTreeMap<String, usize> = order.iter().enumerate().map(|(rank, name)| (name.clone(), rank)).collect();
+        // Compila as arestas em índices densos uma única vez.
+        let mut edges = vec![Vec::new(); order.len()];
+        let mut parents = vec![Vec::new(); order.len()];
+        for (parent, children) in dependents {
+            let from = ranks[&parent];
+            for child in children {
+                let to = ranks[&child];
+                edges[from].push(to);
+                parents[to].push(from);
+            }
+        }
+        // A inspeção pública preserva a ordenação alfabética anterior.
+        for incoming in &mut parents {
+            incoming.sort_by(|a, b| order[*a].cmp(&order[*b]));
+        }
+        let derived = order.iter().map(|name| derived.remove(name)).collect();
+        Ok(Self { program: program.clone(), values, states, resources, derived, dependents: edges, parents, order, ranks })
     }
 
     pub fn program(&self) -> &Program { &self.program }
@@ -100,10 +117,8 @@ impl Store {
 
     /// Inspeciona dependências diretas sem expor o grafo interno.
     pub fn dependencies(&self, name: &str) -> Option<Vec<&str>> {
-        self.values.get(name)?;
-        Some(self.dependents.iter()
-            .filter(|(_, children)| children.contains(name))
-            .map(|(parent, _)| parent.as_str()).collect())
+        let rank = *self.ranks.get(name)?;
+        Some(self.parents[rank].iter().map(|parent| self.order[*parent].as_str()).collect())
     }
 
     /// Retorna os nomes cujos valores realmente mudaram.
@@ -143,9 +158,7 @@ impl Store {
         let mut changed = Vec::new();
         let mut dirty = BTreeSet::new();
         for (name, value) in pending {
-            if let Some(children) = self.dependents.get(&name) {
-                dirty.extend(children.iter().map(|child| self.ranks[child]));
-            }
+            dirty.extend(self.dependents[self.ranks[&name]].iter().copied());
             changed.push(name.clone());
             next.insert(name, value);
         }
@@ -154,15 +167,13 @@ impl Store {
         // A fila ordenada visita somente consumidores invalidados, na ordem topológica.
         while let Some(rank) = dirty.pop_first() {
             let symbol = &self.order[rank];
-            let expression = &self.derived[symbol];
+            let expression = self.derived[rank].as_ref().ok_or(StoreError::InvalidProgram)?;
             let scope = TransactionScope { base: &self.values, changes: &next };
             let value = evaluate_scope(expression, &scope, &self.program, 0).map_err(StoreError::Evaluation)?;
             if scope.get(symbol) != Some(&value) {
                 next.insert(symbol.clone(), value);
                 changed.push(symbol.clone());
-                if let Some(children) = self.dependents.get(symbol) {
-                    dirty.extend(children.iter().map(|child| self.ranks[child]));
-                }
+                dirty.extend(self.dependents[rank].iter().copied());
             }
         }
         // Só transferimos ownership após todas as avaliações terem sucesso.
@@ -206,6 +217,14 @@ mod tests {
         assert_eq!(store.set("count", Value::Int(3)).unwrap(), vec!["count", "doubled", "total"]);
         assert_eq!(store.values()["total"], Value::Int(7));
         assert!(store.set("count", Value::Int(3)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn indexed_dependencies_preserve_public_order() {
+        let store = store("#state { zebra = 1; alpha = 2 }\n#derive total = $zebra + $alpha");
+        assert_eq!(store.dependencies("total"), Some(vec!["alpha", "zebra"]));
+        assert_eq!(store.dependencies("alpha"), Some(vec![]));
+        assert_eq!(store.dependencies("missing"), None);
     }
 
     #[test]
