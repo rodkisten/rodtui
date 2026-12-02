@@ -61,10 +61,18 @@ pub fn organize(name: &str, items: Vec<(Value, Value)>) -> Result<Value, EvalErr
 
 pub fn arity(name: &str) -> Option<usize> {
     match name {
-        "sum" | "avg" | "count" | "reverse" => Some(1),
-        "take" | "skip" => Some(2),
+        "sum" | "avg" | "count" | "reverse" | "first" | "last" | "flatten" | "unique" | "compact" => Some(1),
+        "take" | "skip" | "at" | "chunk" | "zip" | "concat" => Some(2),
+        "slice" => Some(3),
         _ => None,
     }
+}
+
+// Normaliza índices negativos sem overflow, inclusive i64::MIN.
+fn boundary(index: i64, len: usize) -> usize {
+    let len = len as i128;
+    let index = i128::from(index);
+    (if index < 0 { len + index } else { index }).clamp(0, len) as usize
 }
 
 pub fn call(name: &str, args: Vec<Value>) -> Result<Value, EvalError> {
@@ -76,6 +84,58 @@ pub fn call(name: &str, args: Vec<Value>) -> Result<Value, EvalError> {
     let Some(Value::Array(mut items)) = args.next() else { return Err(EvalError::InvalidOperands); };
     match name {
         "count" => i64::try_from(items.len()).map(Value::Int).map_err(|_| EvalError::Overflow),
+        "first" => Ok(items.into_iter().next().unwrap_or(Value::Null)),
+        "last" => Ok(items.pop().unwrap_or(Value::Null)),
+        "at" => {
+            let Some(Value::Int(i)) = args.next() else { return Err(EvalError::InvalidOperands); };
+            let len = items.len() as i128;
+            let i = if i < 0 { len + i128::from(i) } else { i128::from(i) };
+            Ok(if i >= 0 && i < len { items.swap_remove(i as usize) } else { Value::Null })
+        }
+        "slice" => {
+            let (Some(Value::Int(start)), Some(Value::Int(end))) = (args.next(), args.next()) else { return Err(EvalError::InvalidOperands); };
+            let start = boundary(start, items.len());
+            let end = boundary(end, items.len()).max(start);
+            items.truncate(end);
+            items.drain(..start);
+            Ok(Value::Array(items))
+        }
+        "flatten" => {
+            // Uma camada, como Array.flat() sem argumento.
+            let mut out = Vec::new();
+            for item in items {
+                match item { Value::Array(inner) => out.extend(inner), other => out.push(other) }
+            }
+            Ok(Value::Array(out))
+        }
+        "compact" => { items.retain(|v| !matches!(v, Value::Null)); Ok(Value::Array(items)) }
+        "unique" => {
+            // Chaves escalares ordenáveis; preserva a primeira ocorrência.
+            let mut seen = std::collections::BTreeSet::new();
+            let mut out = Vec::new();
+            for item in items {
+                if seen.insert(key(item.clone())?) { out.push(item); }
+            }
+            Ok(Value::Array(out))
+        }
+        "chunk" => {
+            let Some(Value::Int(n)) = args.next() else { return Err(EvalError::InvalidOperands); };
+            let n = usize::try_from(n).map_err(|_| EvalError::InvalidOperands)?;
+            if n == 0 { return Err(EvalError::InvalidOperands); }
+            let mut iter = items.into_iter();
+            let mut out = Vec::new();
+            loop {
+                let part: Vec<_> = iter.by_ref().take(n).collect();
+                if part.is_empty() { break; }
+                out.push(Value::Array(part));
+            }
+            Ok(Value::Array(out))
+        }
+        "zip" | "concat" => {
+            let Some(Value::Array(other)) = args.next() else { return Err(EvalError::InvalidOperands); };
+            if name == "concat" { items.extend(other); Ok(Value::Array(items)) }
+            else { Ok(Value::Array(items.into_iter().zip(other).map(|(a,b)| Value::Array(vec![a,b])).collect())) }
+        }
         "reverse" => { items.reverse(); Ok(Value::Array(items)) }
         "take" | "skip" => {
             let Some(Value::Int(n)) = args.next() else { return Err(EvalError::InvalidOperands); };
@@ -103,6 +163,17 @@ pub fn call(name: &str, args: Vec<Value>) -> Result<Value, EvalError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn array_transformations() {
+        let data = || Value::Array(vec![Value::Int(1), Value::Null, Value::Int(1), Value::Int(2)]);
+        assert_eq!(call("at", vec![data(), Value::Int(-1)]), Ok(Value::Int(2)));
+        assert_eq!(call("at", vec![data(), Value::Int(i64::MIN)]), Ok(Value::Null));
+        assert_eq!(call("slice", vec![data(), Value::Int(-2), Value::Int(4)]), Ok(Value::Array(vec![Value::Int(1), Value::Int(2)])));
+        assert_eq!(call("unique", vec![data()]), Ok(Value::Array(vec![Value::Int(1), Value::Null, Value::Int(2)])));
+        assert_eq!(call("compact", vec![data()]), Ok(Value::Array(vec![Value::Int(1), Value::Int(1), Value::Int(2)])));
+        assert!(call("chunk", vec![data(), Value::Int(0)]).is_err());
+        assert_eq!(call("first", vec![Value::Array(vec![])]), Ok(Value::Null));
+    }
     #[test]
     fn aggregates_and_checks_overflow() {
         let data = || vec![Value::Array(vec![Value::Int(2), Value::Int(3)])];
