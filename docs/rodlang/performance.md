@@ -166,3 +166,8 @@ Error Couture III changes diagnostics and CLI routing only; no function implemen
 ### Signature Boutique I
 
 Run 46888251961 validated the central builtin registry at source commit `7e5aae32b9e4619c8b74c05b22b75b0d07f86cf9`: 78 unit tests passed, release build passed, equivalent function outputs passed, and the benchmark report was republished automatically. The signature refactor does not add new benchmark cases because function behavior is unchanged; the existing suite remains the regression/performance gate.
+
+
+### Semantic Highlighting I
+
+The semantic renderer does not change benchmark semantics because subprocess-captured stdout is non-TTY and therefore remains plain JSON. Existing jq/jaq comparison fixtures continue to validate exact JSON equivalence. New unit coverage verifies that color-disabled rendering exactly matches `serde_json` and that runtime integer/float rendering uses distinct ANSI styles.
