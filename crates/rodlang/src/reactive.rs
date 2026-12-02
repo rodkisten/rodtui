@@ -1,6 +1,18 @@
 //! Store reativa: valores derivados são recalculados apenas quando necessário.
-use crate::{ast::Program, eval::{evaluate_in, evaluate_globals, EvalError, Value}, expression::{Expression, ExpressionKind}};
+use crate::{ast::Program, eval::{evaluate_scope, evaluate_globals, EvalError, Value, ValueScope}, expression::{Expression, ExpressionKind}};
 use std::collections::{BTreeMap, BTreeSet};
+
+// O overlay contém apenas valores alterados; a base permanece intacta.
+struct TransactionScope<'a> {
+    base: &'a BTreeMap<String, Value>,
+    changes: &'a BTreeMap<String, Value>,
+}
+
+impl ValueScope for TransactionScope<'_> {
+    fn get(&self, name: &str) -> Option<&Value> {
+        self.changes.get(name).or_else(|| self.base.get(name))
+    }
+}
 use petgraph::{algo::toposort, graph::DiGraph};
 
 #[derive(Debug, PartialEq)]
@@ -93,7 +105,7 @@ impl Store {
     }
 
     /// Retorna os nomes cujos valores realmente mudaram.
-    /// A cópia temporária permite rollback integral em caso de erro.
+    /// O overlay temporário permite rollback integral em caso de erro.
     pub fn set(&mut self, name: &str, value: Value) -> Result<Vec<String>, StoreError> {
         self.set_many([(name.to_owned(), value)])
     }
@@ -125,7 +137,7 @@ impl Store {
         }
         pending.retain(|name, value| self.values.get(name) != Some(value));
         if pending.is_empty() { return Ok(Vec::new()); }
-        let mut next = self.values.clone();
+        let mut next = BTreeMap::new();
         let mut changed = Vec::new();
         let mut dirty = BTreeSet::new();
         for (name, value) in pending {
@@ -140,8 +152,9 @@ impl Store {
         for symbol in &self.order {
             if !dirty.remove(symbol) { continue; }
             let expression = &self.derived[symbol];
-            let value = evaluate_in(expression, &next, &self.program, 0).map_err(StoreError::Evaluation)?;
-            if next.get(symbol) != Some(&value) {
+            let scope = TransactionScope { base: &self.values, changes: &next };
+            let value = evaluate_scope(expression, &scope, &self.program, 0).map_err(StoreError::Evaluation)?;
+            if scope.get(symbol) != Some(&value) {
                 next.insert(symbol.clone(), value);
                 changed.push(symbol.clone());
                 if let Some(children) = self.dependents.get(symbol) {
@@ -150,7 +163,7 @@ impl Store {
             }
         }
         // Só transferimos ownership após todas as avaliações terem sucesso.
-        self.values = next;
+        self.values.extend(next);
         Ok(changed)
     }
 }
@@ -198,6 +211,17 @@ mod tests {
         let changed = store.set_many([("a".to_owned(), Value::Int(2)), ("b".to_owned(), Value::Int(4))]).unwrap();
         assert_eq!(changed, vec!["a", "b", "delta", "ratio"]);
         assert_eq!(store.values()["ratio"], Value::Int(5));
+    }
+
+    #[test]
+    fn unrelated_payload_keeps_allocation() {
+        let mut store = store("#state { counter = 0; payload = \"large payload\" }\n#derive doubled = $counter * 2");
+        let Value::String(payload) = &store.values()["payload"] else { unreachable!() };
+        let address = payload.as_ptr();
+        store.set("counter", Value::Int(2)).unwrap();
+        let Value::String(payload) = &store.values()["payload"] else { unreachable!() };
+        assert_eq!(payload.as_ptr(), address);
+        assert_eq!(store.values()["doubled"], Value::Int(4));
     }
 
     #[test]
