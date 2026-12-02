@@ -373,3 +373,7 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 ### Jurassic Arena I — measured results
 
 Run 46851015630 succeeded; all 147 timed executions matched expected bytes. Median ms at 1/1000/100000 records: NDJSON Rod 1.039859/2.087384/80.241842, jq 1.890126/3.544666/88.024654, jaq 2.334585/5.453580/201.217714. Text Rod .853954/1.651019/60.374955, awk 1.137723/1.228971/9.039215, gawk 1.158794/1.221352/9.098122, sed .872224/.982944/10.054347. Rod wins measured NDJSON cases, loses large text case to awk by 6.68x. Synthetic fixtures only; text predicates equivalent on fixture but not arbitrary input. Profile record construction, expression evaluation and output flushing before optimizing. Aggregation run 46851450371 dispatched.
+
+### Fast Lane I
+
+- Streaming filter/map now borrow the record through evaluate_record instead of allocating a BTreeMap scope for each stage and record. Existing output flushing is deliberately unchanged to preserve live streaming semantics. Existing stream tests cover text/CSV/NDJSON and early termination. Pending CI and paired benchmark; record objects and referenced strings still allocate/clone.
