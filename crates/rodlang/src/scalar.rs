@@ -3,8 +3,8 @@ use crate::eval::{EvalError, Value};
 
 pub fn arity(name: &str) -> Option<usize> {
     match name {
-        "int" | "float" | "trim" | "upper" | "lower" | "length" => Some(1),
-        "split" | "join" | "contains" => Some(2),
+        "int" | "float" | "trim" | "upper" | "lower" | "length" | "keys" | "values" | "type" | "abs" => Some(1),
+        "split" | "join" | "contains" | "starts_with" | "ends_with" | "has" | "get" | "default" => Some(2),
         "replace" => Some(3),
         _ => None,
     }
@@ -36,6 +36,23 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
         }
         ("contains", [String(s), String(needle)]) => Bool(s.contains(needle)),
         ("contains", [Array(items), needle]) => Bool(items.contains(needle)),
+        ("keys", [Object(o)]) => Array(o.keys().cloned().map(String).collect()),
+        ("values", [Object(o)]) => Array(o.values().cloned().collect()),
+        ("type", [v]) => String(match v {
+            Null => "null", Bool(_) => "bool", Int(_) => "int", Float(_) => "float",
+            String(_) => "string", Array(_) => "array", Object(_) => "object",
+        }.into()),
+        ("abs", [Int(n)]) => Int(n.checked_abs().ok_or(EvalError::Overflow)?),
+        ("abs", [Float(n)]) => Float(n.abs()),
+        ("starts_with", [String(s), String(prefix)]) => Bool(s.starts_with(prefix)),
+        ("ends_with", [String(s), String(suffix)]) => Bool(s.ends_with(suffix)),
+        ("has", [Object(o), String(k)]) => Bool(o.contains_key(k)),
+        ("has", [Array(a), Int(i)]) => Bool(usize::try_from(*i).is_ok_and(|i| i < a.len())),
+        ("get", [Object(o), String(k)]) => o.get(k).cloned().unwrap_or(Null),
+        ("get", [Array(a), Int(i)]) => usize::try_from(*i).ok().and_then(|i| a.get(i)).cloned().unwrap_or(Null),
+        // Apenas null ativa o fallback; false, zero e texto vazio são valores válidos.
+        ("default", [Null, fallback]) => fallback.clone(),
+        ("default", [v, _]) => v.clone(),
         ("replace", [String(s), String(from), String(to)]) => String(s.replace(from, to)),
         _ => return Err(EvalError::InvalidCall(format!("Invalid arguments for {name}"))),
     };
@@ -45,6 +62,17 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn object_and_null_helpers() {
+        let object = Value::Object(std::collections::BTreeMap::from([("a".into(), Value::Null)]));
+        let key = Value::String("a".into());
+        assert_eq!(call("has", &[object.clone(), key.clone()]), Ok(Value::Bool(true)));
+        assert_eq!(call("get", &[object.clone(), key]), Ok(Value::Null));
+        assert_eq!(call("keys", &[object]), Ok(Value::Array(vec![Value::String("a".into())])));
+        assert_eq!(call("default", &[Value::Bool(false), Value::Int(1)]), Ok(Value::Bool(false)));
+        assert_eq!(call("abs", &[Value::Int(i64::MIN)]), Err(EvalError::Overflow));
+        assert_eq!(call("starts_with", &[Value::String("🦀abc".into()), Value::String("🦀".into())]), Ok(Value::Bool(true)));
+    }
     #[test]
     fn conversions_and_unicode() {
         assert_eq!(call("int", &[Value::String(" 42 ".into())]), Ok(Value::Int(42)));
