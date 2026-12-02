@@ -11,6 +11,7 @@ struct Message {
 #[derive(Debug, PartialEq)]
 pub enum SchedulerError {
     InvalidCapacity,
+    InvalidConfiguration,
     DuplicateResource,
     UnknownResource,
     Resource(ResourceError),
@@ -59,19 +60,38 @@ pub struct Scheduler {
     sender: SyncSender<Message>,
     receiver: Receiver<Message>,
     resources: BTreeMap<String, Resource>,
+    snapshots: std::collections::BTreeSet<String>,
 }
 
 impl Scheduler {
     pub fn new(capacity: usize) -> Result<Self, SchedulerError> {
         if !(1..=10_000).contains(&capacity) { return Err(SchedulerError::InvalidCapacity); }
         let (sender, receiver) = mpsc::sync_channel(capacity);
-        Ok(Self { sender, receiver, resources: BTreeMap::new() })
+        Ok(Self { sender, receiver, resources: BTreeMap::new(), snapshots: std::collections::BTreeSet::new() })
     }
 
     pub fn register(&mut self, name: String, resource: Resource) -> Result<(), SchedulerError> {
         if self.resources.contains_key(&name) { return Err(SchedulerError::DuplicateResource); }
         self.resources.insert(name, resource);
         Ok(())
+    }
+
+    /// Registra recursos declarativos sem iniciar processos.
+    pub fn from_program(program: &crate::ast::Program) -> Result<Self, SchedulerError> {
+        let configs: Vec<_> = program.declarations.iter()
+            .filter(|d| d.kind == crate::ast::DeclarationKind::Resource)
+            .map(crate::resource_config::ResourceConfig::lower)
+            .collect::<Result<_, _>>().map_err(|_| SchedulerError::InvalidConfiguration)?;
+        // A fila compartilhada usa a soma das capacidades declaradas.
+        let capacity = configs.iter().try_fold(0usize, |sum, config| sum.checked_add(config.queue))
+            .ok_or(SchedulerError::InvalidCapacity)?.max(1);
+        let mut scheduler = Self::new(capacity)?;
+        for config in configs {
+            let resource = Resource::new(config.name.clone(), config.retain).map_err(SchedulerError::Resource)?;
+            scheduler.register(config.name.clone(), resource)?;
+            scheduler.snapshots.insert(config.name);
+        }
+        Ok(scheduler)
     }
 
     pub fn producer(&self, name: &str) -> Result<Producer, SchedulerError> {
@@ -99,7 +119,11 @@ impl Scheduler {
             processed += 1;
             if message.cancelled.load(Ordering::Acquire) { continue; }
             let resource = self.resources.get(&message.resource).ok_or(SchedulerError::UnknownResource)?;
-            let changed = resource.publish(store, message.event, BTreeMap::new()).map_err(SchedulerError::Resource)?;
+            let changed = if self.snapshots.contains(&message.resource) {
+                resource.publish_snapshot(store, message.event)
+            } else {
+                resource.publish(store, message.event, BTreeMap::new())
+            }.map_err(SchedulerError::Resource)?;
             if !changed.is_empty() { notify(store, &changed); }
         }
         Ok(processed)
@@ -110,6 +134,19 @@ impl Scheduler {
 mod tests {
     use super::*;
     use crate::{ast::Program, parser::RodParser};
+
+    #[test]
+    fn declarative_resource_dispatches_to_snapshot() {
+        let source = "#resource logs { command = [\"echo\"]; retain = 2; queue = 3 }\n#derive total = $logs.data |> sum()";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = Program::lower(&tree, source).unwrap();
+        let mut store = Store::new(&program).unwrap();
+        let mut scheduler = Scheduler::from_program(&program).unwrap();
+        let producer = scheduler.producer("logs").unwrap();
+        for n in 1..=3 { producer.try_publish(Value::Int(n)).unwrap(); }
+        scheduler.tick(&mut store, 3, |_, _| {}).unwrap();
+        assert_eq!(store.values()["total"], Value::Int(5));
+    }
 
     #[test]
     fn bounded_queue_cancellation_and_restart() {
