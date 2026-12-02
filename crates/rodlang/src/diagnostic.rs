@@ -47,7 +47,7 @@ pub fn render<W: std::io::Write>(
     writer: W,
     color: bool,
 ) -> std::io::Result<()> {
-    use ariadne::{Config, IndexType, Label, Report, ReportKind, Source};
+    use ariadne::{Color, Config, IndexType, Label, Report, ReportKind, Source};
 
     // Validamos os limites antes de entregá-los à biblioteca externa.
     if diagnostic.span.slice(source).is_none() {
@@ -67,7 +67,11 @@ pub fn render<W: std::io::Write>(
         .with_config(Config::default().with_index_type(IndexType::Byte).with_color(color))
         .with_code(&diagnostic.code)
         .with_message(&diagnostic.message)
-        .with_label(Label::new(span).with_message(&diagnostic.message));
+        .with_label(Label::new(span).with_color(match diagnostic.severity {
+            Severity::Error => Color::Fixed(204),
+            Severity::Warning => Color::Fixed(220),
+            Severity::Hint => Color::Fixed(141),
+        }).with_message("here"));
 
     // O pattern matching extrai a sugestão sem mover a String do diagnóstico.
     if let Some(suggestion) = &diagnostic.suggestion {
