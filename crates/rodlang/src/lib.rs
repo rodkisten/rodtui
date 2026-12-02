@@ -10,6 +10,7 @@ pub mod parser;
 pub mod check;
 pub mod highlight;
 pub mod inspect;
+pub mod palette;
 pub mod ast;
 pub mod expression;
 pub mod semantic;
