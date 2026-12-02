@@ -1,0 +1,114 @@
+# RodLang Performance · Behind the Tent
+
+## Principles
+
+Correctness precedes speed. Preserve atomic rollback, topological ordering, deterministic dependency inspection, bounded streaming, and immediate output by default. Specialized paths must match the generic evaluator and fall back for unsupported expressions.
+
+## Architecture and evolution
+
+| Block | Change | Validation |
+|---|---|---|
+| Reactive Arena | Isolated reactive_graph experiment; not adopted in production | CI 46783196988 |
+| Great Duel | End-to-end reactive fanout comparison | CI 46784143851 |
+| Ghost Copy | Borrowed scopes and transactional overlay, avoiding full Store clone | CI 46787547465 |
+| Index Express I | Ordered dirty ranks instead of scanning every node | CI 46848847232 |
+| Index Express II | Dense forward/reverse adjacency and expression indexes | CI 46850822484 |
+| Fast Lane I | Borrowed streaming record scope | CI 46851775450 |
+| Buffered Beast | Optional 64 KiB output buffer | CI 46865769398 / 46865777439 |
+| Naked String I | Exact AST specialization for text/raw contains + projection | CI 46866516093 / 46866524013 pending at writing |
+
+## Reproduce
+
+Install Rust, tree-sitter-cli 0.25.10, Python 3, awk, gawk, sed, jq and jaq (CI installs jaq 3.0.0). Run from repository root:
+
+```sh
+cargo test --manifest-path crates/rodlang/Cargo.toml
+cargo test --manifest-path experiments/reactive-arena/Cargo.toml
+cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench duel
+cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench memory
+cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench sparse
+cargo build --release --bin rod
+python3 experiments/jurassic-arena/benchmark.py target/release/rod > jurassic.csv
+```
+
+CI workflows: reactive-arena.yml and jurassic-arena.yml. Retrieve CSV artifacts and versions.txt from each run. Seven samples per scenario; Jurassic randomizes execution order and validates exact expected output before and during timing. Report medians, not best samples.
+
+## Measured results
+
+### Reactive fanout
+
+Run 46784143851, median ns per update plus reading every derived value:
+
+| Fanout | Store | reactive_graph |
+|---:|---:|---:|
+| 10 | 2800.194 | 3209.798 |
+| 100 | 37720.179 | 43600.24 |
+| 1000 | 617151.05 | 1787918.63 |
+| 10000 | 7777018.8 | 149812261.6 |
+
+End-to-end comparison, not isolated graph operations.
+
+### Unrelated payload
+
+Memory Palace runs 46785357733 and 46787547465, median ns/update:
+
+| Payload bytes | Before | Overlay |
+|---:|---:|---:|
+| 0 | 317.985 | 269.396 |
+| 1024 | 311.862 | 270.709 |
+| 65536 | 1765.49 | 270.718 |
+| 1048576 | 35261.6875 | 355.703125 |
+| 8388608 | 575085.5 | 236.4 |
+
+Different runners; this measures latency, not RSS or allocation counts.
+
+### Sparse graph
+
+Run 46850822484, median ns/update with one affected derived node:
+
+| Unrelated nodes | ns |
+|---:|---:|
+| 10 | 558.215 |
+| 100 | 641.07 |
+| 1000 | 770.081 |
+| 10000 | 831.416 |
+
+No paired pre-optimization baseline.
+
+### Jurassic Arena
+
+Median milliseconds, 100000 records:
+
+| Engine | NDJSON filter/project (I) | Text filter (I) |
+|---|---:|---:|
+| Rod | 80.241842 | 60.374955 |
+| jq | 88.024654 | — |
+| jaq | 201.217714 | — |
+| awk | — | 9.039215 |
+| gawk | — | 9.098122 |
+| sed | — | 10.054347 |
+
+Run 46851015630. Text predicates are equivalent on generated fixtures, not arbitrary text.
+
+Buffered Beast run 46865777439:
+
+| Mode | NDJSON ms | Text ms |
+|---|---:|---:|
+| Rod immediate | 61.169973 | 53.183036 |
+| Rod buffered | 37.461837 | 27.894396 |
+| jq | 80.243425 | — |
+| awk | — | 8.190242 |
+
+Same-run immediate/buffered comparison. Historical runs may use different hardware.
+
+## Streaming policy
+
+`rod -s --buffered` opts into a 64 KiB output buffer; default mode flushes each record. Buffering can delay first output. Both preserve ordering and flush valid prefixes on input error. Typed resource streaming is unchanged. Naked String only specializes `filter(contains(.line, literal)) |> map(.line)` for text/raw output; it retains UTF-8 validation and 8 MiB record limit. Generic fallback remains authoritative.
+
+## Outstanding work
+
+- Confirm Naked String CI and record results.
+- Extract aggregation measurements; add first-output latency, RSS, isolated startup, Nushell and larger datasets.
+- Generalize compiled operations and stage fusion without changing semantics.
+- Add paired same-run baselines and allocation measurements.
+- Keep README working log and this reference synchronized; record commit/run identifiers, commands, limitations and failures. Never infer a speedup from code alone.
