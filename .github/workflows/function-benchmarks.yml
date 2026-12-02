@@ -1,0 +1,57 @@
+name: Function Benchmarks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/rodlang/**'
+      - 'src/lang_query.rs'
+      - 'src/bin/rod.rs'
+      - 'experiments/jurassic-arena/functions.py'
+      - 'experiments/jurassic-arena/report.py'
+      - '.github/workflows/function-benchmarks.yml'
+permissions:
+  contents: write
+concurrency:
+  group: function-benchmarks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: 🌳 Install tools
+        run: |
+          npm install -g tree-sitter-cli@0.25.10
+          sudo apt-get update
+          sudo apt-get install -y jq
+          cargo install jaq --version 3.0.0 --locked
+      - name: 🧪 Validate language
+        run: cargo test --manifest-path crates/rodlang/Cargo.toml
+      - name: 🦀 Build
+        run: cargo build --release --bin rod
+      - name: ⚔️ Compare functions
+        run: python3 experiments/jurassic-arena/functions.py target/release/rod > functions.csv
+      - name: 📝 Generate report
+        run: python3 experiments/jurassic-arena/report.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: function-benchmarks
+          path: |
+            functions.csv
+            benchmarks.md
+      - name: 📚 Publish validated report
+        if: github.ref == 'refs/heads/main'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin main
+          if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            echo 'Source changed; refusing to publish stale report.'
+            exit 0
+          fi
+          git add benchmarks.md
+          git diff --cached --quiet && exit 0
+          git commit -m 'docs: update function benchmarks [skip ci]'
+          git push origin HEAD:main
