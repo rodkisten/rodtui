@@ -249,7 +249,7 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
 
 // Compara inteiros sem convertê-los para f64, preservando todos os bits.
 // Tipos numéricos diferentes exigem conversão explícita nesta fase.
-fn compare(op: BinaryOperator, left: &Value, right: &Value) -> Result<Value, EvalError> {
+pub(crate) fn compare(op: BinaryOperator, left: &Value, right: &Value) -> Result<Value, EvalError> {
     use BinaryOperator::*;
     use std::cmp::Ordering;
     if matches!(op, Equal | NotEqual) {
