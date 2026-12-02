@@ -12,6 +12,16 @@ writer = csv.writer(sys.stdout)
 writer.writerow(["case", "engine", "sample", "elapsed_ns"])
 rng = random.Random(42)
 cases = [
+    ("first", [1,2,3], "first()", ".[0]"),
+    ("last", [1,2,3], "last()", ".[-1]"),
+    ("at", [1,2,3], "at(1)", ".[1]"),
+    ("slice", list(range(10000)), "slice(100, 9000)", ".[100:9000]"),
+    ("flatten", [[1,2],[3,[4]]], "flatten()", "flatten(1)"),
+    ("compact", [None,False,0,1], "compact()", "map(select(. != null))"),
+    ("unique", [3,1,3,2], "unique()", "reduce .[] as $x ([]; if index($x) == null then . + [$x] else . end)"),
+    ("chunk", [1,2,3,4,5], "chunk(2)", "[range(0;length;2) as $i | .[$i:$i+2]]"),
+    ("zip", [1,2,3], "zip([4,5])", "[[.[0],4],[.[1],5]]"),
+    ("concat", [1,2], "concat([3,4])", ". + [3,4]"),
     ("entries", {"a": 1, "b": 2}, "entries()", "to_entries"),
     ("from_entries", [{"key": "a", "value": 1}], "from_entries()", "from_entries"),
     ("pick", {"a": 1, "b": 2}, 'pick(["a"])', '{a}'),
