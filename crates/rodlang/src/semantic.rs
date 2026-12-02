@@ -57,7 +57,9 @@ fn register<'a>(
     span: Span,
 ) {
     // Entry evita sobrescrever a primeira declaração quando há duplicata.
-    if crate::scalar::arity(name).is_some() || crate::collection::keyed(name) || crate::collection::arity(name).is_some() || crate::codec::NAMES.contains(&name) || matches!(name, "jq" | "jq_all" | "filter" | "map") {
+    // Referências de estado e chamadas têm sintaxes distintas; apenas funções
+    // podem sombrear uma função nativa.
+    if kind == DeclarationKind::Function && (crate::scalar::arity(name).is_some() || crate::collection::keyed(name) || crate::collection::arity(name).is_some() || crate::codec::NAMES.contains(&name) || matches!(name, "jq" | "jq_all" | "filter" | "map")) {
         diagnostics.push(Diagnostic { code: "E0201".into(), severity: Severity::Error, message: format!("Reserved builtin {name}"), span, suggestion: None });
         return;
     }
@@ -135,6 +137,18 @@ mod tests {
         let program = Program::lower(&tree, source).unwrap();
         let errors = analyze(&program);
         assert_eq!(errors.iter().filter(|d| d.code == "E0205").count(), 2);
+    }
+
+    #[test]
+    fn builtin_names_can_be_state_but_not_functions() {
+        let source = "#state { count = 2 }\n#derive result = $count + count([1, 2])";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = Program::lower(&tree, source).unwrap();
+        assert!(analyze(&program).is_empty());
+        let source = "fn count() -> int { return 1 }";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = Program::lower(&tree, source).unwrap();
+        assert!(analyze(&program).iter().any(|d| d.code == "E0201"));
     }
 
     #[test]
