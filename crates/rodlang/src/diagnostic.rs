@@ -39,14 +39,15 @@ pub fn suggest<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a str> {
 
 /// Sugere funções nativas e funções declaradas pelo usuário.
 pub fn suggest_function(name: &str, user: &[&str]) -> Option<String> {
-    crate::builtin::names()
-        .chain(crate::codec::NAMES.iter().copied())
-        .chain(["jq", "jq_all"])
-        .chain(user.iter().copied())
-        .map(|candidate| (strsim::damerau_levenshtein(name, candidate), candidate))
+    let mut candidates: Vec<String> = crate::builtin::names().map(str::to_owned).collect();
+    candidates.extend(crate::codec::NAMES.iter().map(|candidate| (*candidate).to_owned()));
+    candidates.extend(["jq", "jq_all"].into_iter().map(str::to_owned));
+    candidates.extend(user.iter().map(|candidate| (*candidate).to_owned()));
+    candidates.into_iter()
+        .map(|candidate| (strsim::damerau_levenshtein(name, &candidate), candidate))
         .filter(|(distance, _)| *distance <= 2)
         .min_by(|a, b| a.cmp(b))
-        .map(|(_, candidate)| candidate.to_owned())
+        .map(|(_, candidate)| candidate)
 }
 
 /// Renderiza um diagnóstico em qualquer destino que implemente Write.
