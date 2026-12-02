@@ -55,6 +55,8 @@ restore_stash() {
 # O trap protege o trabalho local mesmo quando build ou teste falham.
 cleanup() {
   status=$?
+  # Desarma primeiro para o exit abaixo não disparar o mesmo trap novamente.
+  trap - EXIT HUP INT TERM
   restore_stash || status=1
   exit "$status"
 }
@@ -89,7 +91,9 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 if [ "${ROD_NO_PULL:-0}" != "1" ]; then
-  say "Atualizando main"
+  say "Sincronizando a branch main"
+  git fetch origin main
+  git switch main
   # --autostash permanece habilitado como segunda proteção para alterações
   # que possam surgir entre o stash explícito e o pull.
   git pull --rebase --autostash origin main
