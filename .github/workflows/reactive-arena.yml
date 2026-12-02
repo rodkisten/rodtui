@@ -34,6 +34,10 @@ jobs:
         run: |
           set -o pipefail
           cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench duel | tee duel.csv
+      - name: 🏰 Memory Palace
+        run: |
+          set -o pipefail
+          cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench memory | tee memory.csv
       - name: 📊 Upload measurements
         uses: actions/upload-artifact@v4
         with:
@@ -41,3 +45,4 @@ jobs:
           path: |
             arena.csv
             duel.csv
+            memory.csv
