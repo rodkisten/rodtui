@@ -1,17 +1,25 @@
 //! Highlighting baseado nas queries oficiais da gramática.
 use tree_sitter_highlight::{HighlightConfiguration, HighlightEvent, Highlighter};
+use crate::palette;
 
 const NAMES: &[&str] = &[
     "keyword.directive", "keyword", "function", "type", "variable.parameter",
     "property", "variable", "string", "number", "constant.builtin", "comment", "operator",
 ];
-const COLORS: &[&str] = &[
-    "\x1b[38;2;192;132;252m", "\x1b[38;2;251;113;133m",
-    "\x1b[38;2;56;189;248m", "\x1b[38;2;45;212;191m",
-    "\x1b[38;2;253;224;71m", "\x1b[38;2;186;230;253m",
-    "\x1b[38;2;251;191;36m", "\x1b[38;2;134;239;172m",
-    "\x1b[38;2;251;146;60m", "\x1b[38;2;244;114;182m",
-    "\x1b[38;2;156;163;175m", "\x1b[38;2;203;213;225m",
+
+const STYLES: &[anstyle::Style] = &[
+    palette::DIRECTIVE,
+    palette::KEYWORD,
+    palette::FUNCTION,
+    palette::TYPE,
+    palette::PARAMETER,
+    palette::PROPERTY,
+    palette::VARIABLE,
+    palette::STRING,
+    palette::INT,
+    palette::BOOL,
+    palette::COMMENT,
+    palette::OPERATOR,
 ];
 
 /// Retorna uma String própria, preservando os bytes do texto original.
@@ -43,13 +51,13 @@ pub fn highlight(source: &str, color: bool) -> std::io::Result<String> {
             }
             HighlightEvent::HighlightStart(style) => {
                 stack.push(style.0);
-                output.push_str(COLORS[style.0]);
+                output.push_str(&STYLES[style.0].to_string());
             }
             HighlightEvent::HighlightEnd => {
-                stack.pop();
-                output.push_str("\x1b[0m");
+                let ended = stack.pop().map(|index| STYLES[index]).unwrap_or_default();
+                output.push_str(&format!("{ended:#}"));
                 if let Some(&style) = stack.last() {
-                    output.push_str(COLORS[style]);
+                    output.push_str(&STYLES[style].to_string());
                 }
             }
         }
