@@ -32,6 +32,11 @@ impl Value {
         }
     }
 
+    /// Desserializa diretamente para Value, sem construir uma segunda árvore JSON.
+    pub fn parse_json(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        serde_json::from_slice(bytes)
+    }
+
     /// Verifica números também dentro de coleções, antes de atualizar a store.
     pub fn is_finite(&self) -> bool {
         match self {
@@ -40,6 +45,41 @@ impl Value {
             Self::Object(items) => items.values().all(Self::is_finite),
             _ => true,
         }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Value {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, MapAccess, SeqAccess, Visitor};
+        struct ValueVisitor;
+        impl<'de> Visitor<'de> for ValueVisitor {
+            type Value = Value;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON value with finite numbers and i64 integers")
+            }
+            fn visit_unit<E: Error>(self) -> Result<Value, E> { Ok(Value::Null) }
+            fn visit_bool<E: Error>(self, v: bool) -> Result<Value, E> { Ok(Value::Bool(v)) }
+            fn visit_i64<E: Error>(self, v: i64) -> Result<Value, E> { Ok(Value::Int(v)) }
+            fn visit_u64<E: Error>(self, v: u64) -> Result<Value, E> {
+                i64::try_from(v).map(Value::Int).map_err(|_| E::custom("Integer outside i64 range"))
+            }
+            fn visit_f64<E: Error>(self, v: f64) -> Result<Value, E> {
+                if v.is_finite() { Ok(Value::Float(v)) } else { Err(E::custom("Invalid float")) }
+            }
+            fn visit_str<E: Error>(self, v: &str) -> Result<Value, E> { Ok(Value::String(v.to_owned())) }
+            fn visit_string<E: Error>(self, v: String) -> Result<Value, E> { Ok(Value::String(v)) }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+                let mut values = Vec::new();
+                while let Some(value) = seq.next_element()? { values.push(value); }
+                Ok(Value::Array(values))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+                let mut values = BTreeMap::new();
+                while let Some((key, value)) = map.next_entry()? { values.insert(key, value); }
+                Ok(Value::Object(values))
+            }
+        }
+        deserializer.deserialize_any(ValueVisitor)
     }
 }
 
