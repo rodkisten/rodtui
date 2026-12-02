@@ -390,3 +390,7 @@ Run 46851015630 succeeded; all 147 timed executions matched expected bytes. Medi
 ### Performance reference
 
 See [Performance · Behind the Tent](performance.md) for architecture history, reproducible commands, measured results, caveats and outstanding work. Update alongside this working log for each performance block.
+
+### Fusion Reactor I
+
+Naked String CI 46866516093 / 46866524013 passed. Text 100k median ms: Rod buffered 6.187830, immediate 36.802819, sed 12.369167, awk 13.081744, gawk 13.230292. Buffered Rod beats awk 2.11x on this fixture, not general text workloads. New compiled TextOp plan supports ordered literal contains filters, skip/take and exactly one line projection; filters after projection and unsupported operations fall back. Differential tests cover order and take(0). Pending CI. Historical benchmark comparisons use different runners.
