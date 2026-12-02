@@ -327,3 +327,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Authored diamond graph and conditional dependency switching tests with recomputation counters.
 - [ ] Execute tests in isolated checkout; compare equivalent workloads against Store. Pull-based consistency is not proof of asynchronous effect consistency.
+
+### Reactive Arena III — Speed Arena
+
+- Added isolated microbenchmarks (10k warmup, 7 samples of 100k operations per case), CSV artifact and manually dispatchable CI workflow with cancellation of superseded runs.
+- Arithmetic baseline is not a Store comparison. Equivalent Store workload, fan-out, memory, locked dependency resolution and MSRV validation remain pending.
