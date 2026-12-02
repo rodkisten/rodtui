@@ -322,3 +322,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 - [x] Isolated experiment at `experiments/reactive-arena`, pinned reactive_graph 0.2.7 (declared MSRV 1.88), candidate transaction validation, ArcMemo lazy computation and unrelated-signal regression tests authored.
 - [ ] Run `cargo test --manifest-path experiments/reactive-arena/Cargo.toml`; verify transitive MSRV, benchmark against current Store, test dynamic dependencies, diamond graphs, concurrency and effects. Single-signal atomic publication proves only the scalar candidate model; no general rollback or runtime migration yet.
 - Reference: https://docs.rs/crate/reactive_graph/0.2.7
+
+### Reactive Arena II — Diamond Challenge
+
+- [x] Authored diamond graph and conditional dependency switching tests with recomputation counters.
+- [ ] Execute tests in isolated checkout; compare equivalent workloads against Store. Pull-based consistency is not proof of asynchronous effect consistency.
