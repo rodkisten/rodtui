@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'experiments/reactive-arena/**'
+      - 'crates/rodlang/**'
       - '.github/workflows/reactive-arena.yml'
 permissions:
   contents: read
@@ -19,14 +20,24 @@ jobs:
         uses: actions/checkout@v4
       - name: 🦀 Rust version
         run: rustc --version && cargo --version
+      - name: 🌳 Install parser generator
+        run: npm install -g tree-sitter-cli@0.25.10
+      - name: 🧪 RodLang tests
+        run: cargo test --manifest-path crates/rodlang/Cargo.toml
       - name: 🧪 Tests
         run: cargo test --manifest-path experiments/reactive-arena/Cargo.toml
       - name: 🏎️ Benchmarks
         run: |
           set -o pipefail
           cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench arena | tee arena.csv
+      - name: ⚔️ Duel
+        run: |
+          set -o pipefail
+          cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench duel | tee duel.csv
       - name: 📊 Upload measurements
         uses: actions/upload-artifact@v4
         with:
           name: reactive-arena
-          path: arena.csv
+          path: |
+            arena.csv
+            duel.csv
