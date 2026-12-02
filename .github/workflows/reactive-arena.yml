@@ -38,6 +38,10 @@ jobs:
         run: |
           set -o pipefail
           cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench memory | tee memory.csv
+      - name: 🚄 Sparse updates
+        run: |
+          set -o pipefail
+          cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench sparse | tee sparse.csv
       - name: 📊 Upload measurements
         uses: actions/upload-artifact@v4
         with:
@@ -46,3 +50,4 @@ jobs:
             arena.csv
             duel.csv
             memory.csv
+            sparse.csv
