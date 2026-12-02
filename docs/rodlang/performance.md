@@ -245,3 +245,19 @@ The filter fixture therefore removed exactly 5,000 allocations and 640,000 alloc
 After removing output staging, both NDJSON fixtures converge to approximately three incremental allocations and 635 bytes per input record. The native `ValueVisitor::visit_map` constructs a `BTreeMap<String, Value>`, so owned object keys and object storage are the next likely source. This relationship is strongly suggested by the measured shape and source structure but still needs call-site profiling or a controlled decoder experiment before attribution is considered proven.
 
 Next target: Selective JSON Decoder I. For compiled field comparisons/projections/reductions, decode only required fields from each NDJSON object, retain last-value-wins behavior for duplicate relevant keys, and fall back to the canonical `Value::parse_json` path whenever the pipeline or input shape is unsupported.
+
+
+### Regex Cabaret I validation
+
+Function Benchmarks run 46931844815 validated source `49951f11c8cdf21b8e87ae12a2bf69491b9f155f`. Six regex helpers were compared against equivalent jq/jaq expressions with exact JSON output checking and seven randomized samples. This benchmark is validation evidence, not a new optimization target; regex compilation is intentionally per call in the first feature version.
+
+| Function | Rod ms | jq ms | jaq ms |
+| --- | ---: | ---: | ---: |
+| capture | 1.325 | 1.657 | 1.871 |
+| match | 1.105 | 1.626 | 1.963 |
+| match_all | 1.054 | 1.582 | 2.148 |
+| regex_replace | 1.095 | 1.807 | 2.124 |
+| regex_split | 1.107 | 1.643 | 2.090 |
+| test | 1.190 | 1.748 | 2.424 |
+
+Wall time includes process startup and I/O. Case conversions are excluded because jq lacks directly equivalent builtins and fixture-specific rewrites would not be a useful comparison.

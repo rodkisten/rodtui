@@ -498,3 +498,22 @@ The extra 0.5 allocation in filter/project corresponded exactly to one `serde_js
 Post-fix Heap Hunter run 46928869836 converged both NDJSON workloads to approximately 3.0 allocations and 635 incremental bytes per input record, with unchanged peak heap. Function Benchmarks run 46928852803 passed all language tests and byte-equivalence checks after the change.
 
 The remaining NDJSON churn is now the next target. The native JSON visitor builds each object into a `BTreeMap<String, Value>`; the measured three-allocation-per-record shape is consistent with owned object-key strings plus object storage. This is a hypothesis about allocation call sites, not yet a call-stack proof. The next experiment should profile or specialize compiled field pipelines so they can decode only required fields while preserving the generic fallback and duplicate-key semantics.
+
+
+### Regex Cabaret I
+
+Ten text-processing builtins are now part of the central signature registry:
+
+- `test(pattern)` returns whether a regex matches.
+- `match(pattern)` returns the first full match or `null`.
+- `match_all(pattern)` returns all non-overlapping full matches.
+- `capture(pattern)` returns named capture groups as an object, with unmatched optional groups as `null`.
+- `regex_replace(pattern, replacement)` replaces all matches and supports `$1` / `$name` replacement references.
+- `regex_split(pattern)` splits on regex matches.
+- `snake_case()`, `camel_case()`, `pascal_case()` and `kebab_case()` use Unicode-aware word boundaries from `heck`.
+
+Regexes use Rust's `regex` engine, so searches are bounded rather than backtracking-explosive; look-around and backreferences are intentionally unsupported. Patterns are limited to 64 KiB. Invalid patterns surface through normal RodLang runtime diagnostics instead of raw crate errors.
+
+Function Benchmarks run 46931844815 passed unit tests, release build and equivalent jq/jaq output validation for all six comparable regex functions. Median wall times including startup/I/O were: capture 1.325 ms, match 1.105 ms, match_all 1.054 ms, replace 1.095 ms, split 1.107 ms and test 1.190 ms. Case conversion behavior is covered by unit tests rather than synthetic jq rewrites.
+
+Run `bash examples/rodlang/regex-cabaret.sh` after installing Rod. See [Regex Cabaret](regex.md) for contracts and examples.
