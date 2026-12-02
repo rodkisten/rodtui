@@ -30,39 +30,63 @@ fn write_with_policy<R: io::BufRead, W: Write>(body: &crate::expression::Express
     validate_plan(&stages)?;
     // Especializa somente a forma exata cuja semântica é conhecida.
     if input == "text" && output == "raw" {
-        if let Some(needle) = text_contains_plan(&stages) {
-            return write_text_contains(reader, writer, &needle, immediate);
+        if let Some(mut operations) = compile_text_plan(&stages) {
+            return write_text_plan(reader, writer, &mut operations, immediate);
         }
     }
     process_input_policy(reader, writer, &mut stages, input, output, immediate)
 }
 
-// Reconhece filter(contains(.line, literal)) |> map(.line).
-// Qualquer outra expressão continua no avaliador genérico.
-fn text_contains_plan(stages: &[Stage<'_>]) -> Option<String> {
-    use crate::expression::ExpressionKind;
-    let [Stage::Filter(predicate), Stage::Map(projection)] = stages else { return None; };
-    if !matches!(&projection.kind, ExpressionKind::RecordField(field) if field == "line") {
-        return None;
-    }
-    let ExpressionKind::Call { name, arguments } = &predicate.kind else { return None; };
-    let [field, literal] = arguments.as_slice() else { return None; };
-    if name != "contains" || !matches!(&field.kind, ExpressionKind::RecordField(field) if field == "line") {
-        return None;
-    }
-    let ExpressionKind::StringLiteral(raw) = &literal.kind else { return None; };
-    serde_json::from_str(raw).ok()
+// Plano compilado para operações que preservam a linha original.
+enum TextOp {
+    Contains(String),
+    Skip(usize),
+    Take(usize),
 }
 
-fn write_text_contains<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, needle: &str, immediate: bool) -> io::Result<()> {
-    // Reutiliza o mesmo buffer, sem criar Value, mapa ou string por registro.
+fn compile_text_plan(stages: &[Stage<'_>]) -> Option<Vec<TextOp>> {
+    use crate::expression::ExpressionKind;
+    let mut ops = Vec::new();
+    let mut projected = false;
+    for stage in stages {
+        match stage {
+            Stage::Filter(predicate) if !projected => {
+                let ExpressionKind::Call { name, arguments } = &predicate.kind else { return None; };
+                let [field, literal] = arguments.as_slice() else { return None; };
+                if name != "contains" || !matches!(&field.kind, ExpressionKind::RecordField(field) if field == "line") { return None; }
+                let ExpressionKind::StringLiteral(raw) = &literal.kind else { return None; };
+                ops.push(TextOp::Contains(serde_json::from_str(raw).ok()?));
+            }
+            Stage::Map(projection) if !projected && matches!(&projection.kind, ExpressionKind::RecordField(field) if field == "line") => projected = true,
+            Stage::Skip(n) => ops.push(TextOp::Skip(*n)),
+            Stage::Take(n) => ops.push(TextOp::Take(*n)),
+            _ => return None,
+        }
+    }
+    // Sem projeção, raw serializa o objeto inteiro, não apenas a linha.
+    projected.then_some(ops)
+}
+
+fn write_text_plan<R: io::BufRead, W: Write>(mut reader: R, mut writer: W, ops: &mut [TextOp], immediate: bool) -> io::Result<()> {
     let mut line = Vec::new();
     let mut number = 0usize;
     let result = (|| -> io::Result<()> {
-        while read_bounded_line(&mut reader, &mut line, &mut number)? {
+        loop {
+            // Replica a parada antecipada do motor genérico, inclusive take(0).
+            if ops.iter().any(|op| matches!(op, TextOp::Take(0))) { break; }
+            if !read_bounded_line(&mut reader, &mut line, &mut number)? { break; }
             strip_text_terminator(&mut line);
             let text = std::str::from_utf8(&line).map_err(io::Error::other)?;
-            if text.contains(needle) {
+            let mut keep = true;
+            for op in ops.iter_mut() {
+                match op {
+                    TextOp::Contains(needle) if !text.contains(needle.as_str()) => { keep = false; break; }
+                    TextOp::Skip(n) if *n > 0 => { *n -= 1; keep = false; break; }
+                    TextOp::Take(n) => *n -= 1,
+                    _ => {}
+                }
+            }
+            if keep {
                 writer.write_all(&line)?;
                 writer.write_all(b"\n")?;
                 if immediate { writer.flush()?; }
@@ -389,7 +413,7 @@ mod tests {
             let body = program.declarations[0].expression.as_ref().unwrap();
             let mut stages = Vec::new();
             plan(body, &mut stages).unwrap();
-            assert!(text_contains_plan(&stages).is_some());
+            assert!(compile_text_plan(&stages).is_some());
             let input = "keep\r\n\né\n\tkeep\nlast\r".as_bytes();
             let mut expected = Vec::new();
             process_input(io::Cursor::new(input), &mut expected, &mut stages, "text", "raw").unwrap();
