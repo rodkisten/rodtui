@@ -313,6 +313,23 @@ mod tests {
     }
 
     #[test]
+    fn buffered_output_preserves_bytes_and_valid_prefix() {
+        let source = "#derive result = $input |> map(.name)";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = crate::ast::Program::lower(&tree, source).unwrap();
+        let body = program.declarations[0].expression.as_ref().unwrap();
+        let input = b"{\"name\":\"A\"}\n{\"name\":\"B\"}\n";
+        let mut immediate = Vec::new();
+        let mut buffered = Vec::new();
+        write(body, io::Cursor::new(input), &mut immediate, "ndjson", "raw").unwrap();
+        write_buffered(body, io::Cursor::new(input), &mut buffered, "ndjson", "raw").unwrap();
+        assert_eq!(immediate, buffered);
+        buffered.clear();
+        assert!(write_buffered(body, io::Cursor::new(b"{\"name\":\"A\"}\ninvalid\n"), &mut buffered, "ndjson", "raw").is_err());
+        assert_eq!(buffered, b"A\n");
+    }
+
+    #[test]
     fn streaming_codecs() {
         for (input, bytes, query, expected) in [
             ("csv", "name,amount\nA,10\nB,20\n", "map(int(.amount)) |> sum()", "30\n"),
