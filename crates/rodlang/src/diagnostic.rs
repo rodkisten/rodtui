@@ -37,6 +37,15 @@ pub fn suggest<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a str> {
 }
 
 
+/// Sugere funções nativas e funções declaradas pelo usuário.
+pub fn suggest_function<'a>(name: &str, user: &[&'a str]) -> Option<&'a str> {
+    let candidates: Vec<&str> = crate::scalar::NAMES.iter().chain(crate::collection::NAMES)
+        .chain(crate::codec::NAMES).copied()
+        .chain(["filter", "map", "sort_by", "group_by", "unique_by", "count_by", "jq", "jq_all"])
+        .chain(user.iter().copied()).collect();
+    suggest(name, &candidates)
+}
+
 /// Renderiza um diagnóstico em qualquer destino que implemente Write.
 /// O parâmetro genérico permite usar stderr, arquivos ou Vec<u8> em testes.
 /// Ariadne recebe offsets em bytes explicitamente, preservando Unicode.
@@ -83,6 +92,12 @@ pub fn render<W: std::io::Write>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggests_builtin_typos() {
+        assert_eq!(suggest_function("uppper", &[]), Some("upper"));
+        assert_eq!(suggest_function("chunck", &[]), Some("chunk"));
+    }
 
     #[test]
     fn suggests_nearby_directives() {
