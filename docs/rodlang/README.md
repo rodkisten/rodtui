@@ -337,3 +337,7 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - Initial isolated CI succeeded (run 46783196988); median ns/op: signal write 143.01857, cached read 93.95373, write/read 582.99536, unrelated write/read 175.5818.
 - Added real Store vs ArcMemo fanout workloads (10/100/1000/10000), correctness checks, seven samples, setup excluded, parser CLI installation and RodLang test gate. Store interprets expressions and returns change names; ArcMemo uses compiled closures, so results measure end-to-end implementations rather than isolated graph algorithms. Memory and transaction parity pending.
+
+### Great Duel — Semantic repair
+
+- Run 46783877764 compiled RodLang; 54 passed, 3 failed because builtin count reserved state names. Restrict builtin reservation to function declarations; regression test covers state and builtin coexistence and function rejection. Removed unused stream test import. Awaiting clean rerun.
