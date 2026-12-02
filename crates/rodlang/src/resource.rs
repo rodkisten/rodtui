@@ -13,6 +13,16 @@ pub fn initial_value() -> Value {
     ]))
 }
 
+/// Estados observáveis do ciclo de vida, independentes do transporte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Lifecycle {
+    Starting,
+    Running,
+    Completed,
+    Cancelled,
+    Failed(String),
+}
+
 /// Um evento possui os valores até transferi-los ao store.
 pub struct ResourceEvent {
     pub generation: u64,
@@ -23,6 +33,7 @@ pub struct ResourceEvent {
 pub enum ResourceError {
     InvalidCapacity,
     GenerationOverflow,
+    InvalidTransition,
     Store(StoreError),
 }
 
@@ -55,6 +66,32 @@ impl Resource {
         store.set_resource(&self.target, Value::Object(snapshot)).map_err(ResourceError::Store)
     }
 
+    /// Atualiza metadados atomicamente; eventos atrasados não alteram o snapshot.
+    pub fn transition(&self, store: &mut Store, generation: u64, lifecycle: Lifecycle) -> Result<Vec<String>, ResourceError> {
+        if generation != self.generation { return Ok(Vec::new()); }
+        let Some(Value::Object(mut snapshot)) = store.values().get(&self.target).cloned() else {
+            return Err(ResourceError::Store(StoreError::TypeMismatch));
+        };
+        let current = match snapshot.get("status") {
+            Some(Value::String(status)) => status.as_str(),
+            _ => return Err(ResourceError::Store(StoreError::TypeMismatch)),
+        };
+        let (status, loading, error) = match lifecycle {
+            Lifecycle::Starting if matches!(current, "idle" | "completed" | "cancelled" | "failed") => ("starting", true, Value::Null),
+            Lifecycle::Running if current == "starting" => ("running", false, Value::Null),
+            Lifecycle::Completed if current == "running" => ("completed", false, Value::Null),
+            Lifecycle::Cancelled if matches!(current, "starting" | "running") => ("cancelled", false, Value::Null),
+            Lifecycle::Failed(message) if matches!(current, "starting" | "running") => ("failed", false, Value::String(message)),
+            _ => return Err(ResourceError::InvalidTransition),
+        };
+        let generation = i64::try_from(generation).map_err(|_| ResourceError::GenerationOverflow)?;
+        snapshot.insert("status".into(), Value::String(status.into()));
+        snapshot.insert("loading".into(), Value::Bool(loading));
+        snapshot.insert("error".into(), error);
+        snapshot.insert("generation".into(), Value::Int(generation));
+        store.set_resource(&self.target, Value::Object(snapshot)).map_err(ResourceError::Store)
+    }
+
     pub fn generation(&self) -> u64 { self.generation }
 
     /// Invalida eventos atrasados de uma execução anterior.
@@ -83,6 +120,20 @@ impl Resource {
 mod tests {
     use super::*;
     use crate::{ast::Program, parser::RodParser};
+
+    #[test]
+    fn lifecycle_transitions_are_atomic_and_reactive() {
+        let source = "#resource logs { command = [\"echo\"] }\n#derive status = $logs.status";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let mut store = Store::new(&Program::lower(&tree, source).unwrap()).unwrap();
+        let resource = Resource::new("logs".into(), 2).unwrap();
+        assert_eq!(resource.transition(&mut store, 0, Lifecycle::Completed), Err(ResourceError::InvalidTransition));
+        resource.transition(&mut store, 0, Lifecycle::Starting).unwrap();
+        resource.transition(&mut store, 0, Lifecycle::Running).unwrap();
+        resource.transition(&mut store, 0, Lifecycle::Failed("test".into())).unwrap();
+        assert_eq!(store.values()["status"], Value::String("failed".into()));
+        assert!(resource.transition(&mut store, 99, Lifecycle::Starting).unwrap().is_empty());
+    }
 
     #[test]
     fn publishes_bounded_history_and_ignores_stale_events() {
