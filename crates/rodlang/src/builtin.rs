@@ -129,6 +129,57 @@ pub fn names() -> impl Iterator<Item = &'static str> {
     ALL.iter().map(|signature| signature.name)
 }
 
+fn value_kind(value: &crate::eval::Value) -> &'static str {
+    use crate::eval::Value;
+    match value {
+        Value::Int(_) => "int",
+        Value::Float(_) => "float",
+        Value::Bool(_) => "bool",
+        Value::String(_) => "string",
+        Value::Null => "null",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+fn accepts_value(kind: Kind, value: &crate::eval::Value) -> bool {
+    use crate::eval::Value;
+    match kind {
+        Kind::Any => true,
+        Kind::Int => matches!(value, Value::Int(_)),
+        Kind::Float => matches!(value, Value::Float(_)),
+        Kind::Number => matches!(value, Value::Int(_) | Value::Float(_)),
+        Kind::String => matches!(value, Value::String(_)),
+        Kind::Bool => matches!(value, Value::Bool(_)),
+        Kind::Array => matches!(value, Value::Array(_)),
+        Kind::Object => matches!(value, Value::Object(_)),
+    }
+}
+
+pub fn validate_values(name: &str, args: &[crate::eval::Value]) -> Result<(), crate::eval::EvalError> {
+    let Some(signature) = signature(name) else { return Ok(()); };
+    if args.len() != signature.params.len() {
+        let visible = signature.params.len().saturating_sub(1);
+        return Err(crate::eval::EvalError::InvalidCall(format!(
+            "{name} expects {visible} explicit arguments, received {}. Use {}",
+            args.len().saturating_sub(1),
+            display(name).unwrap_or_else(|| name.to_owned())
+        )));
+    }
+    for (value, parameter) in args.iter().zip(signature.params) {
+        if !accepts_value(parameter.kind, value) {
+            return Err(crate::eval::EvalError::InvalidCall(format!(
+                "{name}: {} expects {}, received {}. Use {}",
+                parameter.name,
+                parameter.kind.label(),
+                value_kind(value),
+                display(name).unwrap_or_else(|| name.to_owned())
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub fn display(name: &str) -> Option<String> {
     let signature = signature(name)?;
     let args = signature.params.iter().skip(1)
