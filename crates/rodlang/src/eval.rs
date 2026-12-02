@@ -87,6 +87,13 @@ impl ValueScope for RecordScope<'_> {
     }
 }
 
+/// Avalia um registro isolado sem alocar um mapa de contexto por estágio.
+pub(crate) fn evaluate_record(expression: &Expression, record: &Value) -> Result<Value, EvalError> {
+    let empty = BTreeMap::new();
+    let scope = RecordScope { parent: &empty, record };
+    evaluate_scope(expression, &scope, &Program { declarations: Vec::new() }, 0)
+}
+
 pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, program: &Program, depth: usize) -> Result<Value, EvalError> {
     if depth >= 128 { return Err(EvalError::InvalidCall("Call depth exceeded".into())); }
     match &expression.kind {
