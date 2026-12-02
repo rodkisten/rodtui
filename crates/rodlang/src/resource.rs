@@ -40,6 +40,21 @@ impl Resource {
         Ok(Self { target, capacity, generation: 0 })
     }
 
+    /// Publica no objeto declarativo, preservando os metadados do ciclo de vida.
+    pub fn publish_snapshot(&self, store: &mut Store, event: ResourceEvent) -> Result<Vec<String>, ResourceError> {
+        if event.generation != self.generation { return Ok(Vec::new()); }
+        let Some(Value::Object(mut snapshot)) = store.values().get(&self.target).cloned() else {
+            return Err(ResourceError::Store(StoreError::TypeMismatch));
+        };
+        let Some(Value::Array(previous)) = snapshot.get_mut("data") else {
+            return Err(ResourceError::Store(StoreError::TypeMismatch));
+        };
+        let start = previous.len().saturating_sub(self.capacity - 1);
+        previous.drain(..start);
+        previous.push(event.value);
+        store.set_resource(&self.target, Value::Object(snapshot)).map_err(ResourceError::Store)
+    }
+
     pub fn generation(&self) -> u64 { self.generation }
 
     /// Invalida eventos atrasados de uma execução anterior.
