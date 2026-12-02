@@ -398,3 +398,7 @@ Naked String CI 46866516093 / 46866524013 passed. Text 100k median ms: Rod buffe
 ### JSON Assassin I
 
 Native Serde visitor builds RodLang Value directly for NDJSON, eliminating the intermediate serde_json tree. Finite floats and i64 range preserved; failed native decoding retries legacy conversion to preserve diagnostics and duplicate-key overwrite behavior. Added differential tests. Fusion Reactor runs were still in progress at start. No speedup claimed yet.
+
+### JSON Assassin II
+
+Fusion Reactor CI 46867700041 / 46867712644 passed. Compile field-versus-numeric-literal comparisons into a borrowed field lookup and canonical compare operation; no numeric coercion changes. Other expressions remain interpreted. Differential tests cover missing fields, scalar records, mixed numeric types and comparison results. Native decoder and compiled comparisons await CI.
