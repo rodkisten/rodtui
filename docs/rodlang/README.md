@@ -311,3 +311,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Scheduler::from_program registers declarative resources, sums queue capacities (shared queue, maximum 10000), dispatches snapshot events, preserves legacy array targets; integration test authored.
 - [ ] Lifecycle transitions, process execution, individual queue quotas and validation pending.
+
+### Ringmaster II — 2026-12-01
+
+- [x] Typed lifecycle transitions, atomic metadata updates, stale generation rejection, scheduler supervisor API and regression test authored.
+- [ ] Automatic producer lifecycle, terminal data rejection, restart coordination, external process execution and compilation validation pending. History is retained across transitions.
