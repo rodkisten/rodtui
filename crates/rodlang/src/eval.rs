@@ -222,7 +222,14 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
                 return crate::codec::call(name, &args).map_err(EvalError::InvalidCall);
             }
             crate::function::call_positional(program, name, args, depth + 1)
-                .map_err(|e| match e { crate::function::CallError::Evaluation(inner) => inner, other => EvalError::InvalidCall(format!("{other:?}")) })
+                .map_err(|e| match e { crate::function::CallError::Evaluation(inner) => inner,
+                    crate::function::CallError::UnknownFunction => {
+                        let names: Vec<_> = program.declarations.iter().filter(|d| d.kind == crate::ast::DeclarationKind::Function).filter_map(|d| d.name.as_deref()).collect();
+                        let hint = crate::diagnostic::suggest_function(name, &names)
+                            .map(|candidate| format!(". Use {candidate}()")).unwrap_or_default();
+                        EvalError::InvalidCall(format!("Unknown function {name}{hint}"))
+                    },
+                    other => EvalError::InvalidCall(format!("{other:?}")) })
         }
         ExpressionKind::Binary { operator, left, right } => {
             use BinaryOperator::*;
