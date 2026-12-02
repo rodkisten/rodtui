@@ -1,5 +1,5 @@
 //! Adaptador compartilhado entre rod e rodtui lang query.
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use rodlang::{parser::RodParser, check::syntax_diagnostics, diagnostic};
 
 fn render_query_diagnostics(
@@ -102,9 +102,9 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
         }
     };
     // Serializa antes de escrever para evitar saída parcial em caso de erro.
+    let color = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let rendered = match output {
-        "json" if compact => serde_json::to_string(&result).map_err(io::Error::other)?,
-        "json" => serde_json::to_string_pretty(&result).map_err(io::Error::other)?,
+        "json" => rodlang::inspect::json(&result, compact, color).map_err(io::Error::other)?,
         "raw" => match result { Value::String(s) => s, _ => serde_json::to_string(&result).map_err(io::Error::other)? },
         "yaml" | "ndjson" => match rodlang::codec::call(&format!("{output}_stringify"), &[result]).map_err(io::Error::other)? {
             Value::String(s) => s,
