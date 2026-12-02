@@ -3,9 +3,9 @@ use crate::eval::{EvalError, Value};
 
 pub fn arity(name: &str) -> Option<usize> {
     match name {
-        "int" | "float" | "trim" | "upper" | "lower" | "length" | "keys" | "values" | "type" | "abs" | "entries" | "from_entries" => Some(1),
-        "split" | "join" | "contains" | "starts_with" | "ends_with" | "has" | "get" | "default" | "pick" | "omit" | "merge" | "del" => Some(2),
-        "replace" | "set" => Some(3),
+        "int" | "float" | "trim" | "upper" | "lower" | "length" | "keys" | "values" | "type" | "abs" | "entries" | "from_entries" | "trim_start" | "trim_end" | "chars" | "lines" | "capitalize" => Some(1),
+        "split" | "join" | "contains" | "starts_with" | "ends_with" | "has" | "get" | "default" | "pick" | "omit" | "merge" | "del" | "index_of" | "last_index_of" | "repeat" => Some(2),
+        "replace" | "set" | "substring" | "pad_start" | "pad_end" | "replace_first" => Some(3),
         _ => None,
     }
 }
@@ -87,6 +87,47 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
             out.remove(key);
             Object(out)
         }
+        ("trim_start", [String(s)]) => String(s.trim_start().to_owned()),
+        ("trim_end", [String(s)]) => String(s.trim_end().to_owned()),
+        ("chars", [String(s)]) => Array(s.chars().map(|c| String(c.to_string())).collect()),
+        ("lines", [String(s)]) => Array(s.lines().map(|line| String(line.to_owned())).collect()),
+        ("capitalize", [String(s)]) => {
+            let mut chars = s.chars();
+            String(match chars.next() {
+                Some(c) => c.to_uppercase().chain(chars).collect(),
+                None => std::string::String::new(),
+            })
+        }
+        ("index_of" | "last_index_of", [String(s), String(needle)]) => {
+            let offset = if name == "index_of" { s.find(needle) } else { s.rfind(needle) };
+            Int(match offset {
+                Some(byte) => i64::try_from(s[..byte].chars().count()).map_err(|_| EvalError::Overflow)?,
+                None => -1,
+            })
+        }
+        ("substring", [String(s), Int(start), Int(end)]) => {
+            // Índices em escalares Unicode, não bytes nem unidades UTF-16.
+            let len = s.chars().count();
+            let clamp = |i: i64| usize::try_from(i.max(0)).unwrap_or(usize::MAX).min(len);
+            let (a, b) = (clamp(*start), clamp(*end));
+            String(s.chars().skip(a.min(b)).take(a.abs_diff(b)).collect())
+        }
+        ("repeat", [String(s), Int(n)]) => {
+            let n = usize::try_from(*n).map_err(|_| EvalError::InvalidOperands)?;
+            if s.len().checked_mul(n).is_none_or(|size| size > 8 * 1024 * 1024) { return Err(EvalError::Overflow); }
+            String(s.repeat(n))
+        }
+        ("pad_start" | "pad_end", [String(s), Int(width), String(fill)]) => {
+            let width = usize::try_from(*width).map_err(|_| EvalError::InvalidOperands)?;
+            let missing = width.saturating_sub(s.chars().count());
+            if missing == 0 || fill.is_empty() { String(s.clone()) }
+            else {
+                if missing > (8 * 1024 * 1024usize).saturating_sub(s.len()) / 4 { return Err(EvalError::Overflow); }
+                let pad: std::string::String = fill.chars().cycle().take(missing).collect();
+                String(if name == "pad_start" { pad + s } else { s.clone() + &pad })
+            }
+        }
+        ("replace_first", [String(s), String(from), String(to)]) => String(s.replacen(from, to, 1)),
         ("replace", [String(s), String(from), String(to)]) => String(s.replace(from, to)),
         _ => return Err(EvalError::InvalidCall(format!("Invalid arguments for {name}"))),
     };
@@ -96,6 +137,14 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unicode_string_helpers() {
+        let s = Value::String("🦀éabc".into());
+        assert_eq!(call("substring", &[s.clone(), Value::Int(0), Value::Int(2)]), Ok(Value::String("🦀é".into())));
+        assert_eq!(call("index_of", &[s, Value::String("a".into())]), Ok(Value::Int(2)));
+        assert_eq!(call("repeat", &[Value::String("x".into()), Value::Int(i64::MAX)]), Err(EvalError::Overflow));
+        assert_eq!(call("pad_start", &[Value::String("7".into()), Value::Int(3), Value::String("0".into())]), Ok(Value::String("007".into())));
+    }
     #[test]
     fn object_transformations() {
         let a = Value::Object(std::collections::BTreeMap::from([("a".into(), Value::Null), ("b".into(), Value::Int(2))]));
