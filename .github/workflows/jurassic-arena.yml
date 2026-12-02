@@ -27,6 +27,16 @@ jobs:
       - name: 📋 Record versions
         run: |
           { /usr/bin/time --version; rustc --version; target/release/rod --version; awk -W version 2>&1 || true; gawk --version; sed --version; jq --version; jaq --version; nu --version; uname -a; lscpu; } > versions.txt
+      - name: 🪓 Record binary anatomy
+        run: |
+          {
+            stat -c 'rod_bytes=%s' target/release/rod
+            file target/release/rod
+            ldd target/release/rod || true
+            echo
+            echo '=== cargo tree -e normal ==='
+            cargo tree -e normal
+          } > guillotine-anatomy.txt
       - name: ⚔️ Compare equivalent outputs
         run: |
           set -o pipefail
@@ -35,6 +45,10 @@ jobs:
         run: |
           set -o pipefail
           python3 experiments/jurassic-arena/first_blood.py target/release/rod | tee first-blood.csv
+      - name: 🪓 The Guillotine
+        run: |
+          set -o pipefail
+          python3 experiments/jurassic-arena/guillotine.py target/release/rod | tee guillotine.csv
       - name: 📊 Upload results
         uses: actions/upload-artifact@v4
         if: always()
@@ -43,4 +57,6 @@ jobs:
           path: |
             jurassic.csv
             first-blood.csv
+            guillotine.csv
+            guillotine-anatomy.txt
             versions.txt
