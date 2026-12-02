@@ -301,3 +301,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Typed ResourceConfig and ResourceFormat, shared E0210 validation, decoded literal argv, defaults (ndjson, retain 100, queue 32), regression test authored.
 - [ ] Scheduler registration, per-resource queue policy, reactive resource object and process lifecycle; compilation/tests pending.
+
+### Awakening — 2026-12-01
+
+- [x] Idle resource snapshots in global evaluation, semantic references, read-only user state, internal transactional resource writes, bounded snapshot publication and reactive regression test authored.
+- [ ] Validate compilation and parser; scheduler dispatch to snapshots, lifecycle transitions, typed member validation and process execution remain pending.
