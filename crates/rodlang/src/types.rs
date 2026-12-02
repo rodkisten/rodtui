@@ -105,10 +105,10 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
                     report(diagnostics, "E0304", format!("{name} expects {arity} arguments"), expression.span);
                 }
                 return match name.as_str() {
-                    "int" | "length" => Type::Int,
+                    "int" | "length" | "index_of" | "last_index_of" => Type::Int,
                     "float" => Type::Float,
                     "contains" | "starts_with" | "ends_with" | "has" => Type::Bool,
-                    "split" | "keys" | "values" | "entries" => Type::Array,
+                    "split" | "keys" | "values" | "entries" | "chars" | "lines" => Type::Array,
                     "from_entries" | "pick" | "omit" | "merge" | "set" | "del" => Type::Object,
                     "get" | "default" | "abs" => Type::Unknown,
                     _ => Type::String,
