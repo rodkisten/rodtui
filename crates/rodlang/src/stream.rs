@@ -203,7 +203,7 @@ fn process_records<R: io::BufRead, W: Write>(reader: R, writer: W, stages: &mut 
 
 // FnMut permite ao decoder manter seu estado entre chamadas sem exigir trait objects.
 fn drive<E: FnMut(crate::eval::Value) -> io::Result<()>, F: FnMut() -> io::Result<Option<crate::eval::Value>>>(stages: &mut [Stage<'_>], mut emit: E, mut next: F) -> io::Result<()> {
-    use crate::eval::{evaluate, Value};
+    use crate::eval::{evaluate_record, Value};
     use std::collections::BTreeMap;
     let mut number = 0usize;
     loop {
@@ -215,16 +215,15 @@ fn drive<E: FnMut(crate::eval::Value) -> io::Result<()>, F: FnMut() -> io::Resul
             let Some(item) = current.take() else { break; };
             current = match stage {
                 Stage::Filter(expr) => {
-                    let scope = BTreeMap::from([("@record".to_owned(), item)]);
-                    match evaluate(expr, &scope).map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))? {
-                        Value::Bool(true) => scope.into_values().next(),
+                    // Empresta o registro; não aloca um mapa de escopo por linha.
+                    match evaluate_record(expr, &item).map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))? {
+                        Value::Bool(true) => Some(item),
                         Value::Bool(false) => None,
                         _ => return Err(io::Error::other(format!("Record {number}: expected boolean predicate"))),
                     }
                 }
                 Stage::Map(expr) => {
-                    let scope = BTreeMap::from([("@record".to_owned(), item)]);
-                    Some(evaluate(expr, &scope).map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))?)
+                    Some(evaluate_record(expr, &item).map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))?)
                 }
                 Stage::Take(remaining) => {
                     *remaining -= 1;
