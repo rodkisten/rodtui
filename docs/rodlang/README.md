@@ -381,3 +381,8 @@ Run 46851015630 succeeded; all 147 timed executions matched expected bytes. Medi
 ### Buffered Beast
 
 - Fast Lane I and Jurassic II CI passed (46851775450 and 46851450371). Added opt-in `rod --stream --buffered` with 64 KiB output buffer, explicit final flush including valid prefix on input error, default immediate mode preserved. Added parity regression and paired buffered/unbuffered CLI cases (378 timed runs). `rodtui lang query` remains immediate. First-output latency not yet measured.
+
+### Naked String I
+
+- Buffered Beast CI passed (46865769398, 46865777439). At 100k records median ms immediate/buffered: NDJSON 61.169973/37.461837; text 53.183036/27.894396. Same runner jq 80.243425, awk 8.190242.
+- Added exact AST specialization for text/raw filter(contains(.line, literal)) |> map(.line), reusing bounded line buffer and borrowed UTF-8, with shared line decoder and generic fallback. Added differential tests for empty/Unicode/escaped literals and CRLF. No new performance claim until CI. Other pipelines remain generic.
