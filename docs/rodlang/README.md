@@ -356,3 +356,7 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - Ghost Copy run 46787547465 passed. Median ns/update: 0=269.396, 1024=270.709, 65536=270.718, 1048576=355.703125, 8388608=236.4. Cross-run 8 MiB speedup ~2432.7x; different runners, not controlled paired comparison.
 - Store now queues dirty topological ranks rather than scanning every symbol on each transaction. BTreeSet deduplicates shared consumers; rank ordering preserves producer-before-consumer semantics. Added diamond regression test. Full symbol interning and sparse benchmark pending.
+
+### Index Express II
+
+- Index Express I CI 46848847232 passed. Compiled forward/reverse adjacency and derived expressions into dense rank-indexed vectors. Public dependency inspection retains alphabetical ordering; values and expression references remain name-based. Added regression test and sparse benchmark with 10–10000 unrelated nodes, seven samples of 1000 updates. Pending CI; no paired pre-optimization baseline yet.
