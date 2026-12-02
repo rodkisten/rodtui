@@ -3,6 +3,7 @@
 //! Cada módulo possui uma responsabilidade pequena. A CLI poderá consumir
 //! esta biblioteca sem que ela precise conhecer Clap ou Ratatui.
 
+pub mod builtin;
 pub mod diagnostic;
 pub mod syntax;
 pub mod parser;
