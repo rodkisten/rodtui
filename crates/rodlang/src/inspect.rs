@@ -4,24 +4,8 @@
 //! value type. Integers and floats may therefore use different styles even
 //! though both are syntactically JSON numbers.
 
-use crate::eval::Value;
-use anstyle::{RgbColor, Style};
+use crate::{eval::Value, palette};
 
-const STRING: Style = RgbColor(134, 239, 172).on_default();
-const INT: Style = RgbColor(251, 146, 60).on_default();
-const FLOAT: Style = RgbColor(250, 204, 21).on_default();
-const BOOL: Style = RgbColor(192, 132, 252).on_default();
-const NULL: Style = RgbColor(156, 163, 175).on_default();
-const KEY: Style = RgbColor(125, 211, 252).on_default();
-const PUNCTUATION: Style = RgbColor(203, 213, 225).on_default();
-
-fn styled(output: &mut String, style: Style, text: &str, color: bool) {
-    if color {
-        output.push_str(&format!("{style}{text}{style:#}"));
-    } else {
-        output.push_str(text);
-    }
-}
 
 fn write_value(
     output: &mut String,
@@ -33,20 +17,20 @@ fn write_value(
     match value {
         Value::String(value) => {
             let encoded = serde_json::to_string(value)?;
-            styled(output, STRING, &encoded, color);
+            palette::paint(output, palette::STRING, &encoded, color);
         }
-        Value::Int(value) => styled(output, INT, &value.to_string(), color),
+        Value::Int(value) => palette::paint(output, palette::INT, &value.to_string(), color),
         Value::Float(value) => {
             let encoded = serde_json::to_string(value)?;
-            styled(output, FLOAT, &encoded, color);
+            palette::paint(output, palette::FLOAT, &encoded, color);
         }
-        Value::Bool(value) => styled(output, BOOL, if *value { "true" } else { "false" }, color),
-        Value::Null => styled(output, NULL, "null", color),
+        Value::Bool(value) => palette::paint(output, palette::BOOL, if *value { "true" } else { "false" }, color),
+        Value::Null => palette::paint(output, palette::NULL, "null", color),
         Value::Array(items) => {
-            styled(output, PUNCTUATION, "[", color);
+            palette::paint(output, palette::PUNCTUATION, "[", color);
             for (index, item) in items.iter().enumerate() {
                 if index > 0 {
-                    styled(output, PUNCTUATION, ",", color);
+                    palette::paint(output, palette::PUNCTUATION, ",", color);
                 }
                 if !compact {
                     output.push('\n');
@@ -58,21 +42,21 @@ fn write_value(
                 output.push('\n');
                 output.push_str(&"  ".repeat(depth));
             }
-            styled(output, PUNCTUATION, "]", color);
+            palette::paint(output, palette::PUNCTUATION, "]", color);
         }
         Value::Object(items) => {
-            styled(output, PUNCTUATION, "{", color);
+            palette::paint(output, palette::PUNCTUATION, "{", color);
             for (index, (key, value)) in items.iter().enumerate() {
                 if index > 0 {
-                    styled(output, PUNCTUATION, ",", color);
+                    palette::paint(output, palette::PUNCTUATION, ",", color);
                 }
                 if !compact {
                     output.push('\n');
                     output.push_str(&"  ".repeat(depth + 1));
                 }
                 let encoded = serde_json::to_string(key)?;
-                styled(output, KEY, &encoded, color);
-                styled(output, PUNCTUATION, ":", color);
+                palette::paint(output, palette::PROPERTY, &encoded, color);
+                palette::paint(output, palette::PUNCTUATION, ":", color);
                 if !compact {
                     output.push(' ');
                 }
@@ -82,7 +66,7 @@ fn write_value(
                 output.push('\n');
                 output.push_str(&"  ".repeat(depth));
             }
-            styled(output, PUNCTUATION, "}", color);
+            palette::paint(output, palette::PUNCTUATION, "}", color);
         }
     }
     Ok(())
