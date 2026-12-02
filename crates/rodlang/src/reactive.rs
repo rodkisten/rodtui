@@ -31,6 +31,7 @@ pub struct Store {
     derived: BTreeMap<String, Expression>,
     dependents: BTreeMap<String, BTreeSet<String>>,
     order: Vec<String>,
+    ranks: BTreeMap<String, usize>,
 }
 
 impl Store {
@@ -85,9 +86,10 @@ impl Store {
         }
         // As arestas apontam da dependência para o consumidor.
         // Assim, toposort garante que os produtores sejam avaliados primeiro.
-        let order = toposort(&graph, None).map_err(|_| StoreError::InvalidProgram)?
+        let order: Vec<String> = toposort(&graph, None).map_err(|_| StoreError::InvalidProgram)?
             .into_iter().map(|index| graph[index].clone()).collect();
-        Ok(Self { program: program.clone(), values, states, resources, derived, dependents, order })
+        let ranks = order.iter().enumerate().map(|(rank, name)| (name.clone(), rank)).collect();
+        Ok(Self { program: program.clone(), values, states, resources, derived, dependents, order, ranks })
     }
 
     pub fn program(&self) -> &Program { &self.program }
@@ -142,15 +144,16 @@ impl Store {
         let mut dirty = BTreeSet::new();
         for (name, value) in pending {
             if let Some(children) = self.dependents.get(&name) {
-                dirty.extend(children.iter().cloned());
+                dirty.extend(children.iter().map(|child| self.ranks[child]));
             }
             changed.push(name.clone());
             next.insert(name, value);
         }
         // A união dos dependentes evita recalcular um consumidor compartilhado
         // antes de todos os produtores receberem os valores do mesmo evento.
-        for symbol in &self.order {
-            if !dirty.remove(symbol) { continue; }
+        // A fila ordenada visita somente consumidores invalidados, na ordem topológica.
+        while let Some(rank) = dirty.pop_first() {
+            let symbol = &self.order[rank];
             let expression = &self.derived[symbol];
             let scope = TransactionScope { base: &self.values, changes: &next };
             let value = evaluate_scope(expression, &scope, &self.program, 0).map_err(StoreError::Evaluation)?;
@@ -158,7 +161,7 @@ impl Store {
                 next.insert(symbol.clone(), value);
                 changed.push(symbol.clone());
                 if let Some(children) = self.dependents.get(symbol) {
-                    dirty.extend(children.iter().cloned());
+                    dirty.extend(children.iter().map(|child| self.ranks[child]));
                 }
             }
         }
@@ -203,6 +206,16 @@ mod tests {
         assert_eq!(store.set("count", Value::Int(3)).unwrap(), vec!["count", "doubled", "total"]);
         assert_eq!(store.values()["total"], Value::Int(7));
         assert!(store.set("count", Value::Int(3)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn sparse_queue_preserves_diamond_order() {
+        let mut store = store("#state { root = 1 }\n#derive left = $root * 2\n#derive right = $root + 3\n#derive total = $left + $right\n#derive unrelated = 42");
+        let changed = store.set("root", Value::Int(5)).unwrap();
+        assert_eq!(changed.len(), 4);
+        assert_eq!(changed.last().map(String::as_str), Some("total"));
+        assert_eq!(store.values()["total"], Value::Int(18));
+        assert_eq!(store.values()["unrelated"], Value::Int(42));
     }
 
     #[test]
