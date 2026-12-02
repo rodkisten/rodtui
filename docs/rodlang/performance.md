@@ -161,3 +161,8 @@ Twelve new string helpers: substring, index_of, last_index_of, repeat, pad_start
 ### Diagnostics-only validation
 
 Error Couture III changes diagnostics and CLI routing only; no function implementation changed. The Function Benchmarks workflow remains the regression gate and will republish `benchmarks.md` from the validated main SHA.
+
+
+### Signature Boutique I
+
+Run 46888251961 validated the central builtin registry at source commit `7e5aae32b9e4619c8b74c05b22b75b0d07f86cf9`: 78 unit tests passed, release build passed, equivalent function outputs passed, and the benchmark report was republished automatically. The signature refactor does not add new benchmark cases because function behavior is unchanged; the existing suite remains the regression/performance gate.
