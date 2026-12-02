@@ -1,5 +1,5 @@
 //! Scheduler síncrono com múltiplos produtores e um único consumidor do store.
-use crate::{eval::Value, reactive::Store, resource::{Resource, ResourceError, ResourceEvent}};
+use crate::{eval::Value, reactive::Store, resource::{Lifecycle, Resource, ResourceError, ResourceEvent}};
 use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, SyncSender, TrySendError}}};
 
 struct Message {
@@ -92,6 +92,13 @@ impl Scheduler {
             scheduler.snapshots.insert(config.name);
         }
         Ok(scheduler)
+    }
+
+    /// O supervisor chama esta API na thread consumidora para publicar metadados.
+    pub fn transition(&self, store: &mut Store, name: &str, generation: u64, lifecycle: Lifecycle) -> Result<Vec<String>, SchedulerError> {
+        if !self.snapshots.contains(name) { return Err(SchedulerError::UnknownResource); }
+        self.resources.get(name).ok_or(SchedulerError::UnknownResource)?
+            .transition(store, generation, lifecycle).map_err(SchedulerError::Resource)
     }
 
     pub fn producer(&self, name: &str) -> Result<Producer, SchedulerError> {
