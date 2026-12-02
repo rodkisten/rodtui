@@ -78,3 +78,72 @@ mod tests {
         assert_eq!(calls.load(Ordering::Relaxed), 2);
     }
 }
+
+#[cfg(test)]
+mod graph_tests {
+    use super::*;
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+
+    #[test]
+    fn diamond_recomputes_each_branch_once_per_read() {
+        let root = ArcRwSignal::new(2_i64);
+        let left_calls = Arc::new(AtomicUsize::new(0));
+        let right_calls = Arc::new(AtomicUsize::new(0));
+        let left = ArcMemo::new({
+            let root = root.clone();
+            let calls = left_calls.clone();
+            move |_| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                root.get() * 2
+            }
+        });
+        let right = ArcMemo::new({
+            let root = root.clone();
+            let calls = right_calls.clone();
+            move |_| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                root.get() + 3
+            }
+        });
+        // O consumidor lê ambos os ramos da mesma origem.
+        let result = ArcMemo::new(move |_| left.get() + right.get());
+        assert_eq!(result.get_untracked(), 9);
+        root.set(4);
+        root.set(5);
+        assert_eq!(result.get_untracked(), 18);
+        assert_eq!(result.get_untracked(), 18);
+        assert_eq!(left_calls.load(Ordering::Relaxed), 2);
+        assert_eq!(right_calls.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn conditional_dependency_switches_sources() {
+        let choose_left = ArcRwSignal::new(true);
+        let left = ArcRwSignal::new(10);
+        let right = ArcRwSignal::new(20);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let selected = ArcMemo::new({
+            let choose_left = choose_left.clone();
+            let left = left.clone();
+            let right = right.clone();
+            let calls = calls.clone();
+            move |_| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                // Somente o ramo realmente lido deve ser rastreado.
+                if choose_left.get() { left.get() } else { right.get() }
+            }
+        });
+        assert_eq!(selected.get_untracked(), 10);
+        right.set(21);
+        assert_eq!(selected.get_untracked(), 10);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        choose_left.set(false);
+        assert_eq!(selected.get_untracked(), 21);
+        left.set(11);
+        assert_eq!(selected.get_untracked(), 21);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        right.set(22);
+        assert_eq!(selected.get_untracked(), 22);
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+    }
+}
