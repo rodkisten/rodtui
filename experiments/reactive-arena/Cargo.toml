@@ -20,3 +20,7 @@ harness = false
 [[bench]]
 name = "memory"
 harness = false
+
+[[bench]]
+name = "sparse"
+harness = false
