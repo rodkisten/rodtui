@@ -36,6 +36,10 @@ jobs:
         run: |
           set -o pipefail
           python3 experiments/jurassic-arena/benchmark.py target/release/rod | tee jurassic.csv
+      - name: 🩸 First visible output
+        run: |
+          set -o pipefail
+          python3 experiments/jurassic-arena/first_blood.py target/release/rod | tee first-blood.csv
       - name: 📊 Upload results
         uses: actions/upload-artifact@v4
         if: always()
@@ -43,4 +47,5 @@ jobs:
           name: jurassic-arena
           path: |
             jurassic.csv
+            first-blood.csv
             versions.txt
