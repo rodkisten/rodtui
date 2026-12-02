@@ -101,7 +101,7 @@ fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, l
         ExpressionKind::Member { target, .. } => resolve(target, symbols, locals, diagnostics),
         ExpressionKind::Call { name, arguments } => {
             if crate::scalar::arity(name).is_none() && !crate::collection::keyed(name) && crate::collection::arity(name).is_none() && !matches!(name.as_str(), "jq" | "jq_all" | "filter" | "map") && !crate::codec::NAMES.contains(&name.as_str()) && symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
-                diagnostics.push(Diagnostic { code: "E0204".into(), severity: Severity::Error, message: format!("Unknown function {name}"), span: expression.span, suggestion: None });
+                diagnostics.push(Diagnostic { code: "E0204".into(), severity: Severity::Error, message: format!("Unknown function {name}"), span: expression.span, suggestion: crate::diagnostic::suggest_function(name, &symbols.iter().filter_map(|(&n, kind)| (*kind == DeclarationKind::Function).then_some(n)).collect::<Vec<_>>()).map(|candidate| format!("Did you mean {candidate}?")) });
             }
             for arg in arguments { resolve(arg, symbols, locals, diagnostics); }
         }
