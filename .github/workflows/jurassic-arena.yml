@@ -25,13 +25,13 @@ jobs:
       - name: 🦖 Install competitors
         run: |
           sudo apt-get update
-          sudo apt-get install -y gawk jq sed
+          sudo apt-get install -y gawk jq sed time
           cargo install jaq --version 3.0.0 --locked
       - name: 🦀 Build Rod
         run: cargo build --release --bin rod
       - name: 📋 Record versions
         run: |
-          { rustc --version; target/release/rod --version; awk -W version 2>&1 || true; gawk --version; sed --version; jq --version; jaq --version; uname -a; lscpu; } > versions.txt
+          { /usr/bin/time --version; rustc --version; target/release/rod --version; awk -W version 2>&1 || true; gawk --version; sed --version; jq --version; jaq --version; uname -a; lscpu; } > versions.txt
       - name: ⚔️ Compare equivalent outputs
         run: |
           set -o pipefail
