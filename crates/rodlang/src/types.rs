@@ -107,8 +107,9 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
                 return match name.as_str() {
                     "int" | "length" => Type::Int,
                     "float" => Type::Float,
-                    "contains" => Type::Bool,
-                    "split" => Type::Array,
+                    "contains" | "starts_with" | "ends_with" | "has" => Type::Bool,
+                    "split" | "keys" | "values" => Type::Array,
+                    "get" | "default" | "abs" => Type::Unknown,
                     _ => Type::String,
                 };
             }
