@@ -364,3 +364,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 ### Jurassic Arena I
 
 - Separate CI compares release Rod against awk, gawk, sed (text filtering) and jq, jaq (NDJSON filter/project), at 1, 1000 and 100000 records. Seven randomized-order samples per case; exact output checked before and during timing. CSV includes input bytes and output hash; versions and CPU recorded. Measures end-to-end wall time including startup, not isolated processing or RSS. Nushell, aggregation and memory measurements deferred. No speed claims before CI results.
+
+### Jurassic Arena II
+
+- Index Express II run 46850822484 passed; sparse median ns/update for 10/100/1000/10000 unrelated nodes: 558.215/641.07/770.081/831.416. No paired baseline.
+- Added NDJSON sum/count against jq and jaq, and text integer sum against awk/gawk. Streaming reducers, exact expected output, same seven randomized samples. 336 timed executions total. Average and Nushell deferred. First Jurassic run was still building when this block began.
