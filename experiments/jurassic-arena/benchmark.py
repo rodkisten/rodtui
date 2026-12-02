@@ -7,34 +7,39 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
 from pathlib import Path
 
 rod = str(Path(sys.argv[1]).resolve())
 rng = random.Random(42)
 samples = 7
 writer = csv.writer(sys.stdout)
-writer.writerow(["case", "engine", "records", "sample", "elapsed_ns", "input_bytes", "output_sha256"])
+writer.writerow(["case", "engine", "records", "sample", "elapsed_ns", "input_bytes", "output_sha256", "peak_rss_kib"])
 
 def execute(command, data):
     # Inclui startup, leitura, processamento e escrita; exclui geração dos dados.
-    start = time.perf_counter_ns()
-    result = subprocess.run(command, input=data, capture_output=True, check=True, timeout=120)
-    return result.stdout, time.perf_counter_ns() - start
+    # GNU time mede o pico RSS do processo filho, não o Python que gera fixtures.
+    with tempfile.TemporaryDirectory() as directory:
+        report = Path(directory) / "rss"
+        start = time.perf_counter_ns()
+        result = subprocess.run(["/usr/bin/time", "-f", "%M", "-o", str(report), "--", *command], input=data, capture_output=True, check=True, timeout=120)
+        elapsed = time.perf_counter_ns() - start
+        return result.stdout, elapsed, int(report.read_text().strip())
 
 def measure(case, count, data, expected, commands):
     # Não aceita resultados incorretos nem ferramentas ausentes silenciosamente.
     for engine, command in commands:
-        actual, _ = execute(command, data)
+        actual, _, _ = execute(command, data)
         if actual != expected:
             raise RuntimeError(f"{case}/{engine}: output mismatch")
     for sample in range(1, samples + 1):
         order = commands.copy()
         rng.shuffle(order)
         for engine, command in order:
-            actual, elapsed = execute(command, data)
+            actual, elapsed, rss = execute(command, data)
             if actual != expected:
                 raise RuntimeError(f"{case}/{engine}: output mismatch")
-            writer.writerow([case, engine, count, sample, elapsed, len(data), hashlib.sha256(actual).hexdigest()])
+            writer.writerow([case, engine, count, sample, elapsed, len(data), hashlib.sha256(actual).hexdigest(), rss])
             sys.stdout.flush()
 
 for tool in ["awk", "gawk", "sed", "jq", "jaq"]:
