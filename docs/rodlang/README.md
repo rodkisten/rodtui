@@ -448,3 +448,10 @@ Builtin metadata now lives in `crates/rodlang/src/builtin.rs`. The registry is t
 Examples include `pad_start(width: int, fill: string) -> string` and `chunk(size: int) -> array`. Query mode now runs semantic and type preflight before evaluation, so a literal type error can point at the exact argument and show the official signature in Help. Overloaded inputs that cannot yet be expressed precisely remain `any` in the first registry version.
 
 Run `bash examples/rodlang/signature-boutique.sh` after building the release binary.
+
+
+### Semantic Highlighting I
+
+RodLang already uses `tree-sitter-highlight` for lexical source highlighting. Semantic terminal rendering now adds a second layer based on evaluated `Value` types. Strings, integers, floats, booleans, nulls, object keys and punctuation have distinct shared palette tokens. Human-facing JSON is colored only when stdout is a TTY and `NO_COLOR` is absent; redirected or piped output stays byte-clean JSON. The palette is centralized in `palette.rs` and rendered through `anstyle`, avoiding duplicated raw ANSI definitions.
+
+This is intentionally closer to an inspector than a token colorizer: integer and float values can receive different colors even though both are JSON numbers. Source-level inferred-type overlays for references and expressions remain the next semantic-highlighting phase.
