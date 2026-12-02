@@ -37,18 +37,18 @@ jobs:
             echo '=== cargo tree -e normal ==='
             cargo tree -e normal
           } > guillotine-anatomy.txt
-      - name: ⚔️ Compare equivalent outputs
-        run: |
-          set -o pipefail
-          python3 experiments/jurassic-arena/benchmark.py target/release/rod | tee jurassic.csv
-      - name: 🩸 First visible output
-        run: |
-          set -o pipefail
-          python3 experiments/jurassic-arena/first_blood.py target/release/rod | tee first-blood.csv
       - name: 🪓 The Guillotine
         run: |
           set -o pipefail
           python3 experiments/jurassic-arena/guillotine.py target/release/rod | tee guillotine.csv
+      - name: 🩸 First visible output
+        run: |
+          set -o pipefail
+          python3 experiments/jurassic-arena/first_blood.py target/release/rod | tee first-blood.csv
+      - name: ⚔️ Compare equivalent outputs
+        run: |
+          set -o pipefail
+          python3 experiments/jurassic-arena/benchmark.py target/release/rod | tee jurassic.csv
       - name: 📊 Upload results
         uses: actions/upload-artifact@v4
         if: always()
