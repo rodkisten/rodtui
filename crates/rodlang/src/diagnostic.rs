@@ -38,12 +38,15 @@ pub fn suggest<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a str> {
 
 
 /// Sugere funções nativas e funções declaradas pelo usuário.
-pub fn suggest_function<'a>(name: &str, user: &[&'a str]) -> Option<&'a str> {
-    let candidates: Vec<&str> = crate::builtin::names()
+pub fn suggest_function(name: &str, user: &[&str]) -> Option<String> {
+    crate::builtin::names()
         .chain(crate::codec::NAMES.iter().copied())
         .chain(["jq", "jq_all"])
-        .chain(user.iter().copied()).collect();
-    suggest(name, &candidates)
+        .chain(user.iter().copied())
+        .map(|candidate| (strsim::damerau_levenshtein(name, candidate), candidate))
+        .filter(|(distance, _)| *distance <= 2)
+        .min_by(|a, b| a.cmp(b))
+        .map(|(_, candidate)| candidate.to_owned())
 }
 
 /// Renderiza um diagnóstico em qualquer destino que implemente Write.
@@ -95,8 +98,8 @@ mod tests {
 
     #[test]
     fn suggests_builtin_typos() {
-        assert_eq!(suggest_function("uppper", &[]), Some("upper"));
-        assert_eq!(suggest_function("chunck", &[]), Some("chunk"));
+        assert_eq!(suggest_function("uppper", &[]).as_deref(), Some("upper"));
+        assert_eq!(suggest_function("chunck", &[]).as_deref(), Some("chunk"));
     }
 
     #[test]
