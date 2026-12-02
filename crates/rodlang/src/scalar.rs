@@ -1,6 +1,8 @@
 //! Funções escalares puras, compartilhadas por scripts e consultas.
 use crate::eval::{EvalError, Value};
 
+pub const NAMES: &[&str] = &["int", "float", "trim", "upper", "lower", "length", "keys", "values", "type", "abs", "entries", "from_entries", "trim_start", "trim_end", "chars", "lines", "capitalize", "split", "join", "contains", "starts_with", "ends_with", "has", "get", "default", "pick", "omit", "merge", "del", "index_of", "last_index_of", "repeat", "replace", "set", "substring", "pad_start", "pad_end", "replace_first"];
+
 pub fn arity(name: &str) -> Option<usize> {
     match name {
         "int" | "float" | "trim" | "upper" | "lower" | "length" | "keys" | "values" | "type" | "abs" | "entries" | "from_entries" | "trim_start" | "trim_end" | "chars" | "lines" | "capitalize" => Some(1),
