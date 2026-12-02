@@ -351,3 +351,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - Memory Palace baseline run 46785357733 passed; median ns/update by payload bytes: 0=317.985, 1024=311.862, 65536=1765.49, 1048576=35261.6875, 8388608=575085.5.
 - Introduced borrowed ValueScope and record-local scope; public evaluate_in remains unchanged. Store evaluates against base plus staged changes, then extends base only after successful evaluation. Existing rollback tests retained; new test checks unchanged string allocation identity. Referenced values still clone when evaluated; no RSS or allocation count claim. Awaiting CI and benchmark comparison.
+
+### Index Express I — sparse topological queue
+
+- Ghost Copy run 46787547465 passed. Median ns/update: 0=269.396, 1024=270.709, 65536=270.718, 1048576=355.703125, 8388608=236.4. Cross-run 8 MiB speedup ~2432.7x; different runners, not controlled paired comparison.
+- Store now queues dirty topological ranks rather than scanning every symbol on each transaction. BTreeSet deduplicates shared consumers; rank ordering preserves producer-before-consumer semantics. Added diamond regression test. Full symbol interning and sparse benchmark pending.
