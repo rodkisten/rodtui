@@ -57,7 +57,7 @@ fn compile_text_plan(stages: &[Stage<'_>]) -> Option<Vec<TextOp>> {
                 let ExpressionKind::StringLiteral(raw) = &literal.kind else { return None; };
                 ops.push(TextOp::Contains(serde_json::from_str(raw).ok()?));
             }
-            Stage::Map(projection) if !projected && matches!(&projection.kind, ExpressionKind::RecordField(field) if field == "line") => projected = true,
+            Stage::ProjectField("line") if !projected => projected = true,
             Stage::Skip(n) => ops.push(TextOp::Skip(*n)),
             Stage::Take(n) => ops.push(TextOp::Take(*n)),
             _ => return None,
@@ -120,6 +120,7 @@ enum Stage<'a> {
     Filter(&'a crate::expression::Expression),
     CompareField { field: &'a str, operator: crate::expression::BinaryOperator, literal: crate::eval::Value },
     Map(&'a crate::expression::Expression),
+    ProjectField(&'a str),
     Take(usize),
     Skip(usize),
     Reduce(Accumulator),
@@ -193,7 +194,10 @@ fn plan<'a>(expr: &'a crate::expression::Expression, stages: &mut Vec<Stage<'a>>
             plan(input, stages)?;
             let stage = match name.as_str() {
                 "filter" => compile_comparison(arg).unwrap_or(Stage::Filter(arg)),
-                "map" => Stage::Map(arg),
+                "map" => match &arg.kind {
+                    ExpressionKind::RecordField(field) => Stage::ProjectField(field),
+                    _ => Stage::Map(arg),
+                },
                 "take" | "skip" | "window" => {
                     // Avalia o limite uma vez, antes de consumir qualquer registro.
                     let Value::Int(n) = evaluate(arg, &BTreeMap::new()).map_err(|e| io::Error::other(format!("{e:?}")))? else {
@@ -345,6 +349,14 @@ fn drive<E: FnMut(crate::eval::Value) -> io::Result<()>, F: FnMut() -> io::Resul
                         _ => Err(crate::eval::EvalError::InvalidCall("Field shorthand requires a record context".into())),
                     }.map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))?;
                     if result == Value::Bool(true) { Some(item) } else { None }
+                }
+                Stage::ProjectField(field) => {
+                    // O estágio consome o objeto: remove o campo sem clonar seu conteúdo.
+                    let result = match item {
+                        Value::Object(mut record) => record.remove(*field).ok_or(crate::eval::EvalError::InvalidOperands),
+                        _ => Err(crate::eval::EvalError::InvalidCall("Field shorthand requires a record context".into())),
+                    }.map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))?;
+                    Some(result)
                 }
                 Stage::Map(expr) => {
                     Some(evaluate_record(expr, &item).map_err(|e| io::Error::other(format!("Record {number}: {e:?}")))?)
@@ -499,6 +511,27 @@ mod tests {
                 assert_eq!(a.err().map(|e| e.to_string()), b.err().map(|e| e.to_string()));
                 assert_eq!(expected, actual);
             }
+        }
+    }
+
+    #[test]
+    fn owned_projection_matches_interpreter() {
+        let source = "#derive result = $input |> map(.payload)";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = crate::ast::Program::lower(&tree, source).unwrap();
+        let body = program.declarations[0].expression.as_ref().unwrap();
+        let crate::expression::ExpressionKind::Call { arguments, .. } = &body.kind else { panic!("expected call"); };
+        for input in [r#"{"payload":{"nested":[1,"é",null]}}"#, r#"{"payload":null}"#, "{}", "42"] {
+            let mut generic = vec![Stage::Map(&arguments[1])];
+            let mut compiled = Vec::new();
+            plan(body, &mut compiled).unwrap();
+            assert!(matches!(compiled.as_slice(), [Stage::ProjectField("payload")]));
+            let mut expected = Vec::new();
+            let mut actual = Vec::new();
+            let a = process_records(io::Cursor::new(input.as_bytes()), &mut expected, &mut generic, "raw");
+            let b = process_records(io::Cursor::new(input.as_bytes()), &mut actual, &mut compiled, "raw");
+            assert_eq!(a.err().map(|e| e.to_string()), b.err().map(|e| e.to_string()));
+            assert_eq!(expected, actual);
         }
     }
 
