@@ -22,8 +22,19 @@ def execute(command, data):
     with tempfile.TemporaryDirectory() as directory:
         report = Path(directory) / "rss"
         start = time.perf_counter_ns()
-        result = subprocess.run(["/usr/bin/time", "-f", "%M", "-o", str(report), "--", *command], input=data, capture_output=True, check=True, timeout=120)
+        result = subprocess.run(
+            ["/usr/bin/time", "-f", "%M", "-o", str(report), "--", *command],
+            input=data,
+            capture_output=True,
+            check=False,
+            timeout=120,
+        )
         elapsed = time.perf_counter_ns() - start
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"{command[0]} exited with {result.returncode}: "
+                f"{result.stderr.decode(errors='replace')}"
+            )
         return result.stdout, elapsed, int(report.read_text().strip())
 
 def measure(case, count, data, expected, commands):
@@ -55,7 +66,7 @@ for count in [1, 1000, 100000, 1000000]:
         ("rod_buffered", [rod, "-i", "ndjson", "-o", "raw", "-s", "--buffered", "filter(.n >= 50) |> map(.id)"]),
         ("jq", ["jq", "-r", "select(.n >= 50) | .id"]),
         ("jaq", ["jaq", "-r", "select(.n >= 50) | .id"]),
-        ("nu", ["nu", "--no-config-file", "-c", "$in | lines | each {|line| $line | from json} | where n >= 50 | get id | each {|id| $id | into string} | str join (char nl) | if ($in | is-empty) { \"\" } else { $in + (char nl) } | print --no-newline"]),
+        ("nu", ["nu", "--no-config-file", "-c", "let output = ($in | lines | each {|line| $line | from json} | where n >= 50 | each {|row| $row.id | into string} | str join (char nl)); if ($output | is-empty) { print --no-newline \"\" } else { print --no-newline ($output + (char nl)) }"]),
     ])
     text = b"".join(f"{'keep' if i % 2 else 'drop'} {i}\n".encode() for i in range(count))
     expected = b"".join(f"keep {i}\n".encode() for i in range(count) if i % 2)
@@ -65,7 +76,7 @@ for count in [1, 1000, 100000, 1000000]:
         ("awk", ["awk", "/^keep /"]),
         ("gawk", ["gawk", "/^keep /"]),
         ("sed", ["sed", "-n", "/^keep /p"]),
-        ("nu", ["nu", "--no-config-file", "-c", "$in | lines | where {|line| $line | str starts-with \"keep \"} | str join (char nl) | if ($in | is-empty) { \"\" } else { $in + (char nl) } | print --no-newline"]),
+        ("nu", ["nu", "--no-config-file", "-c", "let output = ($in | lines | where {|line| $line | str starts-with \"keep \"} | str join (char nl)); if ($output | is-empty) { print --no-newline \"\" } else { print --no-newline ($output + (char nl)) }"]),
     ])
 
     # Agregações inteiras evitam divergências de arredondamento entre engines.
