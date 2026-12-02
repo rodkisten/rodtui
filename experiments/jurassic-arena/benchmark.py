@@ -47,6 +47,7 @@ for count in [1, 1000, 100000]:
     expected = b"".join(f"{row['id']}\n".encode() for row in rows if row["n"] >= 50)
     measure("ndjson_filter_project", count, data, expected, [
         ("rod", [rod, "-i", "ndjson", "-o", "raw", "-s", "filter(.n >= 50) |> map(.id)"]),
+        ("rod_buffered", [rod, "-i", "ndjson", "-o", "raw", "-s", "--buffered", "filter(.n >= 50) |> map(.id)"]),
         ("jq", ["jq", "-r", "select(.n >= 50) | .id"]),
         ("jaq", ["jaq", "-r", "select(.n >= 50) | .id"]),
     ])
@@ -54,6 +55,7 @@ for count in [1, 1000, 100000]:
     expected = b"".join(f"keep {i}\n".encode() for i in range(count) if i % 2)
     measure("text_filter", count, text, expected, [
         ("rod", [rod, "-i", "text", "-o", "raw", "-s", 'filter(contains(.line, "keep ")) |> map(.line)']),
+        ("rod_buffered", [rod, "-i", "text", "-o", "raw", "-s", "--buffered", 'filter(contains(.line, "keep ")) |> map(.line)']),
         ("awk", ["awk", "/^keep /"]),
         ("gawk", ["gawk", "/^keep /"]),
         ("sed", ["sed", "-n", "/^keep /p"]),
