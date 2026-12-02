@@ -296,3 +296,8 @@ Next implementation block: expose evaluator in CLI, add runtime diagnostics and 
 
 - [x] Resource grammar and AST, isolated literal configuration, E0210 diagnostics and regression test authored.
 - [ ] Validate parser and compilation; typed resource config, defaults, runtime registration and reactive resource references remain pending. No external execution from declarations yet.
+
+### Summoner — 2026-12-01
+
+- [x] Typed ResourceConfig and ResourceFormat, shared E0210 validation, decoded literal argv, defaults (ndjson, retain 100, queue 32), regression test authored.
+- [ ] Scheduler registration, per-resource queue policy, reactive resource object and process lifecycle; compilation/tests pending.
