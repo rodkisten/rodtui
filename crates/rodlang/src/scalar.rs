@@ -8,6 +8,22 @@ pub fn arity(name: &str) -> Option<usize> {
 pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
     crate::builtin::validate_values(name, args)?;
     use Value::*;
+    if matches!(
+        name,
+        "test"
+            | "match"
+            | "match_all"
+            | "capture"
+            | "regex_replace"
+            | "regex_split"
+            | "snake_case"
+            | "camel_case"
+            | "pascal_case"
+            | "kebab_case"
+    ) {
+        return crate::pattern::call(name, args);
+    }
+
     // Pattern matching valida simultaneamente aridade e tipos, sem clonar argumentos.
     let result = match (name, args) {
         ("int", [Int(n)]) => Int(*n),
