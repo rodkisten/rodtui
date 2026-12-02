@@ -240,9 +240,15 @@ pub(crate) fn arithmetic(op: BinaryOperator, left: Value, right: Value) -> Resul
 /// A ausência de progresso encerra a avaliação, inclusive em ciclos.
 pub fn evaluate_globals(program: &Program) -> Result<BTreeMap<String, Value>, EvalError> {
     let mut pending = BTreeMap::new();
+    let mut values = BTreeMap::new();
     for declaration in &program.declarations {
         // Configuração de recursos não é estado global.
-        if declaration.kind == crate::ast::DeclarationKind::Resource { continue; }
+        if declaration.kind == crate::ast::DeclarationKind::Resource {
+            let config = crate::resource_config::ResourceConfig::lower(declaration)
+                .map_err(|_| EvalError::InvalidOperands)?;
+            values.insert(config.name, crate::resource::initial_value());
+            continue;
+        }
         if let (Some(name), Some(expression)) = (&declaration.name, &declaration.expression) {
             pending.insert(name.as_str(), expression);
         }
@@ -250,7 +256,6 @@ pub fn evaluate_globals(program: &Program) -> Result<BTreeMap<String, Value>, Ev
             pending.insert(binding.name.as_str(), &binding.expression);
         }
     }
-    let mut values = BTreeMap::new();
     while !pending.is_empty() {
         let mut resolved = Vec::new();
         for (&name, expression) in &pending {
