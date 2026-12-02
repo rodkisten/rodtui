@@ -57,12 +57,21 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
                 EvalError::InvalidString => ("E0406", "Invalid string literal".into()),
                 EvalError::UnresolvedDependencies => ("E0407", "Unresolved dependencies".into()),
             };
+            let (message, suggestion) = match message.split_once(". Use ") {
+                Some((message, hint)) => (message.to_owned(), Some(format!("Use {hint}"))),
+                None => (message, None),
+            };
             let item = diagnostic::Diagnostic {
                 code: code.into(), severity: diagnostic::Severity::Error,
-                message, span: body.span, suggestion: None,
+                message, span: body.span, suggestion,
             };
             let color = io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-            diagnostic::render(&item, "<query>", &source, io::stderr().lock(), color)?;
+            // Remove o prefixo sintético antes de apresentar a consulta ao usuário.
+            let prefix = source.len().saturating_sub(expression.len());
+            let mut item = item;
+            item.span.start = item.span.start.saturating_sub(prefix).min(expression.len());
+            item.span.end = item.span.end.saturating_sub(prefix).min(expression.len());
+            diagnostic::render(&item, "<query>", expression, io::stderr().lock(), color)?;
             return Ok(2);
         }
     };
