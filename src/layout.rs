@@ -516,7 +516,7 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
         }
         Node::Status { label, state } => {
             let (symbol, color) = match state {
-                StatusKind::Success => ("✓", Color::Green),
+                StatusKind::Success => ("✓", Color::Rgb(166, 227, 161)),
                 StatusKind::Warning => ("◉", Color::Yellow),
                 StatusKind::Error => ("✖", Color::Red),
                 StatusKind::Info => ("●", Color::Cyan),
@@ -633,7 +633,7 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
             if !interaction.visible.contains(&interaction.focus) {
                 if let Some(first) = interaction.visible.first() { interaction.focus = *first; }
             }
-            let hint = if interaction.visible.is_empty() { "Esc Exit".to_owned() } else {
+            let hint = if interaction.table_details.contains_key(&interaction.focus) { "↑↓ Select · Enter / Tap Details · Esc Exit".to_owned() } else if interaction.visible.is_empty() { "Esc Exit".to_owned() } else {
                 format!("Focus {}/{} · {}", interaction.visible.iter().position(|i| *i == interaction.focus).unwrap_or(0) + 1, interaction.visible.len(), interaction.activated.as_deref().unwrap_or("Tab / [ ] Switch · Enter Activate"))
             };
             let hint = if bindings.is_empty() { hint } else { format!("{hint} · {} state keys", runtime_state.len()) };
@@ -683,7 +683,12 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
                 }
             } else {
                 let button = interaction.hits.iter().find(|hit| interaction.buttons.contains(&hit.index) && mouse.column >= hit.area.x && mouse.column < hit.area.right() && mouse.row >= hit.area.y && mouse.row < hit.area.bottom()).map(|hit| hit.index);
+                // A tap on a detail-enabled table row activates that row, not the header or empty space.
+                let detail_row = mouse.kind == MouseEventKind::Down(MouseButton::Left) && interaction.hits.iter().any(|hit| {
+                    interaction.table_details.contains_key(&hit.index) && mouse.column >= hit.area.x && mouse.column < hit.area.right() && mouse.row >= hit.area.y.saturating_add(hit.header) && mouse.row < hit.area.bottom() && usize::from(mouse.row - hit.area.y - hit.header) < hit.row_heights.len().saturating_sub(hit.offset)
+                });
                 interaction.mouse(mouse);
+                if detail_row { interaction.activate(&document.actions); activated = true; }
                 if let Some(index) = button {
                     if mouse.kind == MouseEventKind::Down(MouseButton::Left) { interaction.focus = index; interaction.activate(&document.actions); activated = true; }
                 }

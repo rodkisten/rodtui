@@ -5,3 +5,5 @@ Progress (0–100), sparkline (u64 samples), list (strings), table (headers and 
 Tables accept optional `widths` using existing layout constraints, e.g. `[{"fixed":6},{"fixed":7},{"fill":1}]`. Omitted widths preserve equal columns. Progress accepts `hide_label: true` for a label-free gauge. Both work in JSON widget fragments via `layout --widget`.
 
 Tables accept optional `details` (one string per row). Enter opens the selected row's detail modal when no explicit document action is configured. Esc closes it. The strings are display data, never shell commands.
+
+Detail-enabled table rows also open their modal on a left mouse press (including terminal taps translated to mouse events). Headers and blank space do not activate rows. Success status uses a brighter green and detail tables display contextual shortcuts.
