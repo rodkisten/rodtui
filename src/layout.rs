@@ -153,7 +153,7 @@ enum Node {
     Progress { #[serde(default)] percent: u16, #[serde(default)] bind: Option<String>, label: Option<String>, #[serde(default)] hide_label: bool, #[serde(default)] style: Paint },
     Sparkline { data: Vec<u64>, #[serde(default)] style: Paint },
     List { items: Vec<String>, id: Option<String>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
-    Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] widths: Vec<Size>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
+    Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] widths: Vec<Size>, #[serde(default)] details: Vec<String>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
     Tabs { titles: Vec<String>, id: Option<String>, #[serde(default)] selected: usize, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
     Status { label: String, state: StatusKind },
     Details { source: String, #[serde(default)] style: Paint },
@@ -226,8 +226,9 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
             style.validate()?;
             if *percent > 100 { return Err(io::Error::other("progress percent must be <= 100")); }
         }
-        Node::Table { headers, rows, widths, style, .. } => {
+        Node::Table { headers, rows, widths, details, style, .. } => {
             style.validate()?;
+            if !details.is_empty() && details.len() != rows.len() { return Err(io::Error::other("table details must match row count")); }
             // Explicit constraints must match the schema; empty preserves legacy equal widths.
             if !widths.is_empty() && (widths.len() != headers.len() || widths.iter().any(|size| matches!(size, Size::Percent { percent } if *percent > 100) || matches!(size, Size::Fill { fill: 0 }))) {
                 return Err(io::Error::other("table widths must match headers and use valid constraints"));
@@ -260,6 +261,7 @@ struct Interaction {
     hits: Vec<Hit>,
     visible: Vec<usize>,
     modal: Option<(String, String)>,
+    table_details: std::collections::BTreeMap<usize, Vec<String>>,
     confirmation: Option<String>,
     modal_buttons: Vec<(Rect, bool)>,
     buttons: std::collections::BTreeSet<usize>,
@@ -305,7 +307,11 @@ impl Interaction {
             Node::View { pages, .. } => { for page in pages { self.collect(page)?; } }
             Node::Button { id, label, disabled, .. } => { if !disabled { self.buttons.insert(self.lengths.len()); self.register(&Some(id.clone()), vec![label.clone()], 0)?; } }
             Node::List { items, id, .. } => self.register(id, items.clone(), 0)?,
-            Node::Table { rows, id, .. } => self.register(id, rows.iter().map(|row| row.join(" · ")).collect(), 0)?,
+            Node::Table { rows, id, details, .. } => {
+                let index = self.lengths.len();
+                self.register(id, rows.iter().map(|row| row.join(" · ")).collect(), 0)?;
+                if !details.is_empty() { self.table_details.insert(index, details.clone()); }
+            }
             Node::Tabs { titles, selected, id, .. } => self.register(id, titles.clone(), *selected)?,
             _ => {}
         }
@@ -375,7 +381,13 @@ impl Interaction {
     fn activate(&mut self, actions: &std::collections::BTreeMap<String, Action>) {
         self.key(KeyCode::Enter);
         let Some(action) = self.ids.iter().find(|(_, index)| **index == self.focus)
-            .and_then(|(id, _)| actions.get(id)) else { return; };
+            .and_then(|(id, _)| actions.get(id)) else {
+            // Row details are declarative data; explicit widget actions take precedence.
+            if let Some(text) = self.table_details.get(&self.focus).and_then(|rows| rows.get(self.selections[self.focus])) {
+                self.modal = Some(("Scenario details".into(), text.clone()));
+            }
+            return;
+        };
         match action {
             Action::Modal { title, text } => self.modal = Some((title.clone(), text.clone())),
             Action::Select { target, index } => {
