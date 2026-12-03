@@ -150,10 +150,10 @@ enum Node {
     Column { children: Vec<Child>, #[serde(default)] gap: u16 },
     Panel { title: String, child: Box<Node>, #[serde(default)] padding: u16, #[serde(default)] border: Border, #[serde(default)] style: Paint },
     Text { text: String, #[serde(default)] bind: Option<String>, #[serde(default)] align: Align, #[serde(default)] style: Paint },
-    Progress { #[serde(default)] percent: u16, #[serde(default)] bind: Option<String>, label: Option<String>, #[serde(default)] style: Paint },
+    Progress { #[serde(default)] percent: u16, #[serde(default)] bind: Option<String>, label: Option<String>, #[serde(default)] hide_label: bool, #[serde(default)] style: Paint },
     Sparkline { data: Vec<u64>, #[serde(default)] style: Paint },
     List { items: Vec<String>, id: Option<String>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
-    Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
+    Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] widths: Vec<Size>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
     Tabs { titles: Vec<String>, id: Option<String>, #[serde(default)] selected: usize, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
     Status { label: String, state: StatusKind },
     Details { source: String, #[serde(default)] style: Paint },
@@ -226,8 +226,12 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
             style.validate()?;
             if *percent > 100 { return Err(io::Error::other("progress percent must be <= 100")); }
         }
-        Node::Table { headers, rows, style, .. } => {
+        Node::Table { headers, rows, widths, style, .. } => {
             style.validate()?;
+            // Explicit constraints must match the schema; empty preserves legacy equal widths.
+            if !widths.is_empty() && (widths.len() != headers.len() || widths.iter().any(|size| matches!(size, Size::Percent { percent } if *percent > 100) || matches!(size, Size::Fill { fill: 0 }))) {
+                return Err(io::Error::other("table widths must match headers and use valid constraints"));
+            }
             if headers.is_empty() || rows.iter().any(|row| row.len() != headers.len()) {
                 return Err(io::Error::other("table requires headers and matching row widths"));
             }
@@ -463,9 +467,10 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
             frame.render_widget(Paragraph::new(text).style(style.apply(inherited)).alignment(alignment).wrap(Wrap { trim: false }), area);
         }
         Node::Divider => frame.render_widget(Paragraph::new("─".repeat(usize::from(area.width))).style(inherited), area),
-        Node::Progress { percent, bind, label, style } => {
+        Node::Progress { percent, bind, label, hide_label, style } => {
             let percent = bind.as_deref().and_then(|key| bound_value(&interaction.runtime_state, key)).and_then(serde_json::Value::as_u64).map(|value| value.min(100) as u16).unwrap_or(*percent);
-            let label = label.clone().unwrap_or_else(|| format!("{percent}%"));
+            // An explicit empty label keeps the gauge free of overlapping text.
+            let label = if *hide_label { String::new() } else { label.clone().unwrap_or_else(|| format!("{percent}%")) };
             frame.render_widget(Gauge::default().percent(percent).label(label).gauge_style(style.apply(inherited)), area);
         }
         Node::Sparkline { data, style } => {
@@ -481,8 +486,9 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
             frame.render_stateful_widget(List::new(items).style(style.apply(inherited)).highlight_style(highlight).highlight_symbol("› "), area, &mut state);
             if selected.is_some() { interaction.offsets[index] = state.offset(); interaction.hits.push(Hit { index, area, offset: state.offset(), header: 0, row_heights: heights }); }
         }
-        Node::Table { headers, rows, style, .. } => {
-            let widths = vec![Constraint::Fill(1); headers.len()];
+        Node::Table { headers, rows, widths, style, .. } => {
+            // Reuse the layout constraint model rather than inventing a table-only sizing API.
+            let widths = if widths.is_empty() { vec![Constraint::Fill(1); headers.len()] } else { widths.iter().map(Size::constraint).collect() };
             let header = Row::new(headers.iter().map(String::as_str)).style(Style::default().add_modifier(Modifier::BOLD));
             let (selected, highlight) = interaction.selection(cursor, rows.len());
             let index = (*cursor).saturating_sub(1);
