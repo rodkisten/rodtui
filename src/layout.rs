@@ -153,7 +153,7 @@ enum Node {
     Progress { #[serde(default)] percent: u16, #[serde(default)] bind: Option<String>, label: Option<String>, #[serde(default)] hide_label: bool, #[serde(default)] style: Paint },
     Sparkline { data: Vec<u64>, #[serde(default)] style: Paint },
     List { items: Vec<String>, id: Option<String>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
-    Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] widths: Vec<Size>, #[serde(default)] details: Vec<String>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
+    Table { headers: Vec<String>, id: Option<String>, rows: Vec<Vec<String>>, #[serde(default)] widths: Vec<Size>, #[serde(default)] details: Vec<String>, #[serde(default)] cell_styles: Vec<Vec<Paint>>, header_style: Option<Paint>, selection_style: Option<Paint>, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
     Tabs { titles: Vec<String>, id: Option<String>, #[serde(default)] selected: usize, #[serde(default)] style: Paint, #[serde(default)] on: std::collections::BTreeMap<String, Vec<crate::runtime::Action>> },
     Status { label: String, state: StatusKind },
     Details { source: String, #[serde(default)] style: Paint },
@@ -226,8 +226,11 @@ fn validate(node: &Node, depth: usize) -> io::Result<()> {
             style.validate()?;
             if *percent > 100 { return Err(io::Error::other("progress percent must be <= 100")); }
         }
-        Node::Table { headers, rows, widths, details, style, .. } => {
+        Node::Table { headers, rows, widths, details, cell_styles, header_style, selection_style, style, .. } => {
             style.validate()?;
+            // Optional styles follow the same shape as the table data.
+            if !cell_styles.is_empty() && (cell_styles.len() != rows.len() || cell_styles.iter().any(|row| row.len() != headers.len())) { return Err(io::Error::other("cell styles must match table dimensions")); }
+            for paint in cell_styles.iter().flatten().chain(header_style.iter()).chain(selection_style.iter()) { paint.validate()?; }
             if !details.is_empty() && details.len() != rows.len() { return Err(io::Error::other("table details must match row count")); }
             // Explicit constraints must match the schema; empty preserves legacy equal widths.
             if !widths.is_empty() && (widths.len() != headers.len() || widths.iter().any(|size| matches!(size, Size::Percent { percent } if *percent > 100) || matches!(size, Size::Fill { fill: 0 }))) {
@@ -498,15 +501,20 @@ fn render(frame: &mut Frame<'_>, area: Rect, node: &Node, inherited: Style, inte
             frame.render_stateful_widget(List::new(items).style(style.apply(inherited)).highlight_style(highlight).highlight_symbol("› "), area, &mut state);
             if selected.is_some() { interaction.offsets[index] = state.offset(); interaction.hits.push(Hit { index, area, offset: state.offset(), header: 0, row_heights: heights }); }
         }
-        Node::Table { headers, rows, widths, style, .. } => {
+        Node::Table { headers, rows, widths, cell_styles, header_style, selection_style, style, .. } => {
             // Reuse the layout constraint model rather than inventing a table-only sizing API.
             let widths = if widths.is_empty() { vec![Constraint::Fill(1); headers.len()] } else { widths.iter().map(Size::constraint).collect() };
-            let header = Row::new(headers.iter().map(String::as_str)).style(Style::default().add_modifier(Modifier::BOLD));
+            let header = Row::new(headers.iter().map(String::as_str)).style(header_style.as_ref().map(|p| p.apply(Style::default())).unwrap_or_else(|| Style::default().add_modifier(Modifier::BOLD)));
             let (selected, highlight) = interaction.selection(cursor, rows.len());
             let index = (*cursor).saturating_sub(1);
             let heights = vec![1; rows.len()];
             let mut state = TableState::default().with_selected(selected).with_offset(interaction.offsets.get(index).copied().unwrap_or(0));
-            let rows = rows.iter().map(|row| Row::new(row.iter().map(String::as_str)));
+            // Preserve per-cell semantic colors when a custom selection background is used.
+            let highlight = selection_style.as_ref().map(|p| p.apply(Style::default())).unwrap_or(highlight);
+            let rows = rows.iter().enumerate().map(|(i, row)| Row::new(row.iter().enumerate().map(|(j, value)| {
+                let cell = ratatui::widgets::Cell::from(value.as_str());
+                match cell_styles.get(i).and_then(|styles| styles.get(j)) { Some(paint) => cell.style(paint.apply(Style::default())), None => cell }
+            })));
             frame.render_stateful_widget(Table::new(rows, widths).header(header).style(style.apply(inherited)).row_highlight_style(highlight).highlight_symbol("› "), area, &mut state);
             if selected.is_some() { interaction.offsets[index] = state.offset(); interaction.hits.push(Hit { index, area, offset: state.offset(), header: 1, row_heights: heights }); }
         }

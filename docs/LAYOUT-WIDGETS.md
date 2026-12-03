@@ -7,3 +7,7 @@ Tables accept optional `widths` using existing layout constraints, e.g. `[{"fixe
 Tables accept optional `details` (one string per row). Enter opens the selected row's detail modal when no explicit document action is configured. Esc closes it. The strings are display data, never shell commands.
 
 Detail-enabled table rows also open their modal on a left mouse press (including terminal taps translated to mouse events). Headers and blank space do not activate rows. Success status uses a brighter green and detail tables display contextual shortcuts.
+
+### Table appearance
+
+Optional `cell_styles` is a matrix of Paint objects matching rows and columns. `header_style` and `selection_style` accept Paint objects (`fg`, `bg`, `bold`). Omitted fields retain legacy appearance. A background-only selection preserves semantic foreground colors.
