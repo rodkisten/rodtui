@@ -4,7 +4,7 @@ import { DocsLayout } from 'fumadocs-ui/layouts/docs'
 import { loader } from 'fumadocs-core/source'
 import { docs } from '../../.source/server'
 
-const source = loader({ baseUrl: '/tui/docs', source: docs.toFumadocsSource() })
+const source = loader({ baseUrl: '/docs', source: docs.toFumadocsSource() })
 
 export const Route = createFileRoute('/docs/$')({
   loader: ({ params }) => {

@@ -19,6 +19,12 @@ jobs:
         run: rustup target add wasm32-unknown-unknown
       - name: 🌳 Install Tree-sitter
         run: cargo install tree-sitter-cli --version 0.25.10 --locked
+      - name: 🔧 Prepare WASI C compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang wasi-libc
+          echo 'CC_wasm32_unknown_unknown=clang' >> "$GITHUB_ENV"
+          echo 'CFLAGS_wasm32_unknown_unknown=--sysroot=/usr --target=wasm32-wasi' >> "$GITHUB_ENV"
       - name: 🔍 Check browser compatibility
         run: cargo check --manifest-path crates/rodlang/Cargo.toml --target wasm32-unknown-unknown
       - name: 🧪 Exercise browser adapter natively

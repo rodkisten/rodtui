@@ -5,6 +5,6 @@ import tailwind from '@tailwindcss/vite'
 import mdx from 'fumadocs-mdx/vite'
 
 export default defineConfig({
-  base: '/tui/',
+  base: '/',
   plugins: [mdx(), tailwind(), tanstackStart(), react()],
 })
