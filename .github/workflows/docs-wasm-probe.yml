@@ -51,6 +51,8 @@ jobs:
         run: cargo install wasm-pack --version 0.13.1 --locked
       - name: 📦 Generate browser bindings
         run: wasm-pack build crates/rodlang-browser --target web --out-dir ../../site/public/wasm
+      - name: 🔌 Prepare browser WASI imports
+        run: node site/scripts/prepare-wasi.mjs
       - name: 🧪 Smoke test actual WebAssembly
         run: node site/scripts/smoke-wasm.mjs
       - uses: actions/upload-artifact@v4
