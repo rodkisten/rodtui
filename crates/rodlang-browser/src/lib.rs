@@ -34,7 +34,7 @@ fn execute(source: &str, mode: &str, input: &str) -> Result<Value, String> {
     }
     let output = if pipeline {
         let [declaration] = program.declarations.as_slice() else { return Err("Expected one pipeline".into()); };
-        let expression = declaration.body.as_ref().ok_or("Expected expression")?;
+        let expression = declaration.expression.as_ref().ok_or("Expected expression")?;
         let input = eval::Value::parse_json(input.as_bytes()).map_err(|e| e.to_string())?;
         let value = eval::evaluate(expression, &std::collections::BTreeMap::from([("input".into(), input)])).map_err(|e| format!("{e:?}"))?;
         rodlang::inspect::json(&value, false, true).map_err(|e| e.to_string())?
