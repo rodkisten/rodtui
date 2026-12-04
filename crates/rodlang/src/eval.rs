@@ -127,6 +127,23 @@ impl ValueScope for RecordScope<'_> {
     }
 }
 
+// Borrow accumulator and current item without cloning the parent environment.
+struct AccumulatorScope<'a> {
+    parent: &'a dyn ValueScope,
+    accumulator: &'a Value,
+    item: &'a Value,
+}
+
+impl ValueScope for AccumulatorScope<'_> {
+    fn get(&self, name: &str) -> Option<&Value> {
+        match name {
+            "acc" => Some(self.accumulator),
+            "@record" => Some(self.item),
+            _ => self.parent.get(name),
+        }
+    }
+}
+
 /// Avalia um registro isolado sem alocar um mapa de contexto por estágio.
 pub(crate) fn evaluate_record(expression: &Expression, record: &Value) -> Result<Value, EvalError> {
     let empty = BTreeMap::new();
@@ -174,6 +191,22 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
             _ => Err(EvalError::InvalidOperands),
         },
         ExpressionKind::Call { name, arguments } => {
+            if matches!(name.as_str(), "reduce" | "scan") {
+                let [input, body, initial] = arguments.as_slice() else {
+                    return Err(EvalError::InvalidCall(format!("{name} expects input, expression and initial value")));
+                };
+                let Value::Array(items) = evaluate_scope(input, values, program, depth + 1)? else {
+                    return Err(EvalError::InvalidOperands);
+                };
+                let mut accumulator = evaluate_scope(initial, values, program, depth + 1)?;
+                let mut output = Vec::new();
+                for item in items {
+                    let bindings = AccumulatorScope { parent: values, accumulator: &accumulator, item: &item };
+                    accumulator = evaluate_scope(body, &bindings, program, depth + 1)?;
+                    if name == "scan" { output.push(accumulator.clone()); }
+                }
+                return Ok(if name == "scan" { Value::Array(output) } else { accumulator });
+            }
             if crate::collection::keyed(name) {
                 let [input, body] = arguments.as_slice() else { return Err(EvalError::InvalidCall(format!("{name} expects input and key expression"))); };
                 let Value::Array(items) = evaluate_scope(input, values, program, depth + 1)? else { return Err(EvalError::InvalidOperands); };
