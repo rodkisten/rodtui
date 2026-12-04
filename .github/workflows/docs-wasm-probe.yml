@@ -33,6 +33,9 @@ jobs:
           sudo apt-get install -y clang wasi-libc
           echo 'CC_wasm32_unknown_unknown=clang' >> "$GITHUB_ENV"
           echo 'CFLAGS_wasm32_unknown_unknown=--sysroot=/usr --target=wasm32-wasi' >> "$GITHUB_ENV"
+          libc_dir=$(dirname "$(dpkg -L wasi-libc | grep '/libc\.a$' | head -n 1)")
+          test -f "$libc_dir/libc.a"
+          echo "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS=-L native=$libc_dir -l static=c" >> "$GITHUB_ENV"
       - name: 🔍 Check browser compatibility
         run: cargo check --manifest-path crates/rodlang/Cargo.toml --target wasm32-unknown-unknown
       - name: 🧪 Exercise browser adapter natively
