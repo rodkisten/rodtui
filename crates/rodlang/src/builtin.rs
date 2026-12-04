@@ -139,6 +139,11 @@ pub const ALL: &[Signature] = &[
     Signature { name:"unique_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
     Signature { name:"count_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
     Signature { name:"filter", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Array },
+    Signature { name:"find", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Any },
+    Signature { name:"find_index", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Int },
+    Signature { name:"some", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Bool },
+    Signature { name:"every", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Bool },
+    Signature { name:"partition", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Array },
     Signature { name:"map", family:Family::Pipeline, params:&[p!("input",Array),p!("expression",Any)], returns:Kind::Array },
 ];
 
