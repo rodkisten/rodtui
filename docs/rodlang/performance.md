@@ -261,3 +261,25 @@ Function Benchmarks run 46931844815 validated source `49951f11c8cdf21b8e87ae12a2
 | test | 1.190 | 1.748 | 2.424 |
 
 Wall time includes process startup and I/O. Case conversions are excluded because jq lacks directly equivalent builtins and fixture-specific rewrites would not be a useful comparison.
+
+
+### Math Wonderland I validation
+
+Function Benchmarks run 47403928694 validated source `b1ea98d9b5ac1fbab56136f0b143abf3419941e5`. Unit tests, release build, jq/jaq output equivalence, report generation and automatic `benchmarks.md` publication all passed.
+
+Math Wonderland adds scalar `round`, `floor`, `ceil`, `trunc`, `sqrt`, `pow`, `log`, `clamp`, `range` and collection `min`, `max`, `median`, `variance`, `stddev`, `percentile`. Eight functions with directly equivalent jq/jaq expressions were included in the validation suite:
+
+| Function | Rod ms | jq ms | jaq ms |
+| --- | ---: | ---: | ---: |
+| ceil | 0.881 | 1.549 | 2.672 |
+| floor | 0.888 | 1.524 | 1.708 |
+| max | 0.941 | 1.551 | 1.909 |
+| min | 0.903 | 1.536 | 1.806 |
+| pow | 0.966 | 1.534 | 1.800 |
+| range | 0.977 | 1.597 | 2.027 |
+| round | 0.869 | 1.541 | 2.019 |
+| sqrt | 0.920 | 1.526 | 1.527 |
+
+These medians include process startup and I/O and are retained only as same-run validation context. The Math Wonderland block is feature-driven; no optimization decision is based on these timings.
+
+Semantics are documented in `docs/rodlang/math.md`: population variance, 0–100 linearly interpolated percentiles, exclusive-end ranges with signed nonzero steps, a one-million-item range cap, typed min/max/clamp behavior, and explicit domain errors for square root/logarithm.
