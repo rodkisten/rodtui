@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'crates/rodlang/**'
+      - 'crates/rodlang-browser/**'
       - 'site/**'
       - '.github/workflows/docs-wasm-probe.yml'
 concurrency:
@@ -20,5 +21,7 @@ jobs:
         run: cargo install tree-sitter-cli --version 0.25.10 --locked
       - name: 🔍 Check browser compatibility
         run: cargo check --manifest-path crates/rodlang/Cargo.toml --target wasm32-unknown-unknown
+      - name: 🧪 Exercise browser adapter natively
+        run: cargo test --manifest-path crates/rodlang-browser/Cargo.toml
       - name: 📦 Link browser core
-        run: cargo build --manifest-path crates/rodlang/Cargo.toml --target wasm32-unknown-unknown
+        run: cargo build --manifest-path crates/rodlang-browser/Cargo.toml --target wasm32-unknown-unknown
