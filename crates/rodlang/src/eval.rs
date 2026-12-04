@@ -147,7 +147,8 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
             values.get(name).cloned().ok_or_else(|| EvalError::UnknownReference(name.clone())),
         ExpressionKind::RecordField(field) => {
             // A chave interna não pode ser escrita como identificador RodLang.
-            match values.get("@record") {
+            match values.get("@record").or_else(|| values.get("input")) {
+                Some(value) if field.is_empty() => Ok(value.clone()),
                 Some(Value::Object(record)) => record.get(field).cloned().ok_or(EvalError::InvalidOperands),
                 _ => Err(EvalError::InvalidCall("Field shorthand requires a record context".into())),
             }
