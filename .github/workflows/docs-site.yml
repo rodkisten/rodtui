@@ -22,6 +22,8 @@ jobs:
         with:
           version: 12
           package_json_file: site/package.json
+      - name: 🌳 Install Tree-sitter CLI
+        run: cargo install tree-sitter-cli --version 0.25.10 --locked
       - name: Generate reference
         working-directory: site
         run: node scripts/generate-docs.mjs
