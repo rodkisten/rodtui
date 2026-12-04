@@ -152,7 +152,7 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
                 }
                 return builtin_type(signature.returns);
             }
-            if crate::collection::keyed(name) || matches!(name.as_str(), "filter" | "map") {
+            if crate::builtin::signature(name).is_some_and(|s| matches!(s.family, crate::builtin::Family::Keyed | crate::builtin::Family::Pipeline)) {
                 if actual.len() != 2 {
                     report(diagnostics, "E0304", format!("{name} expects input and expression"), expression.span);
                 }
@@ -161,14 +161,14 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
                         report(diagnostics, "E0306", format!("{name} expects an array"), arguments[0].span);
                     }
                 }
-                if name == "filter" {
+                if matches!(name.as_str(), "filter" | "find" | "find_index" | "some" | "every" | "partition") {
                     if let Some(&ty) = actual.get(1) {
                         if !matches!(ty, Type::Bool | Type::Unknown) {
-                            report(diagnostics, "E0306", "filter expects a boolean predicate".into(), arguments[1].span);
+                            report(diagnostics, "E0306", format!("{name} expects a boolean predicate"), arguments[1].span);
                         }
                     }
                 }
-                return Type::Array;
+                return crate::builtin::signature(name).map(|s| builtin_type(s.returns)).unwrap_or(Type::Unknown);
             }
             if matches!(name.as_str(), "jq" | "jq_all") {
                 if actual.len() != 2 {
