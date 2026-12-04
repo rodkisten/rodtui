@@ -11,3 +11,5 @@ Detail-enabled table rows also open their modal on a left mouse press (including
 ### Table appearance
 
 Optional `cell_styles` is a matrix of Paint objects matching rows and columns. `header_style` and `selection_style` accept Paint objects (`fg`, `bg`, `bold`). Omitted fields retain legacy appearance. A background-only selection preserves semantic foreground colors.
+
+Detail dialogs support Up/Down, PageUp/PageDown and mouse wheel scrolling. Closing resets the scroll offset.

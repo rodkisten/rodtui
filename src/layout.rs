@@ -264,6 +264,8 @@ struct Interaction {
     hits: Vec<Hit>,
     visible: Vec<usize>,
     modal: Option<(String, String)>,
+    modal_scroll: u16,
+    modal_max_scroll: u16,
     table_details: std::collections::BTreeMap<usize, Vec<String>>,
     confirmation: Option<String>,
     modal_buttons: Vec<(Rect, bool)>,
@@ -663,7 +665,9 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
                 let inner = block.inner(popup);
                 frame.render_widget(block, popup);
                 let regions = Layout::default().direction(Direction::Vertical).constraints([Constraint::Fill(1), Constraint::Length(1)]).split(inner);
-                frame.render_widget(Paragraph::new(text.as_str()).wrap(Wrap { trim: false }), regions[0]);
+                interaction.modal_max_scroll = u16::try_from(lines).unwrap_or(u16::MAX).saturating_sub(regions[0].height);
+                interaction.modal_scroll = interaction.modal_scroll.min(interaction.modal_max_scroll);
+                frame.render_widget(Paragraph::new(text.as_str()).wrap(Wrap { trim: false }).scroll((interaction.modal_scroll, 0)), regions[0]);
                 let buttons = Layout::default().direction(Direction::Horizontal).spacing(1).constraints([Constraint::Fill(1), Constraint::Fill(1)]).split(regions[1]);
                 if confirm {
                     frame.render_widget(Paragraph::new("Cancel [N]").alignment(Alignment::Center).style(Style::default().bg(Color::DarkGray).fg(Color::White)), buttons[0]);
@@ -682,11 +686,16 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
         let mut activated = false;
         if let Event::Mouse(mouse) = event {
             if interaction.modal.is_some() {
+                match mouse.kind {
+                    MouseEventKind::ScrollUp => interaction.modal_scroll = interaction.modal_scroll.saturating_sub(1),
+                    MouseEventKind::ScrollDown => interaction.modal_scroll = interaction.modal_scroll.saturating_add(1).min(interaction.modal_max_scroll),
+                    _ => {}
+                }
                 if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
                     let choice = interaction.modal_buttons.iter().find(|(rect, _)| mouse.column >= rect.x && mouse.column < rect.right() && mouse.row >= rect.y && mouse.row < rect.bottom()).map(|(_, accept)| *accept);
                     if let Some(accept) = choice {
                         if let Some(message) = interaction.confirmation.take() { interaction.activated = Some(if accept { message } else { "Cancelled".into() }); }
-                        interaction.modal = None;
+                        interaction.modal = None; interaction.modal_scroll = 0;
                     }
                 }
             } else {
@@ -708,11 +717,20 @@ pub fn run(args: &LayoutArgs) -> io::Result<i32> {
                 if interaction.modal.is_some() {
                     if interaction.confirmation.is_some() {
                         match key.code {
-                            KeyCode::Char('y' | 'Y') => { interaction.activated = interaction.confirmation.take(); interaction.modal = None; }
-                            KeyCode::Esc | KeyCode::Char('n' | 'N') => { interaction.confirmation = None; interaction.modal = None; interaction.activated = Some("Cancelled".into()); }
+                            KeyCode::Char('y' | 'Y') => { interaction.activated = interaction.confirmation.take(); interaction.modal = None; interaction.modal_scroll = 0; }
+                            KeyCode::Esc | KeyCode::Char('n' | 'N') => { interaction.confirmation = None; interaction.modal = None; interaction.modal_scroll = 0; interaction.activated = Some("Cancelled".into()); }
                             _ => {}
                         }
-                    } else if matches!(key.code, KeyCode::Esc | KeyCode::Enter) { interaction.modal = None; }
+                    } else {
+                        match key.code {
+                            KeyCode::Up => interaction.modal_scroll = interaction.modal_scroll.saturating_sub(1),
+                            KeyCode::Down => interaction.modal_scroll = interaction.modal_scroll.saturating_add(1).min(interaction.modal_max_scroll),
+                            KeyCode::PageUp => interaction.modal_scroll = interaction.modal_scroll.saturating_sub(5),
+                            KeyCode::PageDown => interaction.modal_scroll = interaction.modal_scroll.saturating_add(5).min(interaction.modal_max_scroll),
+                            KeyCode::Esc | KeyCode::Enter => { interaction.modal = None; interaction.modal_scroll = 0; },
+                            _ => {}
+                        }
+                    }
                     continue;
                 }
                 if key.code == KeyCode::Esc || key.code == KeyCode::Char('q') { return Ok(0); }
