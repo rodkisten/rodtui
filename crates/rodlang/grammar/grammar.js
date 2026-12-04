@@ -32,7 +32,7 @@ module.exports = grammar({
     // O token inclui a quebra de linha somente quando seguido de |>.
     // Assim, uma nova declaração não vira continuação do pipeline.
     pipeline_expression: $ => prec.left(0, seq(field('input', $._expression), token(/(\n[ \t]*)*\|>/), field('stage', $.call_expression))),
-    call_expression: $ => prec(7, seq(field('name', $.identifier), '(', optional(seq($._expression, repeat(seq(',', $._expression)))), ')')),
+    call_expression: $ => prec(7, seq(field('name', $.identifier), '(', repeat('\n'), optional(seq($._expression, repeat(seq(repeat('\n'), ',', repeat('\n'), $._expression)), optional(seq(repeat('\n'), ',')))), repeat('\n'), ')')),
     binary_expression: $ => choice(
       prec.left(1, seq($._expression, '||', $._expression)),
       prec.left(2, seq($._expression, '&&', $._expression)),
