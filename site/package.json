@@ -6,8 +6,8 @@
     "dev": "vite dev",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "format": "oxfmt .",
-    "format:check": "oxfmt --check ."
+    "format": "oxlint --fix && oxfmt .",
+    "format:check": "oxlint && oxfmt --check ."
   },
   "dependencies": {
     "@codemirror/state": "^6.0.0",
@@ -24,11 +24,13 @@
     "tailwindcss": "^4.0.0"
   },
   "devDependencies": {
+    "@stylistic/eslint-plugin": "^5.0.0",
     "@tailwindcss/vite": "^4.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "latest",
     "oxfmt": "latest",
+    "oxlint": "latest",
     "typescript": "latest",
     "vite": "latest"
   },

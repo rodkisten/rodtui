@@ -28,9 +28,6 @@ jobs:
       - name: Install dependencies
         working-directory: site
         run: pnpm install --no-frozen-lockfile
-      - name: 🎨 Format source
-        working-directory: site
-        run: pnpm format
       - name: 🎨 Verify formatting
         working-directory: site
         run: pnpm format:check
