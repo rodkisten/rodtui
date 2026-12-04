@@ -542,3 +542,21 @@ Predicate expressions use the same record scope as filter. Examples with input `
 Find returns null when absent; find_index returns -1 and uses zero-based indices. Some returns false on empty arrays, every returns true. Partition preserves order within both groups. Find, find_index, some and every short-circuit. Predicates must return booleans.
 
 Signed numeric literals are supported, including descending ranges. Square root and logarithm report explicit domain errors.
+
+
+## CLI-first functional language roadmap (2026-12-04)
+
+Product decision: prioritize the standalone `rod` CLI and composable data transformations over general-purpose scripting. Existing record-scope predicates (find, find_index, some, every, partition) remain supported; extend the existing registry, parser and evaluator rather than duplicating them.
+
+### Planned, not yet validated
+
+- P0: expression callbacks `n => n * 2`, multiple parameters `(acc, n) => acc + n`, map/filter/reduce, implicit record expressions, nested calls and pipeline composition. Reuse existing implementations where present.
+- P1: complete functional collection coverage (flat_map, group_by, sort_by, scan and existing predicate operations); external immutable bindings via `--arg` and `--argjson`.
+- P2: optional immutable `let` bindings for one-liners. Defer mutable variables, general lexical blocks, declared functions and complex closures. Callback parameter bindings are internal implementation details.
+- Proposed examples: `reduce((acc, n) => acc + n, 0)`, `filter(.age >= 18) |> map(.name)`, `map({name: .name, total: .price * .quantity})`.
+
+### Differentiation from jq
+
+Prioritize familiar syntax, explicit collection versus stream semantics, predictable missing/null behavior, consistent signatures, actionable source-span diagnostics, type inference where possible, builtin discovery, semantic highlighting, formatting and pipeline inspection. Explore exact numeric representations, multiple data formats, bounded-memory streaming, optional parallelism and reproducible performance comparisons. Do not claim superiority without equivalent-output benchmarks and memory measurements. Preserve jq/jaq interoperability for advanced filters. Treat streaming, precision and parallel execution as explicit contracts rather than silent behavior changes.
+
+Acceptance: end-to-end CLI examples with stdin, nested callbacks, accumulator initial values, empty arrays, type errors, exit codes and output equivalence. Validate locked workspace tests and release builds on Orb. Track planned, implemented and validated separately.
