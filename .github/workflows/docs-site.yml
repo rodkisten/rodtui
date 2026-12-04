@@ -19,13 +19,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: site/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/rodlang -> target
+          key: docs-catalog-v1
+      - name: 🌳 Cache Tree-sitter CLI
+        id: tree-sitter-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tree-sitter
+          key: tree-sitter-${{ runner.os }}-${{ runner.arch }}-0.25.10
       - name: 🌳 Install Tree-sitter CLI
+        if: steps.tree-sitter-cache.outputs.cache-hit != 'true'
         run: cargo install tree-sitter-cli --version 0.25.10 --locked
       - name: Generate reference
         working-directory: site
