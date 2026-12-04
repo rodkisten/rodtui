@@ -27,7 +27,7 @@ module.exports = grammar({
     object_expression: $ => seq('{', repeat('\n'), optional(seq($.object_pair, repeat(seq(',', repeat('\n'), $.object_pair)), optional(','), repeat('\n'))), '}'),
     object_pair: $ => seq(field('key', choice($.identifier, $.string)), ':', field('value', $._expression)),
     index_expression: $ => prec.left(8, seq(field('target', $._expression), '[', field('index', $._expression), ']')),
-    record_expression: $ => seq('.', field('member', $.identifier)),
+    record_expression: $ => seq('.', optional(field('member', $.identifier))),
     member_expression: $ => prec.left(8, seq(field('target', $._expression), '.', field('member', $.identifier))),
     // O token inclui a quebra de linha somente quando seguido de |>.
     // Assim, uma nova declaração não vira continuação do pipeline.
