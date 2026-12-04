@@ -174,3 +174,28 @@ fn bind_query_input(expr: &mut rodlang::expression::Expression, record: bool) {
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod composition_tests {
+    use super::*;
+    #[test]
+    fn composed_queries() {
+        use rodlang::{ast::Program, eval::{evaluate, Value}};
+        for (query, input, expected) in [
+            ("sqrt(variance())", "[1,2,3,4,5]", "1.4142135623730951"),
+            ("median() |> sqrt() |> round()", "[10,20,30,40]", "5"),
+            ("map(. * 2) |> sum()", "[1,2,3]", "12"),
+            ("{total: length(), sum: sum(), doubled: map(. * 2)}", "[1,2,3]", "{\"total\":3,\"sum\":6,\"doubled\":[2,4,6]}"),
+            ("filter(test(\"^rod-\")) |> map(regex_replace(\"^rod-\", \"\")) |> map(int()) |> sum()", "[\"rod-42\",\"abc\",\"rod-99\"]", "141"),
+        ] {
+            let source = format!("#derive result = {query}");
+            let tree = RodParser::new().unwrap().parse(&source).unwrap();
+            assert!(!tree.root_node().has_error(), "{query}");
+            let mut program = Program::lower(&tree, &source).unwrap();
+            let body = program.declarations[0].expression.as_mut().unwrap();
+            bind_query_input(body, false);
+            let values = std::collections::BTreeMap::from([("input".to_owned(), Value::parse_json(input.as_bytes()).unwrap())]);
+            assert_eq!(evaluate(body, &values).unwrap(), Value::parse_json(expected.as_bytes()).unwrap(), "{query}");
+        }
+    }
+}
