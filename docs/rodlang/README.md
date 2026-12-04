@@ -526,3 +526,19 @@ Math helpers live in `math.rs` and use the central builtin signature registry. S
 The statistics contract is explicit: variance is population variance, percentile uses 0–100 with linear interpolation, empty numeric collections return `null`, and statistical calculations use `f64`. Range end is exclusive, negative steps are supported, step zero is invalid, and generation is capped at one million items per call.
 
 See [Math Wonderland](math.md) for the full semantics and run `bash examples/rodlang/math-wonderland.sh` after installing `rod`.
+
+### Array Functional Wonderland I
+
+Predicate expressions use the same record scope as filter. Examples with input `[{"n":1},{"n":3}]`:
+
+| Expression | Result |
+| --- | --- |
+| `find(.n > 1)` | `{"n":3}` |
+| `find_index(.n > 1)` | `1` |
+| `some(.n > 1)` | `true` |
+| `every(.n > 1)` | `false` |
+| `partition(.n > 1)` | `[[{"n":3}],[{"n":1}]]` |
+
+Find returns null when absent; find_index returns -1 and uses zero-based indices. Some returns false on empty arrays, every returns true. Partition preserves order within both groups. Find, find_index, some and every short-circuit. Predicates must return booleans.
+
+Signed numeric literals are supported, including descending ranges. Square root and logarithm report explicit domain errors.
