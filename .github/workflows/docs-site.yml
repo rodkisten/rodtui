@@ -11,7 +11,10 @@ concurrency:
   group: docs-site-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  wasm:
+    uses: ./.github/workflows/docs-wasm-probe.yml
   validate:
+    needs: wasm
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +23,6 @@ jobs:
           node-version: '24'
       - uses: pnpm/action-setup@v4
         with:
-          version: 12
           package_json_file: site/package.json
       - name: 🌳 Install Tree-sitter CLI
         run: cargo install tree-sitter-cli --version 0.25.10 --locked
@@ -33,6 +35,11 @@ jobs:
       - name: 🎨 Verify formatting
         working-directory: site
         run: pnpm format:check
+      - name: 📦 Download validated browser runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: rodlang-browser
+          path: site/public/wasm
       - name: Build and generate routes
         working-directory: site
         run: pnpm build
