@@ -103,7 +103,7 @@ fn lower(node: Node<'_>, source: &str, depth: usize) -> Option<Expression> {
             index: Box::new(lower(node.child_by_field_name("index")?, source, depth + 1)?),
         },
         "record_expression" => ExpressionKind::RecordField(
-            node.child_by_field_name("member")?.utf8_text(source.as_bytes()).ok()?.to_owned()
+            node.child_by_field_name("member").and_then(|n| n.utf8_text(source.as_bytes()).ok()).unwrap_or("").to_owned()
         ),
         "member_expression" => ExpressionKind::Member {
             target: Box::new(lower(node.child_by_field_name("target")?, source, depth + 1)?),
