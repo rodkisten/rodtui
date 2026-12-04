@@ -144,6 +144,7 @@ pub const ALL: &[Signature] = &[
     Signature { name:"some", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Bool },
     Signature { name:"every", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Bool },
     Signature { name:"partition", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Array },
+    Signature { name:"flat_map", family:Family::Pipeline, params:&[p!("input",Array),p!("expression",Array)], returns:Kind::Array },
     Signature { name:"map", family:Family::Pipeline, params:&[p!("input",Array),p!("expression",Any)], returns:Kind::Array },
 ];
 
