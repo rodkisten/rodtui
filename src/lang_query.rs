@@ -29,7 +29,7 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
     let source = if expression == "." {
         "#derive result = $input".to_owned()
     } else {
-        format!("#derive result = $input |> {expression}")
+        format!("#derive result = {expression}")
     };
     let mut parser = RodParser::new().map_err(io::Error::other)?;
     let tree = parser.parse(&source).ok_or_else(|| io::Error::other("Parsing failed"))?;
@@ -38,7 +38,10 @@ pub fn query_with_buffer(expression: &str, file: Option<&str>, input: &str, outp
         render_query_diagnostics(syntax_diagnostics(&tree, &source), expression, prefix)?;
         return Ok(1);
     }
-    let program = Program::lower(&tree, &source).ok_or_else(|| io::Error::other("Invalid expression"))?;
+    let mut program = Program::lower(&tree, &source).ok_or_else(|| io::Error::other("Invalid expression"))?;
+    if let Some(body) = program.declarations.first_mut().and_then(|d| d.expression.as_mut()) {
+        bind_query_input(body, false);
+    }
     let mut preflight = rodlang::semantic::analyze(&program);
     preflight.extend(rodlang::types::analyze(&program));
     let semantic = preflight.into_iter().filter_map(|mut item| {
@@ -139,3 +142,35 @@ fn stream_query(body: &rodlang::expression::Expression, file: Option<&str>, inpu
     Ok(0)
 }
 
+
+ // Resolve omitted input using the central signature registry.
+fn bind_query_input(expr: &mut rodlang::expression::Expression, record: bool) {
+    use rodlang::expression::{Expression, ExpressionKind::*};
+    let span = expr.span;
+    match &mut expr.kind {
+        Call { name, arguments } => {
+            let signature = rodlang::builtin::signature(name);
+            let arity = signature.map(|s| s.params.len()).or_else(|| {
+                if matches!(name.as_str(), "jq" | "jq_all") { Some(2) }
+                else if rodlang::codec::NAMES.contains(&name.as_str()) { Some(1) }
+                else { None }
+            });
+            if arity == Some(arguments.len() + 1) {
+                arguments.insert(0, Expression { span, kind: if record { RecordField(String::new()) } else { Reference("input".into()) } });
+            }
+            let scoped = signature.is_some_and(|s| matches!(s.family, rodlang::builtin::Family::Keyed | rodlang::builtin::Family::Pipeline));
+            for (i, arg) in arguments.iter_mut().enumerate() {
+                bind_query_input(arg, record || (scoped && i == 1));
+            }
+        }
+        Array(items) => for item in items { bind_query_input(item, record); },
+        Object(items) => for (_, item) in items { bind_query_input(item, record); },
+        Binary { left, right, .. } => { bind_query_input(left, record); bind_query_input(right, record); }
+        Index { target, index } => { bind_query_input(target, record); bind_query_input(index, record); }
+        Member { target, .. } => bind_query_input(target, record),
+        RecordField(field) if !record => {
+            expr.kind = if field.is_empty() { Reference("input".into()) } else { Member { target: Box::new(Expression { span, kind: Reference("input".into()) }), member: field.clone() } };
+        }
+        _ => {}
+    }
+}
