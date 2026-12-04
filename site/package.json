@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check ."
   },
   "dependencies": {
     "@tanstack/react-router": "latest",
@@ -23,6 +25,7 @@
     "tailwindcss": "^4.0.0"
   },
   "devDependencies": {
+    "oxfmt": "latest",
     "@tailwindcss/vite": "^4.0.0",
     "@vitejs/plugin-react": "latest",
     "vite": "latest",

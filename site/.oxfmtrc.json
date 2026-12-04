@@ -1,0 +1,12 @@
+{
+  "semi": false,
+  "singleQuote": true,
+  "printWidth": 100,
+  "ignorePatterns": [
+    "src/routeTree.gen.ts",
+    ".source/**",
+    "public/wasm/**",
+    "public/generated/**",
+    "content/docs/functions.mdx"
+  ]
+}
