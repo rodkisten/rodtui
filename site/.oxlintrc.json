@@ -85,14 +85,7 @@
       },
       {
         "blankLine": "always",
-        "prev": [
-          "import",
-          "function",
-          "class",
-          "interface",
-          "type",
-          "block-like"
-        ],
+        "prev": ["import", "function", "class", "interface", "type", "block-like"],
         "next": "*"
       },
       {

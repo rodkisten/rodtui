@@ -2,13 +2,17 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { EditorView, basicSetup } from 'codemirror'
 import { Terminal } from '@xterm/xterm'
+
 export const Route = createFileRoute('/playground')({ component: Playground })
+
 type Mode = 'rodlang' | 'rod' | 'rodtui'
+
 const examples: Record<Mode, string> = {
   rodlang: '#derive count = 42',
   rod: 'pad_start(5, "0")',
   rodtui: '#layout Demo { text "Hi" }\n#main Demo',
 }
+
 function Playground() {
   const [mode, setMode] = useState<Mode>('rodlang'),
     [input, setInput] = useState('"7"'),
@@ -30,17 +34,21 @@ function Playground() {
     t.open(terminalHost.current)
     editor.current = e
     terminal.current = t
+
     return () => {
       e.destroy()
       t.dispose()
       worker.current?.terminate()
     }
   }, [])
+
   function change(next: Mode) {
     setMode(next)
     const e = editor.current
+
     if (e) e.dispatch({ changes: { from: 0, to: e.state.doc.length, insert: examples[next] } })
   }
+
   function run() {
     if (!editor.current || !terminal.current) return
     worker.current?.terminate()
@@ -53,6 +61,7 @@ function Playground() {
       w.terminate()
       setBusy(false)
     }
+
     const timer = setTimeout(() => {
       terminal.current?.writeln('Execution timed out')
       finish()
@@ -63,12 +72,15 @@ function Playground() {
       setAst(r.ast ?? '')
       finish()
     }
+
     w.onerror = () => {
       terminal.current?.writeln('Browser runtime unavailable')
       finish()
     }
+
     w.postMessage({ source: editor.current.state.doc.toString(), mode, input })
   }
+
   return (
     <main className="mx-auto max-w-6xl space-y-4 p-4">
       <h1 className="text-3xl font-bold">Playground</h1>

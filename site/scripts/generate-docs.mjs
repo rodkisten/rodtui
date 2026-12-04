@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
+
 const catalog = JSON.parse(
   execFileSync(
     'cargo',
@@ -26,8 +27,10 @@ const lines = [
   'This reference is generated from the canonical Rust registry.',
   '',
 ]
+
 for (const family of [...new Set(catalog.map((f) => f.family))]) {
   lines.push('## ' + family, '')
+
   for (const f of catalog.filter((f) => f.family === family))
     lines.push(
       '### ' + f.name,
@@ -42,4 +45,5 @@ for (const family of [...new Set(catalog.map((f) => f.family))]) {
       '',
     )
 }
+
 writeFileSync('content/docs/functions.mdx', lines.join('\n'))

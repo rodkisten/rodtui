@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
+
 export const Route = createFileRoute('/')({ component: Home })
+
 function Home() {
   return (
     <main className="mx-auto max-w-4xl p-8">

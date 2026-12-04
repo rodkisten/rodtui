@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Scripts, Outlet } from '@tanstack/react-router'
 import { RootProvider } from 'fumadocs-ui/provider/tanstack'
 import '../styles.css'
+
 export const Route = createRootRoute({
   head: () => ({
     meta: [
@@ -10,6 +11,7 @@ export const Route = createRootRoute({
   }),
   component: Root,
 })
+
 function Root() {
   return (
     <html lang="en">
