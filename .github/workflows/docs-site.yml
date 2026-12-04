@@ -1,0 +1,39 @@
+name: Rod documentation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'crates/rodlang/**'
+      - 'crates/rodlang-browser/**'
+      - '.github/workflows/docs-site.yml'
+concurrency:
+  group: docs-site-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+          package_json_file: site/package.json
+      - name: Generate reference
+        working-directory: site
+        run: node scripts/generate-docs.mjs
+      - name: Install dependencies
+        working-directory: site
+        run: pnpm install --no-frozen-lockfile
+      - name: 🎨 Verify formatting
+        working-directory: site
+        run: pnpm format:check
+      - name: Build and generate routes
+        working-directory: site
+        run: pnpm build
+      - name: Typecheck
+        working-directory: site
+        run: pnpm typecheck

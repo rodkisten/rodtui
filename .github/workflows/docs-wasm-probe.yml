@@ -1,0 +1,35 @@
+name: RodLang browser compatibility
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'crates/rodlang/**'
+      - 'crates/rodlang-browser/**'
+      - 'site/**'
+      - '.github/workflows/docs-wasm-probe.yml'
+concurrency:
+  group: docs-wasm-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 🦀 Install Rust target
+        run: rustup target add wasm32-unknown-unknown
+      - name: 🌳 Install Tree-sitter
+        run: cargo install tree-sitter-cli --version 0.25.10 --locked
+      - name: 🔍 Check browser compatibility
+        run: cargo check --manifest-path crates/rodlang/Cargo.toml --target wasm32-unknown-unknown
+      - name: 🧪 Exercise browser adapter natively
+        run: cargo test --manifest-path crates/rodlang-browser/Cargo.toml
+      - name: 📦 Install wasm-pack
+        run: cargo install wasm-pack --locked
+      - name: 📦 Generate browser bindings
+        run: wasm-pack build crates/rodlang-browser --target web --out-dir ../../site/public/wasm
+      - name: 🧪 Smoke test actual WebAssembly
+        run: node site/scripts/smoke-wasm.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rodlang-browser
+          path: site/public/wasm/

@@ -1,0 +1,8 @@
+node_modules/
+.output/
+.tanstack/
+.source/
+src/routeTree.gen.ts
+public/wasm/
+public/generated/
+content/docs/functions.mdx
