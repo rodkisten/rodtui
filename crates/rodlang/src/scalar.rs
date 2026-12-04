@@ -24,6 +24,10 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
         return crate::pattern::call(name, args);
     }
 
+    if crate::math::scalar(name) {
+        return crate::math::scalar_call(name, args);
+    }
+
     // Pattern matching valida simultaneamente aridade e tipos, sem clonar argumentos.
     let result = match (name, args) {
         ("int", [Int(n)]) => Int(*n),
