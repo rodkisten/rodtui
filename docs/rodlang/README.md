@@ -517,3 +517,12 @@ Regexes use Rust's `regex` engine, so searches are bounded rather than backtrack
 Function Benchmarks run 46931844815 passed unit tests, release build and equivalent jq/jaq output validation for all six comparable regex functions. Median wall times including startup/I/O were: capture 1.325 ms, match 1.105 ms, match_all 1.054 ms, replace 1.095 ms, split 1.107 ms and test 1.190 ms. Case conversion behavior is covered by unit tests rather than synthetic jq rewrites.
 
 Run `bash examples/rodlang/regex-cabaret.sh` after installing Rod. See [Regex Cabaret](regex.md) for contracts and examples.
+
+
+### Math Wonderland I
+
+Math helpers live in `math.rs` and use the central builtin signature registry. Scalar helpers: `round`, `floor`, `ceil`, `trunc`, `sqrt`, `pow`, `log`, `clamp` and `range`. Collection helpers: `min`, `max`, `median`, `variance`, `stddev` and `percentile`.
+
+The statistics contract is explicit: variance is population variance, percentile uses 0–100 with linear interpolation, empty numeric collections return `null`, and statistical calculations use `f64`. Range end is exclusive, negative steps are supported, step zero is invalid, and generation is capped at one million items per call.
+
+See [Math Wonderland](math.md) for the full semantics and run `bash examples/rodlang/math-wonderland.sh` after installing `rod`.
