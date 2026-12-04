@@ -72,6 +72,9 @@ fn boundary(index: i64, len: usize) -> usize {
 
 pub fn call(name: &str, args: Vec<Value>) -> Result<Value, EvalError> {
     crate::builtin::validate_values(name, &args)?;
+    if crate::math::collection(name) {
+        return crate::math::collection_call(name, args);
+    }
     // into_iter transfere ownership; não clonamos o vetor de entrada.
     let mut args = args.into_iter();
     let Some(Value::Array(mut items)) = args.next() else { return Err(EvalError::InvalidOperands); };
