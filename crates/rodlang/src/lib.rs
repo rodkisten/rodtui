@@ -31,6 +31,8 @@ pub mod scalar;
 
 pub mod pattern;
 
+pub mod math;
+
 pub mod resource;
 
 pub mod stream;
