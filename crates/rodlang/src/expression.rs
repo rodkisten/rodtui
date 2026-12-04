@@ -175,6 +175,19 @@ mod tests {
     }
 
     #[test]
+    fn negative_literals_and_subtraction() {
+        use crate::eval::Value;
+        let source = "#derive descending = range(5, -1, -2)\n#derive subtraction = 5-2\n#derive negative = 5--2\n#derive decimal = -2.5";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = crate::ast::Program::lower(&tree, source).unwrap();
+        let values = crate::eval::evaluate_globals(&program).unwrap();
+        assert_eq!(values["descending"], Value::Array(vec![Value::Int(5), Value::Int(3), Value::Int(1)]));
+        assert_eq!(values["subtraction"], Value::Int(3));
+        assert_eq!(values["negative"], Value::Int(7));
+        assert_eq!(values["decimal"], Value::Float(-2.5));
+    }
+
+    #[test]
     fn preserves_operator_precedence() {
         let source = "#derive total = 1 + 2 * 3";
         let tree = RodParser::new().unwrap().parse(source).unwrap();
