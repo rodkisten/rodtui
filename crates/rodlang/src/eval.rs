@@ -184,7 +184,7 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
                 }
                 return crate::collection::organize(name, pairs);
             }
-            if matches!(name.as_str(), "filter" | "map") {
+            if crate::builtin::signature(name).is_some_and(|s| s.family == crate::builtin::Family::Pipeline) {
                 let [input, body] = arguments.as_slice() else {
                     return Err(EvalError::InvalidCall(format!("{name} expects input and expression")));
                 };
@@ -192,21 +192,39 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
                     return Err(EvalError::InvalidOperands);
                 };
                 // O registro empresta o ambiente externo, sem cópia profunda.
-                let mut output = Vec::with_capacity(items.len());
-                for item in items {
+                let mut output = Vec::new();
+                let mut rejected = Vec::new();
+                for (index, item) in items.into_iter().enumerate() {
                     let scope = RecordScope { parent: values, record: &item };
                     let result = evaluate_scope(body, &scope, program, depth + 1)?;
                     if name == "map" {
                         output.push(result);
                     } else {
                         match result {
-                            Value::Bool(true) => output.push(item),
-                            Value::Bool(false) => {}
+                            Value::Bool(true) => match name.as_str() {
+                                "find" => return Ok(item),
+                                "find_index" => return i64::try_from(index).map(Value::Int).map_err(|_| EvalError::Overflow),
+                                "some" => return Ok(Value::Bool(true)),
+                                "every" => {},
+                                _ => output.push(item),
+                            },
+                            Value::Bool(false) => match name.as_str() {
+                                "every" => return Ok(Value::Bool(false)),
+                                "partition" => rejected.push(item),
+                                _ => {},
+                            }
                             _ => return Err(EvalError::InvalidOperands),
                         }
                     }
                 }
-                return Ok(Value::Array(output));
+                return Ok(match name.as_str() {
+                    "find" => Value::Null,
+                    "find_index" => Value::Int(-1),
+                    "some" => Value::Bool(false),
+                    "every" => Value::Bool(true),
+                    "partition" => Value::Array(vec![Value::Array(output), Value::Array(rejected)]),
+                    _ => Value::Array(output),
+                });
             }
             let args = arguments.iter().map(|arg| evaluate_scope(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
             if crate::scalar::arity(name).is_some() {
