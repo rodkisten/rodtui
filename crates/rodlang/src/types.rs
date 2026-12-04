@@ -153,8 +153,8 @@ fn infer(expression: &Expression, types: &BTreeMap<&str, Type>, functions: &BTre
                 return builtin_type(signature.returns);
             }
             if crate::builtin::signature(name).is_some_and(|s| matches!(s.family, crate::builtin::Family::Keyed | crate::builtin::Family::Pipeline)) {
-                if actual.len() != 2 {
-                    report(diagnostics, "E0304", format!("{name} expects input and expression"), expression.span);
+                if actual.len() != crate::builtin::signature(name).unwrap().params.len() {
+                    report(diagnostics, "E0304", format!("Invalid argument count for {name}"), expression.span);
                 }
                 if let Some(&ty) = actual.first() {
                     if !matches!(ty, Type::Array | Type::Unknown) {
