@@ -2,7 +2,6 @@
   "name": "rod-docs",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.0.0",
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
@@ -11,26 +10,27 @@
     "format:check": "oxfmt --check ."
   },
   "dependencies": {
-    "@tanstack/react-router": "latest",
-    "@tanstack/react-start": "latest",
-    "fumadocs-core": "latest",
-    "fumadocs-ui": "latest",
-    "fumadocs-mdx": "latest",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
     "@codemirror/state": "^6.0.0",
     "@codemirror/view": "^6.0.0",
-    "codemirror": "^6.0.0",
+    "@tanstack/react-router": "latest",
+    "@tanstack/react-start": "latest",
     "@xterm/xterm": "^5.5.0",
+    "codemirror": "^6.0.0",
+    "fumadocs-core": "latest",
+    "fumadocs-mdx": "latest",
+    "fumadocs-ui": "latest",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "tailwindcss": "^4.0.0"
   },
   "devDependencies": {
-    "oxfmt": "latest",
     "@tailwindcss/vite": "^4.0.0",
-    "@vitejs/plugin-react": "latest",
-    "vite": "latest",
-    "typescript": "latest",
     "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0"
-  }
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "latest",
+    "oxfmt": "latest",
+    "typescript": "latest",
+    "vite": "latest"
+  },
+  "packageManager": "pnpm@12.0.0"
 }
