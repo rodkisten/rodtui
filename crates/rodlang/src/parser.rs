@@ -53,6 +53,15 @@ mod tests {
     use tree_sitter::Point;
 
     #[test]
+    fn parses_record_fields_in_layout_properties() {
+        for expression in [".", ".name", ".user.name", ".items[0].name", "round(sqrt(81))", "81 |> sqrt() |> round()"] {
+            let source = format!("#layout Demo {{ text value = {expression} }}\n#main Demo");
+            let tree = RodParser::new().unwrap().parse(&source).unwrap();
+            assert!(!tree.root_node().has_error(), "{expression}: {}", tree.root_node().to_sexp());
+        }
+    }
+
+    #[test]
     fn parses_layout() {
         let mut parser = RodParser::new().unwrap();
         let tree = parser.parse("#layout Demo { text \"Hi\" }\n#main Demo").unwrap();
