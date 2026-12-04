@@ -198,7 +198,10 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
                 for (index, item) in items.into_iter().enumerate() {
                     let scope = RecordScope { parent: values, record: &item };
                     let result = evaluate_scope(body, &scope, program, depth + 1)?;
-                    if name == "map" {
+                    if name == "flat_map" {
+                        let Value::Array(items) = result else { return Err(EvalError::InvalidOperands); };
+                        output.extend(items);
+                    } else if name == "map" {
                         output.push(result);
                     } else {
                         match result {
