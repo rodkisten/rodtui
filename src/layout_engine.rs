@@ -958,6 +958,10 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
     let mut rt = UiRuntimeState::from_document(doc);
     let mut page_scroll = 0u16;
     let entrance_start = std::time::Instant::now();
+    let mut native_effect = doc.root.animation
+        .filter(|spec| spec.effect == crate::motion::Effect::Dissolve)
+        .map(|spec| tachyonfx::fx::dissolve(spec.timing.duration_ms).reversed());
+    let mut previous_tick = entrance_start;
     let reduced_motion = std::env::var_os("RODTUI_REDUCED_MOTION").is_some();
 
     loop {
@@ -980,7 +984,10 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
             }
         }
 
-        let elapsed = entrance_start.elapsed();
+        let now = std::time::Instant::now();
+        let delta = now.duration_since(previous_tick);
+        previous_tick = now;
+        let elapsed = now.duration_since(entrance_start);
         let entrance = doc.root.animation.filter(|spec| {
             spec.effect == crate::motion::Effect::Reveal
                 && !spec.timing.finished(elapsed, reduced_motion)
@@ -988,13 +995,22 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
         session.terminal.draw(|frame| {
             copy_page_viewport(&page, frame, page_scroll);
             render_page_scrollbar(frame, page_height, page_scroll, base_theme);
+            if !reduced_motion {
+                if let Some(effect) = native_effect.as_mut() {
+                    let area = frame.area();
+                    effect.process(delta.into(), frame.buffer_mut(), area);
+                }
+            }
             if let Some(spec) = entrance {
                 let progress = spec.timing.sample(elapsed, reduced_motion);
                 crate::motion::reveal(frame.buffer_mut(), progress);
             }
         })?;
 
-        if entrance.is_some() && !event::poll(std::time::Duration::from_millis(33))? {
+        if reduced_motion || native_effect.as_ref().is_some_and(|effect| !effect.running()) {
+            native_effect = None;
+        }
+        if (entrance.is_some() || native_effect.is_some()) && !event::poll(std::time::Duration::from_millis(33))? {
             continue;
         }
         match event::read()? {

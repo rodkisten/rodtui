@@ -21,7 +21,7 @@ Run `cargo test --locked motion::tests`. TachyonFX compatibility, renderer integ
 
 ## Animation specification
 
-The standalone SDK type `AnimationSpec` contains `effect: Effect` and `timing: Timing`. Supported identifiers are `fade-in`, `dissolve`, and `reveal`. Only reveal currently executes visually, on the root component. Fade-in and dissolve are reserved identifiers. Unknown effects and fields are rejected.
+The standalone SDK type `AnimationSpec` contains `effect: Effect` and `timing: Timing`. Supported identifiers are `fade-in`, `dissolve`, and `reveal`. Root reveal uses the existing buffer implementation; dissolve uses a reversed native TachyonFX dissolve. Fade-in remains reserved. Native dissolve currently uses the backend default interpolation; the easing field is not yet mapped. Try `cargo run --locked --bin rodtui -- render examples/motion/dissolve.yaml --viewport fullscreen` in a controlling terminal. Press q to exit. Static output bypasses motion. Unknown effects and fields are rejected.
 
 ```yaml
 effect: fade-in

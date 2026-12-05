@@ -1,0 +1,8 @@
+type: text
+props:
+  text: TachyonFX native dissolve entrance
+animation:
+  effect: dissolve
+  timing:
+    duration_ms: 1500
+    easing: linear
