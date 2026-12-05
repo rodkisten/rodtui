@@ -142,3 +142,17 @@ fn dry_run_resolves_aliases_and_invalid_documents_fail_with_code_two() {
     assert_eq!(invalid.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("unknown input property"));
 }
+
+/// Both CLI families must remain reachable through the shared library entrypoint.
+#[test]
+fn rodlang_and_declarative_widgets_share_the_cli() {
+    let query = run(&["lang", "query", "map(. * 2) |> reduce($acc + ., 0)"], b"[1,2,3,4,5]");
+    assert!(query.status.success(), "{}", String::from_utf8_lossy(&query.stderr));
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&query.stdout).unwrap(), 30);
+
+    let widget = run(&["text", "Merge smoke test", "--emit"], b"");
+    assert!(widget.status.success(), "{}", String::from_utf8_lossy(&widget.stderr));
+    let rendered = run(&["render", "-", "--static", "--width", "40", "--height", "3"], &widget.stdout);
+    assert!(rendered.status.success(), "{}", String::from_utf8_lossy(&rendered.stderr));
+    assert!(String::from_utf8_lossy(&rendered.stdout).contains("Merge smoke test"));
+}

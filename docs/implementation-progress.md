@@ -1,6 +1,6 @@
 # Progresso de Implementação: Declarative Terminal UI Framework
 
-Branch: `feat/declarative-tui-framework`  
+Originally developed on `feat/declarative-tui-framework`.
 Base: `main` (`c583415`)
 
 ## Checklist Geral

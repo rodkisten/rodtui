@@ -1,0 +1,43 @@
+name: Installer Smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/install-rod.sh'
+      - '.github/workflows/installer-smoke.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 🐚 Install Zsh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh
+
+      - name: 🧪 Validate Bash and Zsh syntax
+        run: |
+          bash -n scripts/install-rod.sh
+          zsh -n scripts/install-rod.sh
+
+      - name: 🦀 Execute installer in isolated path
+        env:
+          ROD_REPO_DIR: ${{ github.workspace }}
+          ROD_INSTALL_DIR: ${{ runner.temp }}/rod-bin
+          ROD_NO_PULL: '1'
+          ROD_SKIP_TESTS: '1'
+        run: |
+          bash scripts/install-rod.sh
+          "${ROD_INSTALL_DIR}/rod" --version

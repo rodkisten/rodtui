@@ -12,14 +12,35 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      format-scope:
+        description: "Diff lines or whole repository"
+        type: choice
+        options: [diff, global]
+        default: diff
+      format-mode:
+        description: "Check or fix"
+        type: choice
+        options: [check, fix]
+        default: fix
 
 permissions:
   contents: read
+  pull-requests: write
+  issues: write
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  format:
+    name: 🎨 Rod Format
+    uses: rodkisten/github/.github/workflows/format.yml@main
+    with:
+      scope: ${{ inputs.format-scope || 'diff' }}
+      mode: ${{ inputs.format-mode || 'fix' }}
+    secrets: inherit
+
   validate:
     name: 🦀 Validate & Test
     runs-on: ubuntu-latest
@@ -52,10 +73,6 @@ jobs:
       - name: 🦀 Setup Rust cache
         uses: Swatinem/rust-cache@v2
         if: steps.workspace.outputs.exists == 'true'
-
-      - name: 🦀 Rust formatting
-        if: steps.workspace.outputs.exists == 'true'
-        run: cargo fmt --all -- --check
 
       - name: 🦀 Rust lint
         if: steps.workspace.outputs.exists == 'true'

@@ -1,0 +1,26 @@
+[package]
+name = "reactive-arena"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+rodlang = { path = "../../crates/rodlang" }
+reactive_graph = "=0.2.7"
+
+[[bench]]
+name = "arena"
+harness = false
+
+[[bench]]
+name = "duel"
+harness = false
+
+[[bench]]
+name = "memory"
+harness = false
+
+[[bench]]
+name = "sparse"
+harness = false

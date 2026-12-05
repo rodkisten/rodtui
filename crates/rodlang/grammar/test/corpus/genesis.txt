@@ -1,0 +1,61 @@
+==================
+Exported function
+==================
+
+export fn sum(a: int, b: int) -> int {
+  return a + b
+}
+
+---
+
+(source_file
+  (declaration
+    (function_declaration
+      (identifier)
+      (parameters
+        (parameter (identifier) (identifier))
+        (parameter (identifier) (identifier)))
+      (identifier)
+      (function_body
+        (binary_expression (identifier) (identifier))))))
+
+==================
+Reactive state
+==================
+
+#state {
+  count = 0
+  enabled = true
+}
+#derive doubled = $count * 2
+
+---
+
+(source_file
+  (declaration
+    (state_declaration
+      (state_binding (identifier) (number))
+      (state_binding (identifier) (boolean))))
+  (declaration
+    (derive_declaration
+      (identifier)
+      (binary_expression (reference (identifier)) (number)))))
+
+==================
+Layout entry point
+==================
+
+export #layout Dashboard {
+  text "Hello"
+}
+#main Dashboard
+
+---
+
+(source_file
+  (declaration
+    (layout_declaration
+      (identifier)
+      (layout_body
+        (widget (identifier) (string)))))
+  (entry_point (identifier)))

@@ -16,6 +16,7 @@ pub mod flow;
 pub mod form;
 pub mod input;
 pub mod ir;
+pub mod lang;
 pub mod layout;
 pub mod layout_engine;
 pub mod menu;
@@ -63,6 +64,8 @@ pub struct Cli {
 /// Each enum variant represents one public subcommand.
 #[derive(Debug, Subcommand)]
 pub enum Commands {
+    /// RodLang language tooling.
+    Lang(lang::LangArgs),
     /// Choose one or more values from arguments, files, or piped stdin.
     Choose(ChooseArgs),
     /// Ask a themed yes/no question with shell-friendly exit codes.
@@ -176,6 +179,7 @@ pub fn run_cli() -> io::Result<i32> {
 /// Execute an already parsed command, including declarative commands resolved at runtime.
 pub fn execute(command: Commands) -> io::Result<i32> {
     match command {
+        Commands::Lang(args) => lang::run(&args),
         Commands::Events(args) => runtime::run(&args),
         Commands::Choose(args) => {
             let items = input::collect_items(&args)?;
@@ -233,7 +237,7 @@ pub fn execute(command: Commands) -> io::Result<i32> {
         }
         Commands::Table(args) => {
             let rows = table::collect_rows(&args)?;
-            if rows.is_empty() {
+            if rows.is_empty() && args.row_json.is_empty() {
                 return Ok(1);
             }
             let state = table::TableStateModel::new(rows, &args)

@@ -1,0 +1,53 @@
+name: Reactive Arena
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/reactive-arena/**'
+      - 'crates/rodlang/**'
+      - '.github/workflows/reactive-arena.yml'
+permissions:
+  contents: read
+concurrency:
+  group: reactive-arena-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  arena:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📦 Checkout
+        uses: actions/checkout@v4
+      - name: 🦀 Rust version
+        run: rustc --version && cargo --version
+      - name: 🌳 Install parser generator
+        run: npm install -g tree-sitter-cli@0.25.10
+      - name: 🧪 RodLang tests
+        run: cargo test --manifest-path crates/rodlang/Cargo.toml
+      - name: 🧪 Tests
+        run: cargo test --manifest-path experiments/reactive-arena/Cargo.toml
+      - name: 🏎️ Benchmarks
+        run: |
+          set -o pipefail
+          cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench arena | tee arena.csv
+      - name: ⚔️ Duel
+        run: |
+          set -o pipefail
+          cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench duel | tee duel.csv
+      - name: 🏰 Memory Palace
+        run: |
+          set -o pipefail
+          cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench memory | tee memory.csv
+      - name: 🚄 Sparse updates
+        run: |
+          set -o pipefail
+          cargo bench --manifest-path experiments/reactive-arena/Cargo.toml --bench sparse | tee sparse.csv
+      - name: 📊 Upload measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: reactive-arena
+          path: |
+            arena.csv
+            duel.csv
+            memory.csv
+            sparse.csv

@@ -1,0 +1,62 @@
+name: Jurassic Arena
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: jurassic-arena-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: 🌳 Parser generator
+        run: npm install -g tree-sitter-cli@0.25.10
+      - name: 🦖 Install competitors
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gawk jq sed time
+          cargo install jaq --version 3.0.0 --locked
+          curl -fsSL https://github.com/nushell/nushell/releases/download/0.105.0/nu-0.105.0-x86_64-unknown-linux-gnu.tar.gz -o /tmp/nu.tar.gz
+          tar -xzf /tmp/nu.tar.gz -C /tmp
+          sudo install /tmp/nu-0.105.0-x86_64-unknown-linux-gnu/nu /usr/local/bin/nu
+      - name: 🦀 Build Rod
+        run: cargo build --release --bin rod
+      - name: 📋 Record versions
+        run: |
+          { /usr/bin/time --version; rustc --version; target/release/rod --version; awk -W version 2>&1 || true; gawk --version; sed --version; jq --version; jaq --version; nu --version; uname -a; lscpu; } > versions.txt
+      - name: 🪓 Record binary anatomy
+        run: |
+          {
+            stat -c 'rod_bytes=%s' target/release/rod
+            file target/release/rod
+            ldd target/release/rod || true
+            echo
+            echo '=== cargo tree -e normal ==='
+            cargo tree -e normal
+          } > guillotine-anatomy.txt
+      - name: 🪓 The Guillotine
+        run: |
+          set -o pipefail
+          python3 experiments/jurassic-arena/guillotine.py target/release/rod | tee guillotine.csv
+      - name: 🩸 First visible output
+        run: |
+          set -o pipefail
+          python3 experiments/jurassic-arena/first_blood.py target/release/rod | tee first-blood.csv
+      - name: ⚔️ Compare equivalent outputs
+        run: |
+          set -o pipefail
+          python3 experiments/jurassic-arena/benchmark.py target/release/rod | tee jurassic.csv
+      - name: 📊 Upload results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jurassic-arena
+          path: |
+            jurassic.csv
+            first-blood.csv
+            guillotine.csv
+            guillotine-anatomy.txt
+            versions.txt
