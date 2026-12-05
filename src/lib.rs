@@ -20,6 +20,7 @@ pub mod lang;
 pub mod layout;
 pub mod layout_engine;
 pub mod menu;
+pub mod motion;
 pub mod output;
 pub mod registry;
 pub mod runtime;
