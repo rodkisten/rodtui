@@ -21,3 +21,14 @@ check 'nested math and scan' '[1,2,3,4]' 'map(round(sqrt(pow(., 2)))) |> scan($a
 check 'structured accumulator' '[1,2,3]' 'reduce({sum: $acc.sum + ., count: $acc.count + 1}, {sum: 0, count: 0})' '{"sum":6,"count":3}'
 check 'flatten and filter' '[[1,2],[3,4]]' 'flat_map(.) |> filter(. > 2) |> map(. * 10)' '[30,40]'
 check 'explicit logarithm and fractional division' '[100,1000]' 'map({logarithm: round(log(., 10)), ratio: . / 1000.0})' '[{"logarithm":2,"ratio":0.1},{"logarithm":3,"ratio":1.0}]'
+
+check 'radioactive structured pipeline' '[1,2,3,4,5,6,7,8,9,10]' 'map({
+  number: .,
+  math: {squared: pow(., 2), root: sqrt(.), logarithm: log(., 10), normalized: . / 10.0}
+}) |> filter(.math.squared > 20.0) |> reduce(
+  {count: $acc.count + 1, total: $acc.total + .math.squared, numbers: flat_map([$acc.numbers, [.number]], .)},
+  {count: 0, total: 0, numbers: []}
+)' '{"count":6,"total":355,"numbers":[5,6,7,8,9,10]}'
+check 'nested accumulator shadowing' '[[1,2],[3,4]]' 'reduce($acc + reduce(., $acc + ., 0), 0)' '10'
+check 'empty accumulator' '[]' 'reduce($acc + ., 42)' '42'
+check 'empty scan' '[]' 'scan($acc + ., 42)' '[]'
