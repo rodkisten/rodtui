@@ -957,7 +957,7 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
     let base_theme = doc.theme.unwrap_or_default();
     let mut rt = UiRuntimeState::from_document(doc);
     let mut page_scroll = 0u16;
-    let entrance_start = std::time::Instant::now();
+    let mut entrance_start = std::time::Instant::now();
     let mut native_effect = doc.root.animation
         .filter(|spec| spec.effect == crate::motion::Effect::Dissolve)
         .map(|spec| tachyonfx::fx::dissolve(spec.timing.duration_ms).reversed());
@@ -1020,6 +1020,13 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
                 }
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => return Ok(0),
+                    KeyCode::Char('r' | 'R') if doc.root.animation.is_some() && !reduced_motion => {
+                        entrance_start = std::time::Instant::now();
+                        previous_tick = entrance_start;
+                        native_effect = doc.root.animation
+                            .filter(|spec| spec.effect == crate::motion::Effect::Dissolve)
+                            .map(|spec| tachyonfx::fx::dissolve(spec.timing.duration_ms).reversed());
+                    }
                     KeyCode::Tab => rt.cycle_focus(key.modifiers.contains(KeyModifiers::SHIFT)),
                     KeyCode::BackTab => rt.cycle_focus(true),
                     KeyCode::Up | KeyCode::Char('k') => {
