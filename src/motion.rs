@@ -74,6 +74,24 @@ pub struct AnimationSpec {
     pub timing: Timing,
 }
 
+/// Build a native entrance shader using the declarative timing.
+pub fn native_effect(spec: AnimationSpec) -> tachyonfx::Effect {
+    use tachyonfx::{fx, EffectTimer, Interpolation};
+    let interpolation = match spec.timing.easing {
+        Easing::Linear => Interpolation::Linear,
+        Easing::CubicIn => Interpolation::CubicIn,
+        Easing::CubicOut => Interpolation::CubicOut,
+        Easing::CubicInOut => Interpolation::CubicInOut,
+        Easing::SineInOut => Interpolation::SineInOut,
+    };
+    let timer = EffectTimer::from_ms(spec.timing.duration_ms, interpolation);
+    match spec.effect {
+        Effect::FadeIn => fx::fade_from_fg(ratatui::style::Color::Black, timer),
+        Effect::Dissolve => fx::coalesce(timer),
+        Effect::Reveal => fx::coalesce(timer),
+    }
+}
+
 /// Reveal a buffer from top to bottom, preserving complete rows and wide glyphs.
 pub fn reveal(buffer: &mut ratatui::buffer::Buffer, progress: f64) {
     let area = *buffer.area();

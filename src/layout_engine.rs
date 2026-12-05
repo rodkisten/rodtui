@@ -957,12 +957,10 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
     let base_theme = doc.theme.unwrap_or_default();
     let mut rt = UiRuntimeState::from_document(doc);
     let mut page_scroll = 0u16;
-    let mut entrance_start = std::time::Instant::now();
-    let mut native_effect = doc.root.animation
-        .filter(|spec| spec.effect == crate::motion::Effect::Dissolve)
-        .map(|spec| tachyonfx::fx::dissolve(spec.timing.duration_ms).reversed());
-    let mut previous_tick = entrance_start;
+    let mut selected_animation = doc.root.animation;
     let reduced_motion = std::env::var_os("RODTUI_REDUCED_MOTION").is_some();
+    let mut native_effect = selected_animation.filter(|s| !reduced_motion && s.timing.duration_ms > 0).map(crate::motion::native_effect);
+    let mut previous_tick = std::time::Instant::now();
 
     loop {
         let (current_w, current_term_h) = crossterm::terminal::size().unwrap_or((term_w, term_h));
@@ -987,30 +985,19 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
         let now = std::time::Instant::now();
         let delta = now.duration_since(previous_tick);
         previous_tick = now;
-        let elapsed = now.duration_since(entrance_start);
-        let entrance = doc.root.animation.filter(|spec| {
-            spec.effect == crate::motion::Effect::Reveal
-                && !spec.timing.finished(elapsed, reduced_motion)
-        });
         session.terminal.draw(|frame| {
             copy_page_viewport(&page, frame, page_scroll);
             render_page_scrollbar(frame, page_height, page_scroll, base_theme);
-            if !reduced_motion {
-                if let Some(effect) = native_effect.as_mut() {
-                    let area = frame.area();
-                    effect.process(delta.into(), frame.buffer_mut(), area);
-                }
-            }
-            if let Some(spec) = entrance {
-                let progress = spec.timing.sample(elapsed, reduced_motion);
-                crate::motion::reveal(frame.buffer_mut(), progress);
+            if let Some(effect) = native_effect.as_mut() {
+                let area = frame.area();
+                effect.process(delta.into(), frame.buffer_mut(), area);
             }
         })?;
-
-        if reduced_motion || native_effect.as_ref().is_some_and(|effect| !effect.running()) {
+        if native_effect.as_ref().is_some_and(|effect| !effect.running()) {
             native_effect = None;
+            continue;
         }
-        if (entrance.is_some() || native_effect.is_some()) && !event::poll(std::time::Duration::from_millis(33))? {
+        if native_effect.is_some() && !event::poll(std::time::Duration::from_millis(33))? {
             continue;
         }
         match event::read()? {
@@ -1020,12 +1007,17 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
                 }
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => return Ok(0),
-                    KeyCode::Char('r' | 'R') if doc.root.animation.is_some() && !reduced_motion => {
-                        entrance_start = std::time::Instant::now();
-                        previous_tick = entrance_start;
-                        native_effect = doc.root.animation
-                            .filter(|spec| spec.effect == crate::motion::Effect::Dissolve)
-                            .map(|spec| tachyonfx::fx::dissolve(spec.timing.duration_ms).reversed());
+                    KeyCode::Char('r' | 'R' | '1' | '2' | '3') if selected_animation.is_some() && !reduced_motion => {
+                        if let Some(spec) = selected_animation.as_mut() {
+                            spec.effect = match key.code {
+                                KeyCode::Char('1') => crate::motion::Effect::Dissolve,
+                                KeyCode::Char('2') => crate::motion::Effect::FadeIn,
+                                KeyCode::Char('3') => crate::motion::Effect::Reveal,
+                                _ => spec.effect,
+                            };
+                            previous_tick = std::time::Instant::now();
+                            native_effect = (spec.timing.duration_ms > 0).then(|| crate::motion::native_effect(*spec));
+                        }
                     }
                     KeyCode::Tab => rt.cycle_focus(key.modifiers.contains(KeyModifiers::SHIFT)),
                     KeyCode::BackTab => rt.cycle_focus(true),
