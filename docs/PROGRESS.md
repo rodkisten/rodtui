@@ -2,7 +2,7 @@
 
 ## RodMotion P0 foundation
 
-Added deterministic timing and five easing curves with reduced-motion handling and unit tests. Renderer and TachyonFX integration remain pending. See [motion reference](motion/README.md).
+Added deterministic timing and five easing curves with reduced-motion handling and unit tests. Standalone serializable AnimationSpec and Effect identifiers added. Renderer, component IR and TachyonFX integration remain pending. See [motion reference](motion/README.md).
 
 ## Current baseline · 2026-12-05
 

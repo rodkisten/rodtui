@@ -57,6 +57,23 @@ impl Timing {
     }
 }
 
+/// Declarative entrance effects, independent of the rendering backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Effect {
+    FadeIn,
+    Dissolve,
+    Reveal,
+}
+
+/// An entrance effect and its deterministic timing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnimationSpec {
+    pub effect: Effect,
+    pub timing: Timing,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +104,22 @@ mod tests {
         assert_eq!(timing.sample(Duration::ZERO, true), 1.0);
         assert!(timing.finished(Duration::ZERO, true));
         assert_eq!(timing.sample(Duration::from_secs(1), false), 1.0);
+    }
+
+    #[test]
+    fn animation_spec_roundtrip() {
+        let spec: AnimationSpec = serde_json::from_str(
+            r#"{"effect":"fade-in","timing":{"duration_ms":300}}"#,
+        )
+        .unwrap();
+        assert_eq!(spec.effect, Effect::FadeIn);
+        assert_eq!(spec.timing.easing, Easing::CubicOut);
+        let yaml = serde_yaml_ng::to_string(&spec).unwrap();
+        assert_eq!(serde_yaml_ng::from_str::<AnimationSpec>(&yaml).unwrap(), spec);
+        assert!(serde_json::from_str::<AnimationSpec>(
+            r#"{"effect":"unknown","timing":{"duration_ms":300}}"#
+        )
+        .is_err());
     }
 
     #[test]

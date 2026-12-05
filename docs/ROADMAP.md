@@ -2,7 +2,7 @@
 
 ## RodMotion P0
 
-Timing primitives implemented; TachyonFX, animation IR and renderer integration pending. See [motion reference](motion/README.md).
+Timing primitives and standalone animation specification implemented; TachyonFX, component IR and renderer integration pending. See [motion reference](motion/README.md).
 
 ## Current baseline · 2026-12-05
 

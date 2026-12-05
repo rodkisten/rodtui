@@ -13,4 +13,17 @@ let timing = Timing { duration_ms: 400, easing: Easing::Linear };
 assert_eq!(timing.sample(Duration::from_millis(100), false), 0.25);
 ```
 
-Run `cargo test --locked motion::tests`. TachyonFX compatibility, renderer integration, animation IR and CLI/RodLang syntax remain pending.
+Run `cargo test --locked motion::tests`. TachyonFX compatibility, renderer integration, component IR integration and CLI/RodLang syntax remain pending.
+
+## Animation specification
+
+The standalone SDK type `AnimationSpec` contains `effect: Effect` and `timing: Timing`. Supported identifiers are `fade-in`, `dissolve`, and `reveal`. These identifiers are a serialization contract only; visual execution is not implemented yet. Unknown effects and fields are rejected.
+
+```yaml
+effect: fade-in
+timing:
+  duration_ms: 300
+  easing: cubic-out
+```
+
+The equivalent JSON is `{"effect":"fade-in","timing":{"duration_ms":300,"easing":"cubic-out"}}`. Round-trip coverage is included in `motion::tests`.
