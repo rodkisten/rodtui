@@ -70,6 +70,10 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: 🌳 Install RodLang parser generator
+        if: steps.workspace.outputs.exists == 'true'
+        run: npm install -g tree-sitter-cli@0.25.10
+
       - name: 🦀 Setup Rust cache
         uses: Swatinem/rust-cache@v2
         if: steps.workspace.outputs.exists == 'true'

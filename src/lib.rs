@@ -1,0 +1,361 @@
+//! RodTUI public library and CLI runtime.
+//!
+//! Exposes the unified declarative intermediate representation ([`ir`]),
+//! shared styling and semantic themes ([`style`]), CLI command definitions
+//! ([`Cli`], [`Commands`]), and the existing interactive components.
+
+pub mod catalog;
+pub mod choice;
+pub mod choose;
+pub mod composition;
+pub mod config;
+pub mod config_cli;
+pub mod data;
+pub mod diagnostic;
+pub mod flow;
+pub mod form;
+pub mod input;
+pub mod ir;
+pub mod lang;
+pub mod layout;
+pub mod layout_engine;
+pub mod menu;
+pub mod output;
+pub mod registry;
+pub mod runtime;
+pub mod style;
+pub mod table;
+pub mod terminal_backend;
+pub mod terminal_session;
+pub mod widgets_cli;
+
+use catalog::{RegistryArgs, RunArgs, SchemaArgs};
+use clap::{Parser, Subcommand};
+use flow::FlowArgs;
+use registry::{ChooseArgs, ConfirmArgs, ConfirmOutput, InputArgs, InputOutput, TableArgs};
+use std::io::{self, Write};
+
+/// Re-exported common types for Rust SDK consumers and the Kitchen Sink app.
+pub mod prelude {
+    pub use crate::ir::{
+        ActionSpec, AppDocument, ComponentSpec, DataSourceSpec, EventBindingSpec, KeyBindingSpec,
+        LayoutDirection, LayoutProps, OverflowMode, PreviewSpec, SizeConstraint, SourceFormat,
+        StateProps, VisibilitySpec, IR_VERSION,
+    };
+    pub use crate::style::{
+        AlignKind, BorderSides, BorderStyleKind, ColorSupport, ResolvedStyle, SemanticTheme,
+        SemanticToken, SpacingSpec, StyleProps, StyleVariant, ThemeName,
+    };
+}
+
+/// Clap turns these Rust types into validated CLI arguments and generated help.
+#[derive(Debug, Parser)]
+#[command(
+    name = "rodtui",
+    version,
+    about = "🦀 Compose delightful terminal interfaces"
+)]
+pub struct Cli {
+    /// Select which rodtui command to execute.
+    #[command(subcommand)]
+    pub command: Commands,
+}
+
+/// Each enum variant represents one public subcommand.
+#[derive(Debug, Subcommand)]
+pub enum Commands {
+    /// RodLang language tooling.
+    Lang(lang::LangArgs),
+    /// Choose one or more values from arguments, files, or piped stdin.
+    Choose(ChooseArgs),
+    /// Ask a themed yes/no question with shell-friendly exit codes.
+    Confirm(ConfirmArgs),
+    /// Edit and validate one line of text.
+    Input(InputArgs),
+    /// Describe components and arguments as machine-readable JSON.
+    Registry(RegistryArgs),
+    /// Generate JSON Schema for declarative component documents.
+    Schema(SchemaArgs),
+    /// Execute choose, confirm, or input from a JSON document.
+    Run(RunArgs),
+    /// Execute a conditional multi-component JSON flow.
+    Flow(FlowArgs),
+    /// Transform structured JSON or JSONL data without opening a terminal.
+    Data(data::DataArgs),
+    /// Render and select structured table rows.
+    Table(Box<TableArgs>),
+    /// Navigate a structured hierarchical menu.
+    Menu(menu::MenuArgs),
+    /// Render a declarative layout.
+    Layout(layout::LayoutArgs),
+    /// Validate configuration without opening a terminal.
+    Validate(config_cli::ValidateArgs),
+    /// Check configuration using the shared validators.
+    Check(config_cli::ValidateArgs),
+    /// Convert between JSON and YAML.
+    Convert(config_cli::ConvertArgs),
+    /// Format a configuration document without modifying its source.
+    Fmt(config_cli::FmtArgs),
+    /// Explain a documented diagnostic code.
+    Explain(config_cli::ExplainArgs),
+    /// Evaluate event bindings without a terminal.
+    Events(runtime::EventArgs),
+    /// Render a declarative JSON or YAML component/application document.
+    Render(widgets_cli::RenderFileArgs),
+    /// Render or emit a paragraph/text component.
+    Text(widgets_cli::TextArgs),
+    /// Render or emit a bordered container block.
+    Block(widgets_cli::ContainerArgs),
+    /// Compose children horizontally in a row.
+    Row(widgets_cli::ContainerArgs),
+    /// Compose children vertically in a column.
+    Column(widgets_cli::ContainerArgs),
+    /// Center a child component inside the available area.
+    Center(widgets_cli::ContainerArgs),
+    /// Arrange children in a responsive multi-column grid.
+    Grid(widgets_cli::ContainerArgs),
+    /// Layer children in a z-order stack.
+    Stack(widgets_cli::ContainerArgs),
+    /// Split the area into sized panes.
+    Split(widgets_cli::ContainerArgs),
+    /// Render or emit flexible empty space.
+    Spacer(widgets_cli::SpacerArgs),
+    /// Render or emit a horizontal or vertical separator line.
+    Separator(widgets_cli::SeparatorArgs),
+    /// Render or emit a progress gauge.
+    Gauge(widgets_cli::GaugeArgs),
+    /// Render or emit a single-line gauge.
+    LineGauge(widgets_cli::GaugeArgs),
+    /// Render or emit a selectable list widget.
+    List(widgets_cli::ListWidgetArgs),
+    /// Render or emit a tab bar widget.
+    Tabs(widgets_cli::TabsArgs),
+    /// Render or emit a sparkline chart.
+    Sparkline(widgets_cli::SparklineArgs),
+    /// Render or emit a bar chart.
+    BarChart(widgets_cli::BarChartArgs),
+    /// Render or emit a multi-series cartesian chart.
+    ///
+    /// Chart has a deliberately rich argument surface. Boxing only this payload
+    /// keeps the public command enum compact without changing parsing semantics;
+    /// Clap implements `Args` and `FromArgMatches` for `Box<T>`.
+    Chart(Box<widgets_cli::ChartArgs>),
+    /// Render or emit a monthly calendar widget.
+    Calendar(widgets_cli::CalendarArgs),
+    /// Render or emit a declarative geometric canvas.
+    Canvas(widgets_cli::CanvasArgs),
+    /// Render or emit a standalone scrollbar.
+    Scrollbar(widgets_cli::ScrollbarArgs),
+    /// Render or emit a filled symbol region.
+    Fill(widgets_cli::FillArgs),
+    /// Render or emit a clear-area overlay primitive.
+    Clear(widgets_cli::ClearArgs),
+    /// Render or emit a styled alert box.
+    Alert(widgets_cli::SimpleStatusArgs),
+    /// Render or emit an inline badge.
+    Badge(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a semantic status indicator.
+    Status(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a spinner frame.
+    Spinner(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a checkbox widget.
+    Checkbox(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a radio group widget.
+    Radio(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a button widget.
+    Button(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a centered dialog overlay.
+    Dialog(widgets_cli::SimpleStatusArgs),
+    /// Render or emit a three-slot status bar.
+    Statusbar(widgets_cli::StatusbarArgs),
+}
+
+/// Parse CLI arguments from the process environment and return the documented exit code.
+pub fn run_cli() -> io::Result<i32> {
+    let cli = Cli::parse();
+    execute(cli.command)
+}
+
+/// Execute an already parsed command, including declarative commands resolved at runtime.
+pub fn execute(command: Commands) -> io::Result<i32> {
+    match command {
+        Commands::Lang(args) => lang::run(&args),
+        Commands::Events(args) => runtime::run(&args),
+        Commands::Choose(args) => {
+            let items = input::collect_items(&args)?;
+            if items.is_empty() {
+                return Ok(1);
+            }
+            let state = choice::ChoiceState::new(items, &args)
+                .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+            match choose::choose(&args, state)? {
+                choose::ChooseResult::Accepted(outcome) => {
+                    let stdout = io::stdout();
+                    let mut writer = stdout.lock();
+                    match output::write_outcome(&mut writer, &args, &outcome) {
+                        Ok(()) => writer.flush()?,
+                        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(0),
+                        Err(error) => return Err(error),
+                    }
+                    Ok(0)
+                }
+                choose::ChooseResult::NoMatch => Ok(1),
+                choose::ChooseResult::Cancelled | choose::ChooseResult::Back => Ok(130),
+            }
+        }
+        Commands::Confirm(args) => match form::confirm(&args)? {
+            form::FormResult::Accepted(value) => {
+                let rendered = match args.output {
+                    ConfirmOutput::None => None,
+                    ConfirmOutput::Text => Some(format!("{value}\n")),
+                    ConfirmOutput::Json => {
+                        Some(format!("{}\n", serde_json::json!({ "confirmed": value })))
+                    }
+                };
+                if let Some(rendered) = rendered {
+                    write_stdout(rendered.as_bytes())?;
+                }
+                Ok(if value { 0 } else { 1 })
+            }
+            form::FormResult::Cancelled => Ok(130),
+        },
+        Commands::Input(args) => {
+            let initial = form::initial_input(&args)?;
+            match form::input(&args, initial)? {
+                form::FormResult::Accepted(value) => {
+                    let rendered = match args.output {
+                        InputOutput::Text => format!("{value}\n"),
+                        InputOutput::Json => {
+                            format!("{}\n", serde_json::json!({ "value": value }))
+                        }
+                    };
+                    write_stdout(rendered.as_bytes())?;
+                    Ok(0)
+                }
+                form::FormResult::Cancelled => Ok(130),
+            }
+        }
+        Commands::Table(args) => {
+            let rows = table::collect_rows(&args)?;
+            if rows.is_empty() && args.row_json.is_empty() {
+                return Ok(1);
+            }
+            let state = table::TableStateModel::new(rows, &args)
+                .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+            match table::table(&args, state)? {
+                table::TableResult::Accepted(outcome) => {
+                    let stdout = io::stdout();
+                    let mut writer = stdout.lock();
+                    match table::write_outcome(&mut writer, &args, &outcome) {
+                        Ok(()) => writer.flush()?,
+                        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(0),
+                        Err(error) => return Err(error),
+                    }
+                    Ok(0)
+                }
+                table::TableResult::NoMatch => Ok(1),
+                table::TableResult::Cancelled => Ok(130),
+            }
+        }
+
+        Commands::Registry(args) => {
+            write_stdout(&catalog::registry_json(&args)?)?;
+            Ok(0)
+        }
+        Commands::Schema(args) => {
+            write_stdout(&catalog::schema_json(&args)?)?;
+            Ok(0)
+        }
+        Commands::Run(args) => {
+            let (command, argv) = catalog::resolve_run(&args)?;
+            if args.dry_run {
+                let rendered = serde_json::to_vec_pretty(&argv).map_err(io::Error::other)?;
+                write_stdout(&rendered)?;
+                write_stdout(b"\n")?;
+                Ok(0)
+            } else {
+                execute(command)
+            }
+        }
+        Commands::Validate(args) | Commands::Check(args) => {
+            write_stdout(&config_cli::validate(&args)?)?;
+            Ok(0)
+        }
+        Commands::Fmt(args) => {
+            let (bytes, status) = config_cli::format_document(&args)?;
+            write_stdout(&bytes)?;
+            Ok(status)
+        }
+        Commands::Convert(args) => {
+            write_stdout(&config_cli::convert(&args)?)?;
+            Ok(0)
+        }
+        Commands::Explain(args) => {
+            write_stdout(&config_cli::explain(&args)?)?;
+            Ok(0)
+        }
+        Commands::Layout(args) => layout::run(&args),
+        Commands::Menu(args) => match menu::run(&args)? {
+            menu::MenuResult::Selected(value) => {
+                let mut bytes = serde_json::to_vec(&value).map_err(io::Error::other)?;
+                bytes.push(b'\n');
+                write_stdout(&bytes)?;
+                Ok(0)
+            }
+            menu::MenuResult::Empty => Ok(1),
+            menu::MenuResult::Cancelled => Ok(130),
+        },
+        Commands::Data(args) => {
+            write_stdout(&data::run(&args)?)?;
+            Ok(0)
+        }
+        Commands::Flow(args) => {
+            let execution = flow::run(&args)?;
+            write_stdout(&flow::report_json(&execution, args.compact)?)?;
+            Ok(execution.exit_code)
+        }
+        Commands::Render(args) => widgets_cli::run_render_file(&args),
+        Commands::Text(args) => widgets_cli::run_text(&args),
+        Commands::Block(args) => widgets_cli::run_container("block", &args),
+        Commands::Row(args) => widgets_cli::run_container("row", &args),
+        Commands::Column(args) => widgets_cli::run_container("column", &args),
+        Commands::Center(args) => widgets_cli::run_container("center", &args),
+        Commands::Grid(args) => widgets_cli::run_container("grid", &args),
+        Commands::Stack(args) => widgets_cli::run_container("stack", &args),
+        Commands::Split(args) => widgets_cli::run_container("split", &args),
+        Commands::Spacer(args) => widgets_cli::run_spacer(&args),
+        Commands::Separator(args) => widgets_cli::run_separator(&args),
+        Commands::Gauge(args) => widgets_cli::run_gauge("gauge", &args),
+        Commands::LineGauge(args) => widgets_cli::run_gauge("line_gauge", &args),
+        Commands::List(args) => widgets_cli::run_list(&args),
+        Commands::Tabs(args) => widgets_cli::run_tabs(&args),
+        Commands::Sparkline(args) => widgets_cli::run_sparkline(&args),
+        Commands::BarChart(args) => widgets_cli::run_bar_chart(&args),
+        Commands::Chart(args) => widgets_cli::run_chart(&args),
+        Commands::Calendar(args) => widgets_cli::run_calendar(&args),
+        Commands::Canvas(args) => widgets_cli::run_canvas(&args),
+        Commands::Scrollbar(args) => widgets_cli::run_scrollbar(&args),
+        Commands::Fill(args) => widgets_cli::run_fill(&args),
+        Commands::Clear(args) => widgets_cli::run_clear(&args),
+        Commands::Alert(args) => widgets_cli::run_simple_widget("alert", &args),
+        Commands::Badge(args) => widgets_cli::run_simple_widget("badge", &args),
+        Commands::Status(args) => widgets_cli::run_simple_widget("status", &args),
+        Commands::Spinner(args) => widgets_cli::run_simple_widget("spinner", &args),
+        Commands::Checkbox(args) => widgets_cli::run_simple_widget("checkbox", &args),
+        Commands::Radio(args) => widgets_cli::run_simple_widget("radio", &args),
+        Commands::Button(args) => widgets_cli::run_simple_widget("button", &args),
+        Commands::Dialog(args) => widgets_cli::run_simple_widget("dialog", &args),
+        Commands::Statusbar(args) => widgets_cli::run_statusbar(&args),
+    }
+}
+
+/// Write a machine-readable result while treating a closed pipeline as success.
+pub fn write_stdout(bytes: &[u8]) -> io::Result<()> {
+    let stdout = io::stdout();
+    let mut writer = stdout.lock();
+    match writer.write_all(bytes).and_then(|()| writer.flush()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(error),
+    }
+}

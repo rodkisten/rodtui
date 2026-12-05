@@ -1,0 +1,94 @@
+version: 1
+type: column
+layout:
+  gap: 1
+children:
+  - type: list
+    props:
+      selected: 1
+      highlight_symbol: "▶ "
+      highlight_spacing: always
+      items:
+        - lines:
+            - spans:
+                - text: "✖ build failed"
+                  fg: destructive
+                  bold: true
+            - spans:
+                - text: cargo test
+                  fg: muted
+                  dim: true
+        - spans:
+            - text: "✓ lint"
+              fg: success
+              bold: true
+            - text: "  clean"
+              fg: muted
+        - text: deploy ready
+          fg: info
+          italic: true
+    layout:
+      height: 7
+  - type: table
+    props:
+      header:
+        cells:
+          - text: Command
+          - text: Result
+          - text: Exit
+        fg: primary
+        bold: true
+        bottom_margin: 1
+      widths: ["18", "1fr", "6"]
+      column_spacing: 1
+      selected_column: 1
+      highlight_symbol: "❯ "
+      rows:
+        - cells:
+            - spans:
+                - text: "cargo "
+                  fg: muted
+                - text: test
+                  fg: foreground
+                  bold: true
+            - text: PASS
+              fg: success
+              bold: true
+            - text: "0"
+              fg: muted
+        - cells:
+            - text: git verbsoe
+              fg: warning
+              underline: true
+            - text: UNKNOWN OPTION
+              fg: destructive
+              bold: true
+            - text: "129"
+              fg: destructive
+          bottom_margin: 1
+        - cells:
+            - lines:
+                - spans:
+                    - text: pnpm
+                      fg: foreground
+                      bold: true
+                - spans:
+                    - text: Did you mean pnpm?
+                      fg: success
+            - text: COMMAND NOT FOUND
+              fg: destructive
+              bold: true
+            - text: "127"
+              fg: destructive
+          height: 2
+      footer:
+        cells:
+          - text: rodlog
+            fg: info
+            italic: true
+          - text: rich native rows
+            fg: muted
+          - text: ""
+        top_margin: 1
+    layout:
+      height: 11

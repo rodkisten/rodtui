@@ -1,0 +1,46 @@
+version: 1
+type: column
+layout:
+  gap: 1
+children:
+  - type: calendar
+    props:
+      year: 2026
+      month: 12
+      day: 1
+      show_month: true
+      show_weekdays: true
+      show_surrounding: true
+      show_today: true
+      month_color: primary
+      weekdays_color: muted
+      surrounding_color: muted
+      highlights: [5, 12, 19]
+      highlight_color: foreground
+      highlight_bg: primary
+      events:
+        - date: 2026-12-25
+          fg: warning
+          bold: true
+          underline: true
+        - day: 31
+          fg: success
+          bg: "#16351f"
+          bold: true
+    layout:
+      width: 24
+      height: 9
+  - type: scrollbar
+    props:
+      orientation: horizontal
+      total: 100
+      viewport_length: 20
+      position: 35
+      symbol_set: double
+      thumb_color: primary
+      track_color: muted
+      begin_symbol: none
+      end_symbol: none
+    layout:
+      width: 32
+      height: 1
