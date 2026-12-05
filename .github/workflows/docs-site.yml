@@ -59,12 +59,13 @@ jobs:
           name: rodlang-browser
           path: site/public/wasm
       - name: Build and generate routes
+        id: build
         working-directory: site
         run: pnpm build
       - name: Typecheck
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: site
         run: pnpm typecheck
       - name: 🎨 Enforce committed formatting
-        if: ${{ !cancelled() && steps.formatting.outcome != 'success' }}
+        if: ${{ !cancelled() && steps.formatting.outcome == 'failure' }}
         run: exit 1

@@ -7,5 +7,11 @@ import { cloudflare } from '@cloudflare/vite-plugin'
 
 export default defineConfig({
   base: '/',
-  plugins: [cloudflare({ viteEnvironment: { name: 'ssr' } }), mdx(), tailwind(), tanstackStart(), react()],
+  plugins: [
+    cloudflare({ viteEnvironment: { name: 'ssr' } }),
+    mdx(),
+    tailwind(),
+    tanstackStart(),
+    react(),
+  ],
 })
