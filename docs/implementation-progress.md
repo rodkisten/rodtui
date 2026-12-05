@@ -1,5 +1,9 @@
 # Progresso de Implementação: Declarative Terminal UI Framework
 
+## Current baseline · 2026-12-05
+
+PR [#4](https://github.com/rodkisten/rodtui/pull/4) is merged into main at [d834760](https://github.com/rodkisten/rodtui/commit/d83476057eb57accbdaab093b1e4242219af1923). The public Rust SDK, declarative IR, composition engine, native widget CLI, shared styles and responsive layout engine coexist with RodLang and legacy commands. The PR passed formatting, Clippy, Rust tests, PTY and release build. Orb verified 103 tests on the merged revision (job `73897409-0fce-4a2d-8a56-cf286a1357b3`, 17.239 s). The [main CI](https://github.com/rodkisten/rodtui/actions/runs/47554264223) was still running at the last recorded check. Full widget parity, stable releases and exhaustive interactive validation are not claimed.
+
 Originally developed on `feat/declarative-tui-framework`.
 Base: `main` (`c583415`)
 
@@ -8,10 +12,10 @@ Base: `main` (`c583415`)
 - [x] Auditoria inicial do repositório (`docs/architecture/current-state.md`)
 - [x] Documentação do roadmap futuro (`docs/roadmap/future.md`)
 - [x] Baseline de formatação (`cargo fmt`) e lockfile (`Cargo.lock`) alinhados ao CI
-- [ ] Representação intermediária unificada (IR declarativa + JSON/YAML + validação)
-- [ ] Composition Engine (`--emit`, `--render`, `--static`, NDJSON via stdin/pipes)
-- [ ] Layout Engine (`row`, `column`, `block`, `center`, `grid`, `stack`, `split`, `spacer`, constraints)
-- [ ] Sistema de estilos compartilhado, tokens semânticos, temas e utility classes
+- [x] Representação intermediária unificada (IR declarativa + JSON/YAML + validação)
+- [x] Composition Engine (`--emit`, `--render`, `--static`, NDJSON via stdin/pipes)
+- [x] Layout Engine (`row`, `column`, `block`, `center`, `grid`, `stack`, `split`, `spacer`, constraints)
+- [x] Sistema de estilos compartilhado, tokens semânticos, temas e utility classes
 - [ ] Cobertura completa dos widgets nativos do Ratatui 0.30.2 (CLI + YAML + JSON + `--emit` + testes)
 - [ ] Evolução do Fuzzy Finder (`choose`/`menu`) e compatibilidade documentada (`fzf.md`, `gum.md`)
 - [ ] Preview Engine reutilizável (cancelamento, timeout, limites, debounce, scroll, wrap)

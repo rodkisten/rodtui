@@ -1,6 +1,18 @@
 # Roadmap after the initial layout milestone
 
-Snapshot: 2026-11-30, PR #4, base implementation 7e57e77.
+## Current baseline · 2026-12-05
+
+PR [#4](https://github.com/rodkisten/rodtui/pull/4) is merged into main at [d834760](https://github.com/rodkisten/rodtui/commit/d83476057eb57accbdaab093b1e4242219af1923). The public Rust SDK, declarative IR, composition engine, native widget CLI, shared styles and responsive layout engine coexist with RodLang and legacy commands. The PR passed formatting, Clippy, Rust tests, PTY and release build. Orb verified 103 tests on the merged revision (job `73897409-0fce-4a2d-8a56-cf286a1357b3`, 17.239 s). The [main CI](https://github.com/rodkisten/rodtui/actions/runs/47554264223) was still running at the last recorded check. Full widget parity, stable releases and exhaustive interactive validation are not claimed.
+
+## Next priorities
+
+1. Audit widget option parity across CLI, JSON/YAML and SDK; add executable examples.
+2. Unify interaction, focus, state and keybindings while preserving legacy behavior.
+3. Extend RodLang callbacks and collection operators with regression tests.
+4. Improve live data, bounded streaming, cancellation and effects.
+5. Publish verified documentation/playground and checksum-verified releases.
+
+Historical snapshot: 2026-11-30, PR #4, base implementation 7e57e77. The merge gate below was satisfied on 2026-12-05.
 
 ## Layout feature freeze
 

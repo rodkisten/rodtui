@@ -1,5 +1,13 @@
 # 🎪 RodLang · The Code Circus
 
+## Current baseline · 2026-12-05
+
+PR [#4](https://github.com/rodkisten/rodtui/pull/4) is merged into main at [d834760](https://github.com/rodkisten/rodtui/commit/d83476057eb57accbdaab093b1e4242219af1923). The public Rust SDK, declarative IR, composition engine, native widget CLI, shared styles and responsive layout engine coexist with RodLang and legacy commands. The PR passed formatting, Clippy, Rust tests, PTY and release build. Orb verified 103 tests on the merged revision (job `73897409-0fce-4a2d-8a56-cf286a1357b3`, 17.239 s). The [main CI](https://github.com/rodkisten/rodtui/actions/runs/47554264223) was still running at the last recorded check. Full widget parity, stable releases and exhaustive interactive validation are not claimed.
+
+## RodLang CLI baseline
+
+The `rod` executable supports native pipelines, nested collection expressions, regex and math, `map`, `filter`, `flat_map`, `reduce`, `scan`, `group_by`, `sort_by` and `index_by`. Reducers use `$acc` and `.` rather than JavaScript arrow callbacks. Example: `echo '[1,2,3]' | rod 'reduce($acc + ., 0)'` returns `6`. Run `bash examples/rodlang/kitchen-sink.sh` after installing the current binary. Arrow callbacks and general lexical variables remain roadmap items; the shell kitchen sink is not included in the recorded 103-test count.
+
 > 🤹 Less syntax. More expression.
 
 Welcome to the tent! RodLang is a native, declarative, reactive and polyglot language for terminal interfaces and automation.

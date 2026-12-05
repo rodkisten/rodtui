@@ -1,4 +1,12 @@
-# Estado Atual da Arquitetura do RodTUI
+# Arquitetura do RodTUI: baseline atual e auditoria histórica
+
+## Current baseline · 2026-12-05
+
+PR [#4](https://github.com/rodkisten/rodtui/pull/4) is merged into main at [d834760](https://github.com/rodkisten/rodtui/commit/d83476057eb57accbdaab093b1e4242219af1923). The public Rust SDK, declarative IR, composition engine, native widget CLI, shared styles and responsive layout engine coexist with RodLang and legacy commands. The PR passed formatting, Clippy, Rust tests, PTY and release build. Orb verified 103 tests on the merged revision (job `73897409-0fce-4a2d-8a56-cf286a1357b3`, 17.239 s). The [main CI](https://github.com/rodkisten/rodtui/actions/runs/47554264223) was still running at the last recorded check. Full widget parity, stable releases and exhaustive interactive validation are not claimed.
+
+The following original audit describes the pre-merge revision c583415, not the current implementation. Its missing-feature statements are historical. Current entrypoint: `src/main.rs` delegates to `src/lib.rs`; public modules include `ir`, `composition`, `layout_engine`, `style`, `widgets_cli` and `lang`. See `src/lib.rs` for the actual command inventory.
+
+## Historical audit (c583415)
 
 Auditoria verificada sobre o estado do código-fonte e testes na base (`main` / `c583415`), utilizando **Ratatui `0.30.2`** (`ratatui-widgets 0.3.2`, `ratatui-core 0.1.2`), **Crossterm `0.29`**, **Clap `4.5`**, **Nucleo-matcher `0.3`**, **jaq (`jaq-core 3.1.2`, `jaq-std 3.0.4`, `jaq-json 2.0.3`)**, **Serde / serde_json / serde_yaml_ng `0.10`**, **csv `1.3`** e **unicode-width `0.2`**.
 
