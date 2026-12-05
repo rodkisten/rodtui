@@ -34,3 +34,6 @@ check 'empty accumulator' '[]' 'reduce($acc + ., 42)' '42'
 check 'empty scan' '[]' 'scan($acc + ., 42)' '[]'
 
 check 'relational index' '[{"id":"a","price":2},{"id":"b","price":3}]' 'map({id: upper(.id), total: pow(.price, 2)}) |> index_by(.id)' '{"A":{"id":"A","total":4},"B":{"id":"B","total":9}}'
+
+check 'relational fanout' '[{"id":1,"price":3},{"id":2,"price":5}]' 'join_by([{"id":1,"qty":2},{"id":1,"qty":4}], "id") |> map(.left.price * .right.qty) |> sum()' '18'
+check 'left join unmatched' '[{"id":2}]' 'left_join_by([], "id")' '[{"left":{"id":2},"right":null}]'
