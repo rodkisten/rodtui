@@ -135,6 +135,7 @@ pub const ALL: &[Signature] = &[
     Signature { name:"percentile", family:Family::Collection, params:&[p!("input",Array),p!("p",Number)], returns:Kind::Float },
 
     Signature { name:"sort_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
+    Signature { name:"index_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",String)], returns:Kind::Object },
     Signature { name:"group_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
     Signature { name:"unique_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
     Signature { name:"count_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
