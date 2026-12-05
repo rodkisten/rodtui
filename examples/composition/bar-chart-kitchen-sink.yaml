@@ -1,0 +1,37 @@
+version: 1
+type: bar_chart
+props:
+  direction: vertical
+  bar_width: 4
+  bar_gap: 1
+  group_gap: 3
+  bar_set: nine-levels
+  bar_color: primary
+  value_color: foreground
+  label_color: muted
+  max: 100
+  groups:
+    - label: Runtime
+      label_color: info
+      bars:
+        - label: CPU
+          value: 74
+          text_value: 74%
+          color: warning
+        - label: RAM
+          value: 52
+          text_value: 52%
+          color: info
+    - label: Jobs
+      bars:
+        - label: CI
+          value: 88
+          text_value: 88%
+          color: success
+        - label: Deploy
+          value: 61
+          text_value: 61%
+          color: primary
+layout:
+  width: 40
+  height: 10

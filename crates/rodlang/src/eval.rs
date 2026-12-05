@@ -127,6 +127,23 @@ impl ValueScope for RecordScope<'_> {
     }
 }
 
+// Borrow accumulator and current item without cloning the parent environment.
+struct AccumulatorScope<'a> {
+    parent: &'a dyn ValueScope,
+    accumulator: &'a Value,
+    item: &'a Value,
+}
+
+impl ValueScope for AccumulatorScope<'_> {
+    fn get(&self, name: &str) -> Option<&Value> {
+        match name {
+            "acc" => Some(self.accumulator),
+            "@record" => Some(self.item),
+            _ => self.parent.get(name),
+        }
+    }
+}
+
 /// Avalia um registro isolado sem alocar um mapa de contexto por estágio.
 pub(crate) fn evaluate_record(expression: &Expression, record: &Value) -> Result<Value, EvalError> {
     let empty = BTreeMap::new();
@@ -147,7 +164,8 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
             values.get(name).cloned().ok_or_else(|| EvalError::UnknownReference(name.clone())),
         ExpressionKind::RecordField(field) => {
             // A chave interna não pode ser escrita como identificador RodLang.
-            match values.get("@record") {
+            match values.get("@record").or_else(|| values.get("input")) {
+                Some(value) if field.is_empty() => Ok(value.clone()),
                 Some(Value::Object(record)) => record.get(field).cloned().ok_or(EvalError::InvalidOperands),
                 _ => Err(EvalError::InvalidCall("Field shorthand requires a record context".into())),
             }
@@ -173,6 +191,22 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
             _ => Err(EvalError::InvalidOperands),
         },
         ExpressionKind::Call { name, arguments } => {
+            if matches!(name.as_str(), "reduce" | "scan") {
+                let [input, body, initial] = arguments.as_slice() else {
+                    return Err(EvalError::InvalidCall(format!("{name} expects input, expression and initial value")));
+                };
+                let Value::Array(items) = evaluate_scope(input, values, program, depth + 1)? else {
+                    return Err(EvalError::InvalidOperands);
+                };
+                let mut accumulator = evaluate_scope(initial, values, program, depth + 1)?;
+                let mut output = Vec::new();
+                for item in items {
+                    let bindings = AccumulatorScope { parent: values, accumulator: &accumulator, item: &item };
+                    accumulator = evaluate_scope(body, &bindings, program, depth + 1)?;
+                    if name == "scan" { output.push(accumulator.clone()); }
+                }
+                return Ok(if name == "scan" { Value::Array(output) } else { accumulator });
+            }
             if crate::collection::keyed(name) {
                 let [input, body] = arguments.as_slice() else { return Err(EvalError::InvalidCall(format!("{name} expects input and key expression"))); };
                 let Value::Array(items) = evaluate_scope(input, values, program, depth + 1)? else { return Err(EvalError::InvalidOperands); };
@@ -184,7 +218,7 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
                 }
                 return crate::collection::organize(name, pairs);
             }
-            if matches!(name.as_str(), "filter" | "map") {
+            if crate::builtin::signature(name).is_some_and(|s| s.family == crate::builtin::Family::Pipeline) {
                 let [input, body] = arguments.as_slice() else {
                     return Err(EvalError::InvalidCall(format!("{name} expects input and expression")));
                 };
@@ -192,21 +226,42 @@ pub(crate) fn evaluate_scope(expression: &Expression, values: &dyn ValueScope, p
                     return Err(EvalError::InvalidOperands);
                 };
                 // O registro empresta o ambiente externo, sem cópia profunda.
-                let mut output = Vec::with_capacity(items.len());
-                for item in items {
+                let mut output = Vec::new();
+                let mut rejected = Vec::new();
+                for (index, item) in items.into_iter().enumerate() {
                     let scope = RecordScope { parent: values, record: &item };
                     let result = evaluate_scope(body, &scope, program, depth + 1)?;
-                    if name == "map" {
+                    if name == "flat_map" {
+                        let Value::Array(items) = result else { return Err(EvalError::InvalidOperands); };
+                        output.extend(items);
+                    } else if name == "map" {
                         output.push(result);
                     } else {
                         match result {
-                            Value::Bool(true) => output.push(item),
-                            Value::Bool(false) => {}
+                            Value::Bool(true) => match name.as_str() {
+                                "find" => return Ok(item),
+                                "find_index" => return i64::try_from(index).map(Value::Int).map_err(|_| EvalError::Overflow),
+                                "some" => return Ok(Value::Bool(true)),
+                                "every" => {},
+                                _ => output.push(item),
+                            },
+                            Value::Bool(false) => match name.as_str() {
+                                "every" => return Ok(Value::Bool(false)),
+                                "partition" => rejected.push(item),
+                                _ => {},
+                            }
                             _ => return Err(EvalError::InvalidOperands),
                         }
                     }
                 }
-                return Ok(Value::Array(output));
+                return Ok(match name.as_str() {
+                    "find" => Value::Null,
+                    "find_index" => Value::Int(-1),
+                    "some" => Value::Bool(false),
+                    "every" => Value::Bool(true),
+                    "partition" => Value::Array(vec![Value::Array(output), Value::Array(rejected)]),
+                    _ => Value::Array(output),
+                });
             }
             let args = arguments.iter().map(|arg| evaluate_scope(arg, values, program, depth + 1)).collect::<Result<Vec<_>, _>>()?;
             if crate::scalar::arity(name).is_some() {

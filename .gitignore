@@ -1,3 +1,8 @@
 /target/
 *.swp
 .DS_Store
+
+# RodLang generated build artifacts
+/crates/rodlang/target/
+/crates/rodlang/Cargo.lock
+/crates/rodlang/grammar/src/

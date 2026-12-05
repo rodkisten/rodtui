@@ -43,6 +43,14 @@ pub fn organize(name: &str, items: Vec<(Value, Value)>) -> Result<Value, EvalErr
             let mut seen = BTreeSet::new();
             Ok(Value::Array(pairs.into_iter().filter_map(|(k, v)| seen.insert(k).then_some(v)).collect()))
         }
+        "index_by" => {
+            let mut index = BTreeMap::new();
+            for (k, v) in pairs {
+                let Key::String(k) = k else { return Err(EvalError::InvalidCall("index_by requires string keys".into())); };
+                if index.insert(k, v).is_some() { return Err(EvalError::InvalidCall("index_by: duplicate key".into())); }
+            }
+            Ok(Value::Object(index))
+        }
         "group_by" | "count_by" => {
             let mut groups = BTreeMap::<Key, Vec<Value>>::new();
             for (k, v) in pairs { groups.entry(k).or_default().push(v); }
@@ -124,6 +132,28 @@ pub fn call(name: &str, args: Vec<Value>) -> Result<Value, EvalError> {
                 let part: Vec<_> = iter.by_ref().take(n).collect();
                 if part.is_empty() { break; }
                 out.push(Value::Array(part));
+            }
+            Ok(Value::Array(out))
+        }
+        "join_by" | "left_join_by" => {
+            use std::collections::BTreeMap;
+            let (Some(Value::Array(other)), Some(Value::String(field))) = (args.next(), args.next()) else { return Err(EvalError::InvalidOperands); };
+            fn field_key(item: &Value, field: &str) -> Result<Key, EvalError> {
+                let Value::Object(record) = item else { return Err(EvalError::InvalidOperands); };
+                key(record.get(field).cloned().ok_or_else(|| EvalError::InvalidCall(format!("join: missing key {field}")))?)
+            }
+            let mut index = BTreeMap::<Key, Vec<Value>>::new();
+            for item in other { index.entry(field_key(&item, &field)?).or_default().push(item); }
+            let mut out = Vec::new();
+            for left in items {
+                let k = field_key(&left, &field)?;
+                if let Some(matches) = index.get(&k) {
+                    for right in matches {
+                        out.push(Value::Object(BTreeMap::from([("left".into(), left.clone()), ("right".into(), right.clone())])));
+                    }
+                } else if name == "left_join_by" {
+                    out.push(Value::Object(BTreeMap::from([("left".into(), left), ("right".into(), Value::Null)])));
+                }
             }
             Ok(Value::Array(out))
         }

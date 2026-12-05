@@ -1,0 +1,46 @@
+version: 1
+type: canvas
+props:
+  marker: braille
+  background_color: "#101014"
+  map_resolution: high
+  x_bounds: [0, 100]
+  y_bounds: [0, 60]
+  shapes:
+    - type: rectangle
+      x: 5
+      y: 5
+      width: 90
+      height: 50
+      color: muted
+      layer: 0
+    - type: filled-line
+      x1: 10
+      y1: 10
+      x2: 45
+      y2: 42
+      fill_to_y: 5
+      color: info
+      layer: 1
+    - type: circle
+      x: 70
+      y: 30
+      radius: 15
+      color: warning
+      marker: octant
+      layer: 2
+    - type: points
+      coords: [[20, 20], [30, 25], [40, 18], [50, 35]]
+      color: success
+      marker: half-block
+      layer: 3
+    - type: label
+      x: 8
+      y: 56
+      text: RodTUI Canvas
+      color: foreground
+      bold: true
+      layer: 4
+layout:
+  width: 44
+  height: 16

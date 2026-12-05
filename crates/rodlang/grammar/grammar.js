@@ -27,12 +27,12 @@ module.exports = grammar({
     object_expression: $ => seq('{', repeat('\n'), optional(seq($.object_pair, repeat(seq(',', repeat('\n'), $.object_pair)), optional(','), repeat('\n'))), '}'),
     object_pair: $ => seq(field('key', choice($.identifier, $.string)), ':', field('value', $._expression)),
     index_expression: $ => prec.left(8, seq(field('target', $._expression), '[', field('index', $._expression), ']')),
-    record_expression: $ => seq('.', field('member', $.identifier)),
+    record_expression: $ => prec.right(seq('.', optional(field('member', $.identifier)))),
     member_expression: $ => prec.left(8, seq(field('target', $._expression), '.', field('member', $.identifier))),
     // O token inclui a quebra de linha somente quando seguido de |>.
     // Assim, uma nova declaração não vira continuação do pipeline.
     pipeline_expression: $ => prec.left(0, seq(field('input', $._expression), token(/(\n[ \t]*)*\|>/), field('stage', $.call_expression))),
-    call_expression: $ => prec(7, seq(field('name', $.identifier), '(', optional(seq($._expression, repeat(seq(',', $._expression)))), ')')),
+    call_expression: $ => prec(7, seq(field('name', $.identifier), '(', repeat('\n'), optional(seq($._expression, repeat(seq(repeat('\n'), ',', repeat('\n'), $._expression)), optional(seq(repeat('\n'), ',')))), repeat('\n'), ')')),
     binary_expression: $ => choice(
       prec.left(1, seq($._expression, '||', $._expression)),
       prec.left(2, seq($._expression, '&&', $._expression)),
@@ -45,7 +45,7 @@ module.exports = grammar({
     null_value: _ => 'null',
     reference: $ => seq('$', $.identifier),
     identifier: _ => /[A-Za-z_][A-Za-z0-9_]*/,
-    number: _ => /[0-9]+(\.[0-9]+)?/,
+    number: _ => /-?[0-9]+(\.[0-9]+)?/,
     string: _ => token(seq('"', repeat(choice(/[^"\\\n]/, /\\./)), '"')),
     comment: _ => token(seq('//', /[^\n]*/)),
   }

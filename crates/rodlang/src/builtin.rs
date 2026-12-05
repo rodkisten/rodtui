@@ -124,6 +124,8 @@ pub const ALL: &[Signature] = &[
     Signature { name:"skip", family:Family::Collection, params:&[p!("input",Array),p!("count",Int)], returns:Kind::Array },
     Signature { name:"at", family:Family::Collection, params:&[p!("input",Array),p!("index",Int)], returns:Kind::Any },
     Signature { name:"chunk", family:Family::Collection, params:&[p!("input",Array),p!("size",Int)], returns:Kind::Array },
+    Signature { name:"join_by", family:Family::Collection, params:&[p!("input",Array),p!("other",Array),p!("field",String)], returns:Kind::Array },
+    Signature { name:"left_join_by", family:Family::Collection, params:&[p!("input",Array),p!("other",Array),p!("field",String)], returns:Kind::Array },
     Signature { name:"zip", family:Family::Collection, params:&[p!("input",Array),p!("other",Array)], returns:Kind::Array },
     Signature { name:"concat", family:Family::Collection, params:&[p!("input",Array),p!("other",Array)], returns:Kind::Array },
     Signature { name:"slice", family:Family::Collection, params:&[p!("input",Array),p!("start",Int),p!("end",Int)], returns:Kind::Array },
@@ -135,10 +137,19 @@ pub const ALL: &[Signature] = &[
     Signature { name:"percentile", family:Family::Collection, params:&[p!("input",Array),p!("p",Number)], returns:Kind::Float },
 
     Signature { name:"sort_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
+    Signature { name:"index_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",String)], returns:Kind::Object },
     Signature { name:"group_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
     Signature { name:"unique_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
     Signature { name:"count_by", family:Family::Keyed, params:&[p!("input",Array),p!("key",Any)], returns:Kind::Array },
     Signature { name:"filter", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Array },
+    Signature { name:"find", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Any },
+    Signature { name:"find_index", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Int },
+    Signature { name:"some", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Bool },
+    Signature { name:"every", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Bool },
+    Signature { name:"partition", family:Family::Pipeline, params:&[p!("input",Array),p!("predicate",Bool)], returns:Kind::Array },
+    Signature { name:"reduce", family:Family::Pipeline, params:&[p!("input",Array),p!("expression",Any),p!("initial",Any)], returns:Kind::Any },
+    Signature { name:"scan", family:Family::Pipeline, params:&[p!("input",Array),p!("expression",Any),p!("initial",Any)], returns:Kind::Array },
+    Signature { name:"flat_map", family:Family::Pipeline, params:&[p!("input",Array),p!("expression",Array)], returns:Kind::Array },
     Signature { name:"map", family:Family::Pipeline, params:&[p!("input",Array),p!("expression",Any)], returns:Kind::Array },
 ];
 

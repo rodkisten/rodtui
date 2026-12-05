@@ -1,0 +1,22 @@
+version: 1
+type: table
+props:
+  headers: [Command, Meaning, Exit]
+  widths: ["12", "1fr", "8"]
+  column_spacing: 2
+  flex: start
+  highlight_symbol: "❯ "
+  highlight_spacing: always
+  selected_column: 1
+  row_highlight_bg: primary
+  column_highlight_fg: info
+  cell_highlight_fg: foreground
+  cell_highlight_bg: primary
+  rows:
+    - [checkout, Switch branches, "0"]
+    - [commit, Record changes, "0"]
+    - [verbsoe, Unknown option, "129"]
+  footer: ["", "rodlog diagnostic table", ""]
+layout:
+  width: 52
+  height: 8

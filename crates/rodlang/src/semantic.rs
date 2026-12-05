@@ -59,7 +59,7 @@ fn register<'a>(
     // Entry evita sobrescrever a primeira declaração quando há duplicata.
     // Referências de estado e chamadas têm sintaxes distintas; apenas funções
     // podem sombrear uma função nativa.
-    if kind == DeclarationKind::Function && (crate::scalar::arity(name).is_some() || crate::collection::keyed(name) || crate::collection::arity(name).is_some() || crate::codec::NAMES.contains(&name) || matches!(name, "jq" | "jq_all" | "filter" | "map")) {
+    if kind == DeclarationKind::Function && (crate::builtin::signature(name).is_some() || crate::codec::NAMES.contains(&name) || matches!(name, "jq" | "jq_all" | "filter" | "map")) {
         diagnostics.push(Diagnostic { code: "E0201".into(), severity: Severity::Error, message: format!("Reserved builtin {name}"), span, suggestion: None });
         return;
     }
@@ -100,10 +100,23 @@ fn resolve(expression: &Expression, symbols: &BTreeMap<&str, DeclarationKind>, l
         ExpressionKind::Index { target, index } => { resolve(target, symbols, locals, diagnostics); resolve(index, symbols, locals, diagnostics); }
         ExpressionKind::Member { target, .. } => resolve(target, symbols, locals, diagnostics),
         ExpressionKind::Call { name, arguments } => {
-            if crate::scalar::arity(name).is_none() && !crate::collection::keyed(name) && crate::collection::arity(name).is_none() && !matches!(name.as_str(), "jq" | "jq_all" | "filter" | "map") && !crate::codec::NAMES.contains(&name.as_str()) && symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
+            if crate::builtin::signature(name).is_none() && !matches!(name.as_str(), "jq" | "jq_all" | "filter" | "map") && !crate::codec::NAMES.contains(&name.as_str()) && symbols.get(name.as_str()) != Some(&DeclarationKind::Function) {
                 diagnostics.push(Diagnostic { code: "E0204".into(), severity: Severity::Error, message: format!("Unknown function {name}"), span: expression.span, suggestion: crate::diagnostic::suggest_function(name, &symbols.iter().filter_map(|(&n, kind)| (*kind == DeclarationKind::Function).then_some(n)).collect::<Vec<_>>()).map(|candidate| format!("Did you mean {candidate}?")) });
             }
-            for arg in arguments { resolve(arg, symbols, locals, diagnostics); }
+            for (index, arg) in arguments.iter().enumerate() {
+                if index == 1 && matches!(name.as_str(), "reduce" | "scan") {
+                    let mut scoped = symbols.clone();
+                    scoped.insert("acc", DeclarationKind::State);
+                    let scoped_locals = locals.map(|names| {
+                        let mut names = names.to_vec();
+                        names.push("acc");
+                        names
+                    });
+                    resolve(arg, &scoped, scoped_locals.as_deref(), diagnostics);
+                } else {
+                    resolve(arg, symbols, locals, diagnostics);
+                }
+            }
         }
         ExpressionKind::Binary { left, right, .. } => {
             resolve(left, symbols, locals, diagnostics);
@@ -160,6 +173,16 @@ mod tests {
         let diagnostic = diagnostics.iter().find(|item| item.code == "E0204").unwrap();
         assert_eq!(diagnostic.suggestion.as_deref(), Some("Did you mean upper?"));
         assert_eq!(diagnostic.span.slice(source), Some("uppper()"));
+    }
+
+    #[test]
+    fn accumulator_is_visible_only_in_callback() {
+        let source = "#derive good = reduce([1, 2], $acc + ., 0)\n#derive bad = $acc";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = Program::lower(&tree, source).unwrap();
+        let errors = analyze(&program);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, "E0202");
     }
 
     #[test]

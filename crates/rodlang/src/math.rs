@@ -110,7 +110,7 @@ pub fn scalar_call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
         ("sqrt", [value]) => {
             let value = as_f64(value)?;
             if value < 0.0 {
-                return Err(EvalError::InvalidOperands);
+                return Err(EvalError::InvalidCall("sqrt: input must be non-negative".into()));
             }
             finite(value.sqrt())
         }
@@ -127,7 +127,7 @@ pub fn scalar_call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
             let value = as_f64(value)?;
             let base = as_f64(base)?;
             if value <= 0.0 || base <= 0.0 || base == 1.0 {
-                return Err(EvalError::InvalidOperands);
+                return Err(EvalError::InvalidCall("log: input and base must be positive, and base must not equal 1".into()));
             }
             finite(value.log(base))
         }

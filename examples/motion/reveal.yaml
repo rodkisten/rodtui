@@ -1,0 +1,8 @@
+type: text
+props:
+  text: Hello RodMotion!
+animation:
+  effect: reveal
+  timing:
+    duration_ms: 1200
+    easing: cubic-out

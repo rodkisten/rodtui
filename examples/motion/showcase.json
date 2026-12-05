@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "root": {
+    "type": "column",
+    "gap": 1,
+    "children": [
+      {
+        "size": {
+          "fixed": 5
+        },
+        "node": {
+          "type": "panel",
+          "title": "RodMotion / TachyonFX",
+          "border": "rounded",
+          "padding": 1,
+          "style": {
+            "fg": "#CBA6F7",
+            "bg": "#181825",
+            "bold": true
+          },
+          "child": {
+            "type": "text",
+            "text": "NATIVE EFFECTS · 0.25.2",
+            "align": "center"
+          }
+        }
+      },
+      {
+        "size": {
+          "fill": 1
+        },
+        "node": {
+          "type": "row",
+          "gap": 1,
+          "children": [
+            {
+              "size": {
+                "percent": 35
+              },
+              "node": {
+                "type": "panel",
+                "title": "Motion",
+                "border": "double",
+                "padding": 1,
+                "style": {
+                  "fg": "#89B4FA"
+                },
+                "child": {
+                  "type": "text",
+                  "text": "1 Dissolve\n2 Fade\n3 Reveal\n4 Slide\n5 Parallel\n6 Sequence"
+                }
+              }
+            },
+            {
+              "size": {
+                "fill": 1
+              },
+              "node": {
+                "type": "column",
+                "gap": 1,
+                "children": [
+                  {
+                    "size": {
+                      "fixed": 5
+                    },
+                    "node": {
+                      "type": "panel",
+                      "title": "Backend",
+                      "border": "rounded",
+                      "padding": 1,
+                      "style": {
+                        "fg": "#A6E3A1"
+                      },
+                      "child": {
+                        "type": "text",
+                        "text": "✓ Ratatui",
+                        "align": "right"
+                      }
+                    }
+                  },
+                  {
+                    "size": {
+                      "fill": 1
+                    },
+                    "node": {
+                      "type": "panel",
+                      "title": "Render pipeline",
+                      "border": "thick",
+                      "style": {
+                        "fg": "#CDD6F4"
+                      },
+                      "child": {
+                        "type": "text",
+                        "text": "✓ Layout\n✓ Buffer\n✓ TachyonFX\n✓ Terminal",
+                        "style": {
+                          "fg": "#F9E2AF"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "divider"
+        }
+      },
+      {
+        "size": {
+          "fixed": 1
+        },
+        "node": {
+          "type": "text",
+          "text": "1-6 Effects · R Replay · Esc Exit",
+          "align": "center"
+        }
+      }
+    ],
+    "animation": {
+      "effect": "dissolve",
+      "timing": {
+        "duration_ms": 2200,
+        "easing": "linear"
+      }
+    }
+  }
+}

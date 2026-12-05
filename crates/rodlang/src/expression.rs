@@ -103,7 +103,7 @@ fn lower(node: Node<'_>, source: &str, depth: usize) -> Option<Expression> {
             index: Box::new(lower(node.child_by_field_name("index")?, source, depth + 1)?),
         },
         "record_expression" => ExpressionKind::RecordField(
-            node.child_by_field_name("member")?.utf8_text(source.as_bytes()).ok()?.to_owned()
+            node.child_by_field_name("member").and_then(|n| n.utf8_text(source.as_bytes()).ok()).unwrap_or("").to_owned()
         ),
         "member_expression" => ExpressionKind::Member {
             target: Box::new(lower(node.child_by_field_name("target")?, source, depth + 1)?),
@@ -172,6 +172,19 @@ mod tests {
         let program = crate::ast::Program::lower(&tree, source).unwrap();
         let values = crate::eval::evaluate_globals(&program).unwrap();
         assert_eq!(values["result"], crate::eval::Value::String("[2,4]".into()));
+    }
+
+    #[test]
+    fn negative_literals_and_subtraction() {
+        use crate::eval::Value;
+        let source = "#derive descending = range(5, -1, -2)\n#derive subtraction = 5-2\n#derive negative = 5--2\n#derive decimal = -2.5";
+        let tree = RodParser::new().unwrap().parse(source).unwrap();
+        let program = crate::ast::Program::lower(&tree, source).unwrap();
+        let values = crate::eval::evaluate_globals(&program).unwrap();
+        assert_eq!(values["descending"], Value::Array(vec![Value::Int(5), Value::Int(3), Value::Int(1)]));
+        assert_eq!(values["subtraction"], Value::Int(3));
+        assert_eq!(values["negative"], Value::Int(7));
+        assert_eq!(values["decimal"], Value::Float(-2.5));
     }
 
     #[test]

@@ -1,5 +1,15 @@
 # 🦀 rodtui
 
+RodMotion: [timing API and implementation status](docs/motion/README.md).
+
+## Current baseline · 2026-12-05
+
+PR [#4](https://github.com/rodkisten/rodtui/pull/4) is merged into main at [d834760](https://github.com/rodkisten/rodtui/commit/d83476057eb57accbdaab093b1e4242219af1923). The public Rust SDK, declarative IR, composition engine, native widget CLI, shared styles and responsive layout engine coexist with RodLang and legacy commands. The PR passed formatting, Clippy, Rust tests, PTY and release build. Orb verified 103 tests on the merged revision (job `73897409-0fce-4a2d-8a56-cf286a1357b3`, 17.239 s). The [main CI](https://github.com/rodkisten/rodtui/actions/runs/47554264223) was still running at the last recorded check. Full widget parity, stable releases and exhaustive interactive validation are not claimed.
+
+## RodLang CLI baseline
+
+The `rod` executable supports native pipelines, nested collection expressions, regex and math, `map`, `filter`, `flat_map`, `reduce`, `scan`, `group_by`, `sort_by` and `index_by`. Reducers use `$acc` and `.` rather than JavaScript arrow callbacks. Example: `echo '[1,2,3]' | rod 'reduce($acc + ., 0)'` returns `6`. Run `bash examples/rodlang/kitchen-sink.sh` after installing the current binary. Arrow callbacks and general lexical variables remain roadmap items; the shell kitchen sink is not included in the recorded 103-test count.
+
 **Build delightful terminal interfaces. Compose them from the command line.**
 
 > A standalone Rust CLI, SDK, and declarative runtime powered by [Ratatui](https://ratatui.rs/). Designed for shell pipelines, interactive workflows, dashboards, and reusable terminal components.
@@ -15,10 +25,7 @@
 (_____)
 ```
 
-> **Status: early alpha.** `choose`, `confirm`, `input`, registry/schema
-> introspection, declarative execution, and conditional multi-step flows are
-> implemented. Other commands shown below describe the intended public API;
-> no release binary has shipped yet.
+> **Status: early alpha.** The CLI, public SDK, declarative composition and RodLang are implemented; stable distribution remains unverified.
 
 ## Why rodtui?
 
@@ -26,7 +33,8 @@ Ratatui is an excellent Rust rendering toolkit. Gum is an excellent model for co
 
 **rodtui owns its CLI and UI engine.** The separate `xi` project is a consumer of rodtui's public Rust API; it must not reimplement rodtui widgets or parsing.
 
-## Planned experience
+## CLI examples
+
 
 ```sh
 rodtui choose Deploy Build Test
@@ -237,7 +245,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full technical specification: cra
 
 **Coverage is a goal, not a current claim.** Literal 1:1 parity with every imperative Ratatui Rust API is not possible through command flags alone; the goal is documented functional parity through CLI, schemas, and SDK extension points.
 
-## Proposed Rust stack
+## Rust stack and planned extensions
 
 - `ratatui` for rendering, `crossterm` as the default isolated backend, `TestBackend` for deterministic tests.
 - `clap` derive for stable structural commands; clap builder generated from a typed component registry for widget commands.
@@ -260,7 +268,7 @@ Every implementation block must include:
 
 **All newly written or modified Rust code must be educationally commented in English.** Explain non-obvious control flow, types, ownership, borrowing, lifetimes, traits, async behavior, terminal safety, and error handling. Prefer useful explanations over repeating the syntax. Add Rustdoc (`///`) to public APIs and module-level (`//!`) guides. Keep comments correct as code changes.
 
-### Planned local validation
+### Local validation
 
 ```sh
 cargo fmt --all -- --check
@@ -269,7 +277,7 @@ cargo test --workspace
 cargo build --release
 ```
 
-These commands become executable after the Cargo workspace is introduced in Phase 1.
+These commands are available in the current Rust project.
 
 ## Compatibility & accessibility
 
@@ -283,6 +291,8 @@ Never silently execute arbitrary shell commands from untrusted YAML/JSON. Action
 
 - [Architecture](ARCHITECTURE.md)
 - [Progress](docs/PROGRESS.md)
+- [Current roadmap](docs/ROADMAP.md)
+- [Ratatui parity inventory](docs/architecture/ratatui-parity.md)
 - [`choose` guide](docs/CHOOSE.md)
 - [Forms guide](docs/FORMS.md)
 - [Declarative runtime guide](docs/DECLARATIVE.md)
