@@ -1,0 +1,62 @@
+name: RodLang browser compatibility
+on:
+  workflow_call:
+  workflow_dispatch:
+concurrency:
+  group: docs-wasm-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 🦀 Install Rust target
+        run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/rodlang -> target
+            crates/rodlang-browser -> target
+          key: docs-wasm-v1
+          cache-on-failure: true
+      - name: 🌳 Cache Tree-sitter CLI
+        id: tree-sitter-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tree-sitter
+          key: tree-sitter-${{ runner.os }}-${{ runner.arch }}-0.25.10
+      - name: 🌳 Install Tree-sitter
+        if: steps.tree-sitter-cache.outputs.cache-hit != 'true'
+        run: cargo install tree-sitter-cli --version 0.25.10 --locked
+      - name: 🔧 Prepare WASI C compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang wasi-libc
+          echo 'CC_wasm32_unknown_unknown=clang' >> "$GITHUB_ENV"
+          echo 'CFLAGS_wasm32_unknown_unknown=--sysroot=/usr --target=wasm32-wasi' >> "$GITHUB_ENV"
+          libc_dir=$(dirname "$(dpkg -L wasi-libc | grep '/libc\.a$' | head -n 1)")
+          test -f "$libc_dir/libc.a"
+          echo "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS=-L native=$libc_dir -l static=c" >> "$GITHUB_ENV"
+      - name: 🔍 Check browser compatibility
+        run: cargo check --manifest-path crates/rodlang/Cargo.toml --target wasm32-unknown-unknown
+      - name: 🧪 Exercise browser adapter natively
+        run: cargo test --manifest-path crates/rodlang-browser/Cargo.toml
+      - name: 📦 Cache wasm-pack
+        id: wasm-pack-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-pack
+          key: wasm-pack-${{ runner.os }}-${{ runner.arch }}-0.13.1
+      - name: 📦 Install wasm-pack
+        if: steps.wasm-pack-cache.outputs.cache-hit != 'true'
+        run: cargo install wasm-pack --version 0.13.1 --locked
+      - name: 📦 Generate browser bindings
+        run: wasm-pack build crates/rodlang-browser --target web --out-dir ../../site/public/wasm
+      - name: 🔌 Prepare browser WASI imports
+        run: node site/scripts/prepare-wasi.mjs
+      - name: 🧪 Smoke test actual WebAssembly
+        run: node site/scripts/smoke-wasm.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rodlang-browser
+          path: site/public/wasm/

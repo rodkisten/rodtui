@@ -1,0 +1,11 @@
+---
+title: Rod pipelines
+---
+
+Pass structured input into a pipeline:
+
+```sh
+echo '"7"' | rod 'pad_start(5, "0")'
+```
+
+The input is implicitly passed to the first function.

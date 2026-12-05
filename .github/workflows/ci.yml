@@ -78,6 +78,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         if: steps.workspace.outputs.exists == 'true'
 
+      - name: 🌳 Install Tree-sitter CLI
+        if: steps.workspace.outputs.exists == 'true'
+        run: cargo install tree-sitter-cli --version 0.25.10 --locked
+
       - name: 🦀 Rust lint
         if: steps.workspace.outputs.exists == 'true'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings

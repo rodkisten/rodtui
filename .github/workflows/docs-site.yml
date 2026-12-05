@@ -1,0 +1,71 @@
+name: Rod documentation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'crates/rodlang/**'
+      - 'crates/rodlang-browser/**'
+      - '.github/workflows/docs-site.yml'
+      - '.github/workflows/docs-wasm-probe.yml'
+concurrency:
+  group: docs-site-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  wasm:
+    uses: ./.github/workflows/docs-wasm-probe.yml
+  validate:
+    needs: wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: site/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/rodlang -> target
+          key: docs-catalog-v1
+      - name: 🌳 Cache Tree-sitter CLI
+        id: tree-sitter-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tree-sitter
+          key: tree-sitter-${{ runner.os }}-${{ runner.arch }}-0.25.10
+      - name: 🌳 Install Tree-sitter CLI
+        if: steps.tree-sitter-cache.outputs.cache-hit != 'true'
+        run: cargo install tree-sitter-cli --version 0.25.10 --locked
+      - name: Generate reference
+        working-directory: site
+        run: node scripts/generate-docs.mjs
+      - name: Install dependencies
+        working-directory: site
+        run: pnpm install --no-frozen-lockfile
+      - name: 🎨 Verify formatting and report exact fixes
+        id: formatting
+        working-directory: site
+        continue-on-error: true
+        run: |
+          pnpm format
+          git diff --exit-code -- scripts src
+      - name: 📦 Download validated browser runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: rodlang-browser
+          path: site/public/wasm
+      - name: Build and generate routes
+        id: build
+        working-directory: site
+        run: pnpm build
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: site
+        run: pnpm typecheck
+      - name: 🎨 Enforce committed formatting
+        if: ${{ !cancelled() && steps.formatting.outcome == 'failure' }}
+        run: exit 1
