@@ -64,6 +64,9 @@ pub enum Effect {
     FadeIn,
     Dissolve,
     Reveal,
+    SlideIn,
+    Parallel,
+    Sequence,
 }
 
 /// An entrance effect and its deterministic timing.
@@ -88,7 +91,20 @@ pub fn native_effect(spec: AnimationSpec) -> tachyonfx::Effect {
     match spec.effect {
         Effect::FadeIn => fx::fade_from_fg(ratatui::style::Color::Black, timer),
         Effect::Dissolve => fx::coalesce(timer),
-        Effect::Reveal => fx::coalesce(timer),
+        Effect::Reveal => fx::sweep_in(tachyonfx::Motion::UpToDown, 4, 0, ratatui::style::Color::Black, timer),
+        Effect::SlideIn => fx::slide_in(tachyonfx::Motion::LeftToRight, 8, 0, ratatui::style::Color::Black, timer),
+        Effect::Parallel => fx::parallel(&[
+            fx::coalesce(timer),
+            fx::fade_from_fg(ratatui::style::Color::Black, timer),
+        ]),
+        Effect::Sequence => {
+            let first = EffectTimer::from_ms(spec.timing.duration_ms / 2, interpolation);
+            let second = EffectTimer::from_ms(spec.timing.duration_ms - spec.timing.duration_ms / 2, interpolation);
+            fx::sequence(&[
+                fx::coalesce(first),
+                fx::fade_from_fg(ratatui::style::Color::Black, second),
+            ])
+        }
     }
 }
 

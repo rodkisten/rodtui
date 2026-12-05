@@ -47,7 +47,7 @@
                 },
                 "child": {
                   "type": "text",
-                  "text": "› Dissolve\n  Native shader\n  2200 ms"
+                  "text": "1 Dissolve\n2 Fade\n3 Reveal\n4 Slide\n5 Parallel\n6 Sequence"
                 }
               }
             },
@@ -118,7 +118,7 @@
         },
         "node": {
           "type": "text",
-          "text": "R Replay · Esc Exit",
+          "text": "1-6 Effects · R Replay · Esc Exit",
           "align": "center"
         }
       }

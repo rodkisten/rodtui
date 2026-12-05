@@ -1007,12 +1007,15 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
                 }
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => return Ok(0),
-                    KeyCode::Char('r' | 'R' | '1' | '2' | '3') if selected_animation.is_some() && !reduced_motion => {
+                    KeyCode::Char('r' | 'R' | '1' | '2' | '3' | '4' | '5' | '6') if selected_animation.is_some() && !reduced_motion => {
                         if let Some(spec) = selected_animation.as_mut() {
                             spec.effect = match key.code {
                                 KeyCode::Char('1') => crate::motion::Effect::Dissolve,
                                 KeyCode::Char('2') => crate::motion::Effect::FadeIn,
                                 KeyCode::Char('3') => crate::motion::Effect::Reveal,
+                                KeyCode::Char('4') => crate::motion::Effect::SlideIn,
+                                KeyCode::Char('5') => crate::motion::Effect::Parallel,
+                                KeyCode::Char('6') => crate::motion::Effect::Sequence,
                                 _ => spec.effect,
                             };
                             previous_tick = std::time::Instant::now();
