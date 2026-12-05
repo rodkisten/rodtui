@@ -25,6 +25,7 @@ jaq-std = "3.0.4"
 jaq-json = "2.0.3"
 unicode-width = "0.2"
 time = "0.3"
+tachyonfx = { version = "=0.25.2", features = ["std-duration"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }

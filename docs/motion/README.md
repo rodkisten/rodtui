@@ -2,6 +2,10 @@
 
 P0 foundation: public Rust module `rodtui::motion`. Root-level reveal is implemented in the interactive renderer; other effects and dedicated CLI flags remain pending.
 
+## Backend dependency
+
+TachyonFX is pinned to 0.25.2 with default std/DSL features and std-duration. It shares ratatui-core 0.1.2 with Ratatui 0.30.2. Native effect execution and MSRV verification remain pending.
+
 ## Timing API
 
 `Timing { duration_ms: u32, easing: Easing }` accepts JSON and YAML through Serde. Default easing is `cubic-out`. Unknown fields and negative durations are rejected. `sample(elapsed: Duration, reduced_motion: bool)` returns normalized progress; `finished` reports completion. Zero duration and reduced motion resolve immediately. Curves: linear, cubic-in, cubic-out, cubic-in-out, sine-in-out. NaN progress resolves to zero; other inputs are clamped.
