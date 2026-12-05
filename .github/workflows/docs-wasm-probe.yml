@@ -18,6 +18,7 @@ jobs:
             crates/rodlang -> target
             crates/rodlang-browser -> target
           key: docs-wasm-v1
+          cache-on-failure: true
       - name: 🌳 Cache Tree-sitter CLI
         id: tree-sitter-cache
         uses: actions/cache@v4
