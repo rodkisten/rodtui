@@ -32,3 +32,5 @@ check 'radioactive structured pipeline' '[1,2,3,4,5,6,7,8,9,10]' 'map({
 check 'nested accumulator shadowing' '[[1,2],[3,4]]' 'reduce($acc + reduce(., $acc + ., 0), 0)' '10'
 check 'empty accumulator' '[]' 'reduce($acc + ., 42)' '42'
 check 'empty scan' '[]' 'scan($acc + ., 42)' '[]'
+
+check 'relational index' '[{"id":"a","price":2},{"id":"b","price":3}]' 'map({id: upper(.id), total: pow(.price, 2)}) |> index_by(.id)' '{"A":{"id":"A","total":4},"B":{"id":"B","total":9}}'
