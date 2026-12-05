@@ -74,9 +74,28 @@ pub struct AnimationSpec {
     pub timing: Timing,
 }
 
+/// Reveal a buffer from top to bottom, preserving complete rows and wide glyphs.
+pub fn reveal(buffer: &mut ratatui::buffer::Buffer, progress: f64) {
+    let area = *buffer.area();
+    let visible = (f64::from(area.height) * Easing::Linear.sample(progress)).floor() as u16;
+    for y in area.top().saturating_add(visible)..area.bottom() {
+        for x in area.left()..area.right() {
+            buffer[(x, y)].reset();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reveal_preserves_complete_rows() {
+        let mut buffer = ratatui::buffer::Buffer::with_lines(["abc", "def"]);
+        reveal(&mut buffer, 0.5);
+        assert_eq!(buffer[(0, 0)].symbol(), "a");
+        assert_eq!(buffer[(0, 1)].symbol(), " ");
+    }
 
     #[test]
     fn curves_have_exact_endpoints() {

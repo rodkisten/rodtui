@@ -957,6 +957,8 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
     let base_theme = doc.theme.unwrap_or_default();
     let mut rt = UiRuntimeState::from_document(doc);
     let mut page_scroll = 0u16;
+    let entrance_start = std::time::Instant::now();
+    let reduced_motion = std::env::var_os("RODTUI_REDUCED_MOTION").is_some();
 
     loop {
         let (current_w, current_term_h) = crossterm::terminal::size().unwrap_or((term_w, term_h));
@@ -978,11 +980,23 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
             }
         }
 
+        let elapsed = entrance_start.elapsed();
+        let entrance = doc.root.animation.filter(|spec| {
+            spec.effect == crate::motion::Effect::Reveal
+                && !spec.timing.finished(elapsed, reduced_motion)
+        });
         session.terminal.draw(|frame| {
             copy_page_viewport(&page, frame, page_scroll);
             render_page_scrollbar(frame, page_height, page_scroll, base_theme);
+            if let Some(spec) = entrance {
+                let progress = spec.timing.sample(elapsed, reduced_motion);
+                crate::motion::reveal(frame.buffer_mut(), progress);
+            }
         })?;
 
+        if entrance.is_some() && !event::poll(std::time::Duration::from_millis(33))? {
+            continue;
+        }
         match event::read()? {
             Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
                 if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {

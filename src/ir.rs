@@ -743,6 +743,8 @@ pub struct ComponentSpec {
     #[serde(rename = "type", alias = "component")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation: Option<crate::motion::AnimationSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
@@ -768,6 +770,7 @@ impl ComponentSpec {
         Self {
             version: IR_VERSION,
             kind: kind.into(),
+            animation: None,
             id: None,
             key: None,
             props: Map::new(),

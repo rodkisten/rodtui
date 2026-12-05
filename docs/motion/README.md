@@ -1,6 +1,6 @@
 # RodMotion
 
-P0 foundation: public Rust module `rodtui::motion`. No terminal effects or CLI flags are implemented yet.
+P0 foundation: public Rust module `rodtui::motion`. Root-level reveal is implemented in the interactive renderer; other effects and dedicated CLI flags remain pending.
 
 ## Timing API
 
@@ -17,7 +17,7 @@ Run `cargo test --locked motion::tests`. TachyonFX compatibility, renderer integ
 
 ## Animation specification
 
-The standalone SDK type `AnimationSpec` contains `effect: Effect` and `timing: Timing`. Supported identifiers are `fade-in`, `dissolve`, and `reveal`. These identifiers are a serialization contract only; visual execution is not implemented yet. Unknown effects and fields are rejected.
+The standalone SDK type `AnimationSpec` contains `effect: Effect` and `timing: Timing`. Supported identifiers are `fade-in`, `dissolve`, and `reveal`. Only reveal currently executes visually, on the root component. Fade-in and dissolve are reserved identifiers. Unknown effects and fields are rejected.
 
 ```yaml
 effect: fade-in
