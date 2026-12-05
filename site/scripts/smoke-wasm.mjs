@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import init, { run } from '../public/wasm/rodlang_browser.js'
 
-await init({ module_or_path: await readFile(new URL('../public/wasm/rodlang_browser_bg.wasm', import.meta.url)) })
+await init({
+  module_or_path: await readFile(
+    new URL('../public/wasm/rodlang_browser_bg.wasm', import.meta.url),
+  ),
+})
 
 const pipeline = JSON.parse(run('pad_start(5, "0")', 'rod', '"7"'))
 assert.equal(pipeline.ok, true, JSON.stringify(pipeline))
