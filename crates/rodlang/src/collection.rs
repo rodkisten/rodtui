@@ -43,6 +43,14 @@ pub fn organize(name: &str, items: Vec<(Value, Value)>) -> Result<Value, EvalErr
             let mut seen = BTreeSet::new();
             Ok(Value::Array(pairs.into_iter().filter_map(|(k, v)| seen.insert(k).then_some(v)).collect()))
         }
+        "index_by" => {
+            let mut index = BTreeMap::new();
+            for (k, v) in pairs {
+                let Key::String(k) = k else { return Err(EvalError::InvalidCall("index_by requires string keys".into())); };
+                if index.insert(k, v).is_some() { return Err(EvalError::InvalidCall("index_by: duplicate key".into())); }
+            }
+            Ok(Value::Object(index))
+        }
         "group_by" | "count_by" => {
             let mut groups = BTreeMap::<Key, Vec<Value>>::new();
             for (k, v) in pairs { groups.entry(k).or_default().push(v); }
