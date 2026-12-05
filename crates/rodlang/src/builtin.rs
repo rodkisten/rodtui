@@ -124,6 +124,8 @@ pub const ALL: &[Signature] = &[
     Signature { name:"skip", family:Family::Collection, params:&[p!("input",Array),p!("count",Int)], returns:Kind::Array },
     Signature { name:"at", family:Family::Collection, params:&[p!("input",Array),p!("index",Int)], returns:Kind::Any },
     Signature { name:"chunk", family:Family::Collection, params:&[p!("input",Array),p!("size",Int)], returns:Kind::Array },
+    Signature { name:"join_by", family:Family::Collection, params:&[p!("input",Array),p!("other",Array),p!("field",String)], returns:Kind::Array },
+    Signature { name:"left_join_by", family:Family::Collection, params:&[p!("input",Array),p!("other",Array),p!("field",String)], returns:Kind::Array },
     Signature { name:"zip", family:Family::Collection, params:&[p!("input",Array),p!("other",Array)], returns:Kind::Array },
     Signature { name:"concat", family:Family::Collection, params:&[p!("input",Array),p!("other",Array)], returns:Kind::Array },
     Signature { name:"slice", family:Family::Collection, params:&[p!("input",Array),p!("start",Int),p!("end",Int)], returns:Kind::Array },
