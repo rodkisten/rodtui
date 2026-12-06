@@ -24,7 +24,7 @@
     "tailwindcss": "^4.0.0"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "latest",
+    "@cloudflare/vite-plugin": "2.0.0-rc.9",
     "@stylistic/eslint-plugin": "^5.0.0",
     "@tailwindcss/vite": "^4.0.0",
     "@types/react": "^19.0.0",
