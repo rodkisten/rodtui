@@ -25,6 +25,7 @@ on:
         default: fix
 
 permissions:
+  packages: read
   contents: read
   pull-requests: write
   issues: write
