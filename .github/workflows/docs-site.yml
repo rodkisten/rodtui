@@ -45,7 +45,7 @@ jobs:
         run: node scripts/generate-docs.mjs
       - name: Install dependencies
         working-directory: site
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: 🎨 Verify formatting and report exact fixes
         id: formatting
         working-directory: site
