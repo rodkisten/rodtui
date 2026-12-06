@@ -990,7 +990,7 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
             render_page_scrollbar(frame, page_height, page_scroll, base_theme);
             if let Some(effect) = native_effect.as_mut() {
                 let area = frame.area();
-                effect.process(delta.into(), frame.buffer_mut(), area);
+                effect.process(delta, frame.buffer_mut(), area);
             }
         })?;
         if native_effect.as_ref().is_some_and(|effect| !effect.running()) {
