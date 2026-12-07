@@ -485,14 +485,16 @@ pub mod log_view {
                     let value = percent.strip_suffix('%')?.parse::<u16>().ok()?;
                     Some((name, value))
                 }).collect();
-                if !parts.is_empty() && parts.iter().map(|(_, v)| u32::from(*v)).sum::<u32>() == 100 {
+                let total = parts.iter().map(|(_, v)| u32::from(*v)).sum::<u32>();
+                // Rounded percentages may not add up to exactly 100.
+                if !parts.is_empty() && total > 0 && total.abs_diff(100) <= parts.len() as u32 {
                     let available = width.saturating_sub(4).min(60);
                     let mut spans = vec![Span::raw("  ")];
                     let mut cumulative = 0u32;
                     let mut previous = 0u32;
                     for (index, (_, value)) in parts.iter().enumerate() {
                         cumulative += u32::from(*value);
-                        let end = cumulative * u32::from(available) / 100;
+                        let end = cumulative * u32::from(available) / total;
                         spans.push(Span::styled("━".repeat((end - previous) as usize), Style::default().fg(colors[index % colors.len()])));
                         previous = end;
                     }
