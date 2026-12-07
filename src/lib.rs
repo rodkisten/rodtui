@@ -477,6 +477,11 @@ pub mod log_view {
 
     /// Render measured tool summary rows.
     pub fn test_summary(tool: &str, rows: &[(String, String)], width: u16) -> Vec<Line<'static>> {
+        test_summary_animated(tool, rows, width, 1.0)
+    }
+
+    /// Reveal the measured bar without changing its final proportions or layout.
+    pub fn test_summary_animated(tool: &str, rows: &[(String, String)], width: u16, progress: f64) -> Vec<Line<'static>> {
         let mut lines = vec![centered_label(width, &tool.to_uppercase(), Color::LightCyan)];
         for (label, value) in rows {
             let color = if value.contains("failed") && !value.starts_with("0 failed") {
@@ -504,10 +509,13 @@ pub mod log_view {
                     let mut spans = vec![Span::raw("  ")];
                     let mut cumulative = 0u32;
                     let mut previous = 0u32;
+                    let revealed = (f64::from(available) * progress.clamp(0.0, 1.0)).round() as u32;
                     for (name, value) in &parts {
                         cumulative += u32::from(*value);
                         let end = cumulative * u32::from(available) / total;
-                        spans.push(Span::styled("━".repeat((end - previous) as usize), Style::default().fg(timing_color(name))));
+                        let filled = end.min(revealed).saturating_sub(previous.min(revealed));
+                        spans.push(Span::styled("━".repeat(filled as usize), Style::default().fg(timing_color(name))));
+                        spans.push(Span::styled("─".repeat((end - previous - filled) as usize), Style::default().fg(Color::DarkGray)));
                         previous = end;
                     }
                     lines.push(Line::from(spans));
