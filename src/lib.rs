@@ -463,6 +463,19 @@ pub mod log_view {
         Line::from(spans)
     }
     /// Render a tool summary from observed label/value pairs, without inventing counts.
+    pub fn timing_color(category: &str) -> Color {
+        match category.trim().to_ascii_lowercase().as_str() {
+            "import" => Color::LightMagenta,
+            "transform" => Color::LightBlue,
+            "tests" | "test" => Color::LightGreen,
+            "worker" | "workers" => Color::Gray,
+            "setup" => Color::LightCyan,
+            "environment" => Color::LightYellow,
+            _ => Color::White,
+        }
+    }
+
+    /// Render measured tool summary rows.
     pub fn test_summary(tool: &str, rows: &[(String, String)], width: u16) -> Vec<Line<'static>> {
         let mut lines = vec![centered_label(width, &tool.to_uppercase(), Color::LightCyan)];
         for (label, value) in rows {
@@ -479,7 +492,6 @@ pub mod log_view {
         // Display measured proportions only when the tool reports them.
         if let Some((_, duration)) = rows.iter().find(|(label, _)| label == "Duration") {
             if let Some((_, breakdown)) = duration.split_once('(') {
-                let colors = [Color::LightMagenta, Color::LightBlue, Color::LightGreen, Color::Gray];
                 let parts: Vec<_> = breakdown.trim_end_matches(')').split(',').filter_map(|part| {
                     let (name, percent) = part.trim().rsplit_once(' ')?;
                     let value = percent.strip_suffix('%')?.parse::<u16>().ok()?;
@@ -492,15 +504,15 @@ pub mod log_view {
                     let mut spans = vec![Span::raw("  ")];
                     let mut cumulative = 0u32;
                     let mut previous = 0u32;
-                    for (index, (_, value)) in parts.iter().enumerate() {
+                    for (name, value) in &parts {
                         cumulative += u32::from(*value);
                         let end = cumulative * u32::from(available) / total;
-                        spans.push(Span::styled("━".repeat((end - previous) as usize), Style::default().fg(colors[index % colors.len()])));
+                        spans.push(Span::styled("━".repeat((end - previous) as usize), Style::default().fg(timing_color(name))));
                         previous = end;
                     }
                     lines.push(Line::from(spans));
-                    for (index, (name, value)) in parts.iter().enumerate() {
-                        lines.push(Line::from(vec![Span::styled("  ■ ", Style::default().fg(colors[index % colors.len()])), Span::raw(format!("{name} {value}%"))]));
+                    for (name, value) in &parts {
+                        lines.push(Line::from(vec![Span::styled("  ■ ", Style::default().fg(timing_color(name))), Span::raw(format!("{name} {value}%"))]));
                     }
                 }
             }
