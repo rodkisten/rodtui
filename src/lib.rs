@@ -360,3 +360,35 @@ pub fn write_stdout(bytes: &[u8]) -> io::Result<()> {
         Err(error) => Err(error),
     }
 }
+
+/// Reusable primitives for streaming log viewers.
+pub mod log_view {
+    use ratatui::{style::{Color, Style}, text::{Line, Span}};
+    /// Match literal text without changing UTF-8 byte boundaries.
+    pub fn matches(text: &str, query: &str) -> bool {
+        query.is_empty() || text.to_ascii_lowercase().contains(&query.to_ascii_lowercase())
+    }
+    /// Preserve existing semantic styles outside matching spans.
+    pub fn highlight(line: Line<'_>, query: &str) -> Line<'static> {
+        let mut spans = Vec::new();
+        let needle = query.to_ascii_lowercase();
+        for span in line.spans {
+            let text = span.content.into_owned();
+            let lower = text.to_ascii_lowercase();
+            let mut start = 0;
+            if !needle.is_empty() {
+                for (index, _) in lower.match_indices(&needle) {
+                    spans.push(Span::styled(text[start..index].to_owned(), span.style));
+                    spans.push(Span::styled(text[index..index+needle.len()].to_owned(), span.style.fg(Color::Rgb(18,18,22)).bg(Color::Rgb(250,204,100))));
+                    start = index + needle.len();
+                }
+            }
+            spans.push(Span::styled(text[start..].to_owned(), span.style));
+        }
+        Line::from(spans).style(line.style)
+    }
+    /// A dotted separator sized to the viewport, not the terminal's outer border.
+    pub fn separator(width: u16) -> Line<'static> {
+        Line::styled("┄".repeat(width as usize), Style::default().fg(Color::DarkGray))
+    }
+}
