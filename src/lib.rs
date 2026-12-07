@@ -462,6 +462,22 @@ pub mod log_view {
         spans.push(Span::styled(rest.to_owned(), style));
         Line::from(spans)
     }
+    /// Render a tool summary from observed label/value pairs, without inventing counts.
+    pub fn test_summary(tool: &str, rows: &[(String, String)], width: u16) -> Vec<Line<'static>> {
+        let mut lines = vec![centered_label(width, &tool.to_uppercase(), Color::LightCyan)];
+        for (label, value) in rows {
+            let color = if value.contains("failed") && !value.starts_with("0 failed") {
+                Color::LightRed
+            } else if value.contains("passed") || value.contains("successful") {
+                Color::LightGreen
+            } else { Color::Reset };
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {label}: "), Style::default().fg(Color::Gray)),
+                Span::styled(value.clone(), Style::default().fg(color)),
+            ]));
+        }
+        lines
+    }
     /// A dotted separator sized to the viewport, not the terminal's outer border.
     pub fn separator(width: u16) -> Line<'static> {
         Line::styled("┄".repeat(width as usize), Style::default().fg(Color::DarkGray))
