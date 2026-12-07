@@ -409,7 +409,7 @@ pub mod log_view {
         for line in lines {
             if row > offset { break; }
             if line.spans.iter().any(|span| span.content.contains("")) {
-                header = Some(line.clone().into_owned());
+                header = Some(Line::from(line.spans.iter().map(|span| Span::styled(span.content.to_string(), span.style)).collect::<Vec<_>>()).style(line.style));
             }
             row += Paragraph::new(line.clone()).wrap(Wrap { trim: false }).line_count(width.max(1));
         }
