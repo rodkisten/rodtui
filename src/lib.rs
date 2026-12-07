@@ -415,6 +415,53 @@ pub mod log_view {
         }
         header
     }
+    /// Decode SGR colors, including legacy streams that lost their ESC byte.
+    pub fn ansi_line(text: &str, base: Style) -> Line<'static> {
+        let mut spans = Vec::new();
+        let mut style = base;
+        let mut rest = text;
+        while let Some(i) = rest.find('[') {
+            let tail = &rest[i+1..];
+            let n = tail.bytes().take_while(|b| b.is_ascii_digit() || *b == b';').count();
+            if tail.as_bytes().get(n) != Some(&b'm') {
+                let end = i+1;
+                spans.push(Span::styled(rest[..end].to_owned(), style));
+                rest = &rest[end..];
+                continue;
+            }
+            let prefix = rest[..i].trim_end_matches('\u{1b}');
+            spans.push(Span::styled(prefix.to_owned(), style));
+            let codes: Vec<u8> = tail[..n].split(';').map(|v| v.parse().unwrap_or(0)).collect();
+            let mut j = 0;
+            while j < codes.len() {
+                match codes[j] {
+                    0 => style = base,
+                    1 => style = style.add_modifier(ratatui::style::Modifier::BOLD),
+                    22 => style = style.remove_modifier(ratatui::style::Modifier::BOLD),
+                    30..=37 => style = style.fg(Color::Indexed(codes[j]-30)),
+                    90..=97 => style = style.fg(Color::Indexed(codes[j]-90+8)),
+                    39 => style = style.fg(base.fg.unwrap_or(Color::Reset)),
+                    38 | 48 if codes.get(j+1) == Some(&5) && j+2 < codes.len() => {
+                        let color = Color::Indexed(codes[j+2]);
+                        style = if codes[j] == 38 { style.fg(color) } else { style.bg(color) };
+                        j += 2;
+                    }
+                    38 | 48 if codes.get(j+1) == Some(&2) && j+4 < codes.len() => {
+                        let color = Color::Rgb(codes[j+2],codes[j+3],codes[j+4]);
+                        style = if codes[j] == 38 { style.fg(color) } else { style.bg(color) };
+                        j += 4;
+                    }
+                    40..=47 => style = style.bg(Color::Indexed(codes[j]-40)),
+                    49 => style = style.bg(base.bg.unwrap_or(Color::Reset)),
+                    _ => {}
+                }
+                j += 1;
+            }
+            rest = &tail[n+1..];
+        }
+        spans.push(Span::styled(rest.to_owned(), style));
+        Line::from(spans)
+    }
     /// A dotted separator sized to the viewport, not the terminal's outer border.
     pub fn separator(width: u16) -> Line<'static> {
         Line::styled("┄".repeat(width as usize), Style::default().fg(Color::DarkGray))
