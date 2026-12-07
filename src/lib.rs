@@ -519,6 +519,41 @@ pub mod log_view {
                 Span::styled(value.clone(), Style::default().fg(color)),
             ]));
         }
+        // Parse explicit outcome counts; never infer missing outcomes.
+        if let Some((_, value)) = rows.iter().find(|(label, _)| label == "Tests") {
+            if let Some((counts, total)) = value.rsplit_once(" (") {
+                if let Some(total) = total.strip_suffix(')').and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0) {
+                    let mut outcomes = [0u64; 3];
+                    let mut valid = true;
+                    for part in counts.split('|') {
+                        let mut words = part.split_whitespace();
+                        match (words.next().and_then(|v| v.parse::<u64>().ok()), words.next(), words.next()) {
+                            (Some(n), Some("passed"), None) => outcomes[0] = n,
+                            (Some(n), Some("failed"), None) => outcomes[1] = n,
+                            (Some(n), Some("skipped"), None) => outcomes[2] = n,
+                            _ => valid = false,
+                        }
+                    }
+                    if valid && outcomes.iter().sum::<u64>() == total {
+                        let size = width.saturating_sub(4).min(60) as u64;
+                        let reveal = (size as f64 * progress.clamp(0.0, 1.0)).round() as u64;
+                        let mut spans = vec![Span::raw("  ")];
+                        let mut cumulative = 0;
+                        let mut previous = 0;
+                        for (n, color) in outcomes.into_iter().zip([Color::LightGreen, Color::LightRed, Color::Gray]) {
+                            cumulative += n;
+                            let end = ((cumulative as u128 * size as u128) / total as u128) as u64;
+                            let filled = end.min(reveal).saturating_sub(previous.min(reveal));
+                            spans.push(Span::styled("━".repeat(filled as usize), Style::default().fg(color)));
+                            spans.push(Span::styled("─".repeat((end - previous - filled) as usize), Style::default().fg(Color::DarkGray)));
+                            previous = end;
+                        }
+                        lines.push(Line::from(spans));
+                        lines.push(Line::from(format!("  {:.0}% passed · {} failed · {} skipped", outcomes[0] as f64 * 100.0 / total as f64, outcomes[1], outcomes[2])));
+                    }
+                }
+            }
+        }
         // Display measured proportions only when the tool reports them.
         if let Some((_, duration)) = rows.iter().find(|(label, _)| label == "Duration") {
             if let Some((_, breakdown)) = duration.split_once('(') {
@@ -552,6 +587,20 @@ pub mod log_view {
         }
         lines
     }
+    /// A time-based spinner that respects reduced motion.
+    pub fn activity_spinner(elapsed: std::time::Duration, reduced: bool) -> &'static str {
+        const FRAMES: [&str; 10] = ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"];
+        if reduced { "●" } else { FRAMES[((elapsed.as_millis() / 100) % 10) as usize] }
+    }
+
+    /// Case-insensitive subsequence matching for compact selectors.
+    pub fn fuzzy_matches(value: &str, query: &str) -> bool {
+        let value = value.to_lowercase();
+        let query = query.to_lowercase();
+        let mut chars = value.chars();
+        query.chars().all(|wanted| chars.any(|c| c == wanted))
+    }
+
     /// A dotted separator sized to the viewport, not the terminal's outer border.
     pub fn separator(width: u16) -> Line<'static> {
         Line::styled("┄".repeat(width as usize), Style::default().fg(Color::DarkGray))
