@@ -401,6 +401,20 @@ pub mod log_view {
             Span::styled("┄".repeat(remaining - remaining / 2), rule),
         ])
     }
+    /// Find the active group at the wrapped viewport offset.
+    pub fn sticky_header(lines: &[Line<'_>], width: u16, offset: usize) -> Option<Line<'static>> {
+        use ratatui::widgets::{Paragraph, Wrap};
+        let mut row = 0usize;
+        let mut header = None;
+        for line in lines {
+            if row > offset { break; }
+            if line.spans.iter().any(|span| span.content.contains("")) {
+                header = Some(line.clone().into_owned());
+            }
+            row += Paragraph::new(line.clone()).wrap(Wrap { trim: false }).line_count(width.max(1));
+        }
+        header
+    }
     /// A dotted separator sized to the viewport, not the terminal's outer border.
     pub fn separator(width: u16) -> Line<'static> {
         Line::styled("┄".repeat(width as usize), Style::default().fg(Color::DarkGray))
