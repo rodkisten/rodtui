@@ -476,6 +476,33 @@ pub mod log_view {
                 Span::styled(value.clone(), Style::default().fg(color)),
             ]));
         }
+        // Display measured proportions only when the tool reports them.
+        if let Some((_, duration)) = rows.iter().find(|(label, _)| label == "Duration") {
+            if let Some((_, breakdown)) = duration.split_once('(') {
+                let colors = [Color::LightMagenta, Color::LightBlue, Color::LightGreen, Color::Gray];
+                let parts: Vec<_> = breakdown.trim_end_matches(')').split(',').filter_map(|part| {
+                    let (name, percent) = part.trim().rsplit_once(' ')?;
+                    let value = percent.strip_suffix('%')?.parse::<u16>().ok()?;
+                    Some((name, value))
+                }).collect();
+                if !parts.is_empty() && parts.iter().map(|(_, v)| u32::from(*v)).sum::<u32>() == 100 {
+                    let available = width.saturating_sub(4).min(60);
+                    let mut spans = vec![Span::raw("  ")];
+                    let mut cumulative = 0u32;
+                    let mut previous = 0u32;
+                    for (index, (_, value)) in parts.iter().enumerate() {
+                        cumulative += u32::from(*value);
+                        let end = cumulative * u32::from(available) / 100;
+                        spans.push(Span::styled("━".repeat((end - previous) as usize), Style::default().fg(colors[index % colors.len()])));
+                        previous = end;
+                    }
+                    lines.push(Line::from(spans));
+                    for (index, (name, value)) in parts.iter().enumerate() {
+                        lines.push(Line::from(vec![Span::styled("  ■ ", Style::default().fg(colors[index % colors.len()])), Span::raw(format!("{name} {value}%"))]));
+                    }
+                }
+            }
+        }
         lines
     }
     /// A dotted separator sized to the viewport, not the terminal's outer border.
