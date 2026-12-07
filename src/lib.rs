@@ -483,7 +483,32 @@ pub mod log_view {
     /// Reveal the measured bar without changing its final proportions or layout.
     pub fn test_summary_animated(tool: &str, rows: &[(String, String)], width: u16, progress: f64) -> Vec<Line<'static>> {
         let mut lines = vec![centered_label(width, &tool.to_uppercase(), Color::LightCyan)];
+        // Only compact summaries with unambiguous, fully reported success counts.
+        let passed = |label: &str| -> Option<u64> {
+            let value = &rows.iter().find(|(key, _)| key == label)?.1;
+            let (count, total) = value.split_once(" passed (")?;
+            let count = count.parse::<u64>().ok()?;
+            (total.strip_suffix(')')?.parse::<u64>().ok()? == count).then_some(count)
+        };
+        let duration = rows.iter().find(|(key, _)| key == "Duration")
+            .map(|(_, value)| value.split_whitespace().next().unwrap_or(""));
+        let metrics = passed("Tests").zip(passed("Test Files")).zip(duration);
+        let compact = if let Some(((tests, files), duration)) = metrics {
+            let values = [format!("{tests} passed"), format!("{files} files"), duration.to_owned()];
+            let needed = values.iter().map(|value| value.len()).sum::<usize>() + 8;
+            if tool.eq_ignore_ascii_case("vitest") && needed <= usize::from(width) {
+                lines.push(Line::from(vec![
+                    Span::styled(format!("  {}", values[0]), Style::default().fg(Color::LightGreen).add_modifier(ratatui::style::Modifier::BOLD)),
+                    Span::styled(" · ", Style::default().fg(Color::Gray)),
+                    Span::raw(values[1].clone()),
+                    Span::styled(" · ", Style::default().fg(Color::Gray)),
+                    Span::raw(values[2].clone()),
+                ]));
+                true
+            } else { false }
+        } else { false };
         for (label, value) in rows {
+            if compact && matches!(label.as_str(), "Tests" | "Test Files") { continue; }
             let color = if value.contains("failed") && !value.starts_with("0 failed") {
                 Color::LightRed
             } else if value.contains("passed") || value.contains("successful") {
