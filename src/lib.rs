@@ -387,6 +387,20 @@ pub mod log_view {
         }
         Line::from(spans).style(line.style)
     }
+    /// Center an ASCII label between dotted rules, with rounded Unicode end caps.
+    pub fn centered_label(width: u16, label: &str, color: Color) -> Line<'static> {
+        let label: String = label.chars().take(width.saturating_sub(4) as usize).collect();
+        let remaining = (width as usize).saturating_sub(label.chars().count() + 4);
+        let rule = Style::default().fg(Color::DarkGray);
+        let fill = Style::default().fg(Color::Rgb(18,18,22)).bg(color);
+        Line::from(vec![
+            Span::styled("┄".repeat(remaining / 2), rule),
+            Span::styled("", Style::default().fg(color)),
+            Span::styled(format!(" {label} "), fill),
+            Span::styled("", Style::default().fg(color)),
+            Span::styled("┄".repeat(remaining - remaining / 2), rule),
+        ])
+    }
     /// A dotted separator sized to the viewport, not the terminal's outer border.
     pub fn separator(width: u16) -> Line<'static> {
         Line::styled("┄".repeat(width as usize), Style::default().fg(Color::DarkGray))
