@@ -959,7 +959,9 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
     let mut page_scroll = 0u16;
     let mut selected_animation = doc.root.animation;
     let reduced_motion = std::env::var_os("RODTUI_REDUCED_MOTION").is_some();
-    let mut native_effect = selected_animation.filter(|s| !reduced_motion && s.timing.duration_ms > 0).map(crate::motion::native_effect);
+    let mut native_effect = selected_animation
+        .filter(|s| !reduced_motion && s.timing.duration_ms > 0)
+        .map(crate::motion::native_effect);
     let mut previous_tick = std::time::Instant::now();
 
     loop {
@@ -993,7 +995,10 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
                 effect.process(delta, frame.buffer_mut(), area);
             }
         })?;
-        if native_effect.as_ref().is_some_and(|effect| !effect.running()) {
+        if native_effect
+            .as_ref()
+            .is_some_and(|effect| !effect.running())
+        {
             native_effect = None;
             continue;
         }
@@ -1007,7 +1012,9 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
                 }
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => return Ok(0),
-                    KeyCode::Char('r' | 'R' | '1' | '2' | '3' | '4' | '5' | '6') if selected_animation.is_some() && !reduced_motion => {
+                    KeyCode::Char('r' | 'R' | '1' | '2' | '3' | '4' | '5' | '6')
+                        if selected_animation.is_some() && !reduced_motion =>
+                    {
                         if let Some(spec) = selected_animation.as_mut() {
                             spec.effect = match key.code {
                                 KeyCode::Char('1') => crate::motion::Effect::Dissolve,
@@ -1019,7 +1026,8 @@ pub fn run_interactive(doc: &AppDocument, viewport: ViewportMode) -> io::Result<
                                 _ => spec.effect,
                             };
                             previous_tick = std::time::Instant::now();
-                            native_effect = (spec.timing.duration_ms > 0).then(|| crate::motion::native_effect(*spec));
+                            native_effect = (spec.timing.duration_ms > 0)
+                                .then(|| crate::motion::native_effect(*spec));
                         }
                     }
                     KeyCode::Tab => rt.cycle_focus(key.modifiers.contains(KeyModifiers::SHIFT)),

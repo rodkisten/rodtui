@@ -8,5 +8,8 @@ fn main() {
             "returns": signature.returns.label()
         })
     }).collect();
-    println!("{}", serde_json::to_string_pretty(&catalog).expect("serializable catalog"));
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&catalog).expect("serializable catalog")
+    );
 }

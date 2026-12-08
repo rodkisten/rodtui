@@ -36,12 +36,7 @@ impl RodParser {
     /// Recebe uma árvore antiga por referência mutável para ajustar seus
     /// offsets antes de reutilizá-la. O chamador fornece o texto atualizado
     /// e uma edição cujos offsets e posições correspondem ao texto antigo.
-    pub fn reparse(
-        &mut self,
-        source: &str,
-        previous: &mut Tree,
-        edit: &InputEdit,
-    ) -> Option<Tree> {
+    pub fn reparse(&mut self, source: &str, previous: &mut Tree, edit: &InputEdit) -> Option<Tree> {
         previous.edit(edit);
         self.parser.parse(source, Some(previous))
     }
@@ -54,17 +49,30 @@ mod tests {
 
     #[test]
     fn parses_record_fields_in_layout_properties() {
-        for expression in [".", ".name", ".user.name", ".items[0].name", "round(sqrt(81))", "81 |> sqrt() |> round()"] {
+        for expression in [
+            ".",
+            ".name",
+            ".user.name",
+            ".items[0].name",
+            "round(sqrt(81))",
+            "81 |> sqrt() |> round()",
+        ] {
             let source = format!("#layout Demo {{ text value = {expression} }}\n#main Demo");
             let tree = RodParser::new().unwrap().parse(&source).unwrap();
-            assert!(!tree.root_node().has_error(), "{expression}: {}", tree.root_node().to_sexp());
+            assert!(
+                !tree.root_node().has_error(),
+                "{expression}: {}",
+                tree.root_node().to_sexp()
+            );
         }
     }
 
     #[test]
     fn parses_layout() {
         let mut parser = RodParser::new().unwrap();
-        let tree = parser.parse("#layout Demo { text \"Hi\" }\n#main Demo").unwrap();
+        let tree = parser
+            .parse("#layout Demo { text \"Hi\" }\n#main Demo")
+            .unwrap();
         assert!(!tree.root_node().has_error());
     }
 
@@ -80,7 +88,9 @@ mod tests {
             old_end_position: Point::new(0, 17),
             new_end_position: Point::new(0, 18),
         };
-        let updated = parser.reparse("#derive count = 42", &mut tree, &edit).unwrap();
+        let updated = parser
+            .reparse("#derive count = 42", &mut tree, &edit)
+            .unwrap();
         assert!(!updated.root_node().has_error());
         assert_eq!(updated.root_node().end_byte(), 18);
     }

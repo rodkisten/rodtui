@@ -36,14 +36,18 @@ pub fn suggest<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a str> {
         .map(|(_, candidate)| candidate)
 }
 
-
 /// Sugere funções nativas e funções declaradas pelo usuário.
 pub fn suggest_function(name: &str, user: &[&str]) -> Option<String> {
     let mut candidates: Vec<String> = crate::builtin::names().map(str::to_owned).collect();
-    candidates.extend(crate::codec::NAMES.iter().map(|candidate| (*candidate).to_owned()));
+    candidates.extend(
+        crate::codec::NAMES
+            .iter()
+            .map(|candidate| (*candidate).to_owned()),
+    );
     candidates.extend(["jq", "jq_all"].into_iter().map(str::to_owned));
     candidates.extend(user.iter().map(|candidate| (*candidate).to_owned()));
-    candidates.into_iter()
+    candidates
+        .into_iter()
         .map(|candidate| (strsim::damerau_levenshtein(name, &candidate), candidate))
         .filter(|(distance, _)| *distance <= 2)
         .min_by(|a, b| a.cmp(b))
@@ -77,20 +81,30 @@ pub fn render<W: std::io::Write>(
     };
     let span = (filename, diagnostic.span.start..diagnostic.span.end);
     let mut report = Report::build(kind, span.clone())
-        .with_config(Config::default().with_index_type(IndexType::Byte).with_color(color))
+        .with_config(
+            Config::default()
+                .with_index_type(IndexType::Byte)
+                .with_color(color),
+        )
         .with_code(&diagnostic.code)
         .with_message(&diagnostic.message)
-        .with_label(Label::new(span).with_color(match diagnostic.severity {
-            Severity::Error => Color::Fixed(204),
-            Severity::Warning => Color::Fixed(220),
-            Severity::Hint => Color::Fixed(141),
-        }).with_message("here"));
+        .with_label(
+            Label::new(span)
+                .with_color(match diagnostic.severity {
+                    Severity::Error => Color::Fixed(204),
+                    Severity::Warning => Color::Fixed(220),
+                    Severity::Hint => Color::Fixed(141),
+                })
+                .with_message("here"),
+        );
 
     // O pattern matching extrai a sugestão sem mover a String do diagnóstico.
     if let Some(suggestion) = &diagnostic.suggestion {
         report = report.with_help(suggestion);
     }
-    report.finish().write((filename, Source::from(source)), writer)
+    report
+        .finish()
+        .write((filename, Source::from(source)), writer)
 }
 
 #[cfg(test)]
@@ -105,7 +119,10 @@ mod tests {
 
     #[test]
     fn suggests_nearby_directives() {
-        assert_eq!(suggest("#resouce", &["#state", "#resource"]), Some("#resource"));
+        assert_eq!(
+            suggest("#resouce", &["#state", "#resource"]),
+            Some("#resource")
+        );
         assert_eq!(suggest("unrelated", &["#state"]), None);
     }
 }

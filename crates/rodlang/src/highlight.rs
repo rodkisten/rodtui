@@ -1,10 +1,20 @@
 //! Highlighting baseado nas queries oficiais da gramática.
-use tree_sitter_highlight::{HighlightConfiguration, HighlightEvent, Highlighter};
 use crate::palette;
+use tree_sitter_highlight::{HighlightConfiguration, HighlightEvent, Highlighter};
 
 const NAMES: &[&str] = &[
-    "keyword.directive", "keyword", "function", "type", "variable.parameter",
-    "property", "variable", "string", "number", "constant.builtin", "comment", "operator",
+    "keyword.directive",
+    "keyword",
+    "function",
+    "type",
+    "variable.parameter",
+    "property",
+    "variable",
+    "string",
+    "number",
+    "constant.builtin",
+    "comment",
+    "operator",
 ];
 
 const STYLES: &[anstyle::Style] = &[
@@ -30,12 +40,17 @@ pub fn highlight(source: &str, color: bool) -> std::io::Result<String> {
     }
     // include_str! incorpora a query no binário em tempo de compilação.
     let mut config = HighlightConfiguration::new(
-        crate::parser::language(), "rodlang",
-        include_str!("../grammar/queries/highlights.scm"), "", "",
-    ).map_err(std::io::Error::other)?;
+        crate::parser::language(),
+        "rodlang",
+        include_str!("../grammar/queries/highlights.scm"),
+        "",
+        "",
+    )
+    .map_err(std::io::Error::other)?;
     config.configure(NAMES);
     let mut highlighter = Highlighter::new();
-    let events = highlighter.highlight(&config, source.as_bytes(), None, |_| None)
+    let events = highlighter
+        .highlight(&config, source.as_bytes(), None, |_| None)
         .map_err(std::io::Error::other)?;
     let mut output = String::new();
     let mut stack = Vec::new();
@@ -44,9 +59,9 @@ pub fn highlight(source: &str, color: bool) -> std::io::Result<String> {
     for event in events {
         match event.map_err(std::io::Error::other)? {
             HighlightEvent::Source { start, end } => {
-                let text = source.get(start..end).ok_or_else(|| {
-                    std::io::Error::other("Invalid UTF-8 highlight range")
-                })?;
+                let text = source
+                    .get(start..end)
+                    .ok_or_else(|| std::io::Error::other("Invalid UTF-8 highlight range"))?;
                 output.push_str(text);
             }
             HighlightEvent::HighlightStart(style) => {

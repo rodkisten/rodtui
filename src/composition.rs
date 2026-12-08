@@ -246,8 +246,12 @@ fn convert_legacy_node(val: &Value) -> io::Result<ComponentSpec> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "node missing type"))?;
     let mut spec = ComponentSpec::new(kind);
     if let Some(animation) = obj.get("animation") {
-        spec.animation = serde_json::from_value(animation.clone())
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, format!("invalid animation: {err}")))?;
+        spec.animation = serde_json::from_value(animation.clone()).map_err(|err| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid animation: {err}"),
+            )
+        })?;
     }
     if let Some(id) = obj.get("id").and_then(Value::as_str) {
         spec.id = Some(id.to_owned());
@@ -374,8 +378,12 @@ mod tests {
 
     #[test]
     fn showcase_preserves_root_animation() {
-        let doc = decode_app_document(include_bytes!("../examples/motion/showcase.json"), None).unwrap();
-        let animation = doc.root.animation.expect("showcase animation must survive migration");
+        let doc =
+            decode_app_document(include_bytes!("../examples/motion/showcase.json"), None).unwrap();
+        let animation = doc
+            .root
+            .animation
+            .expect("showcase animation must survive migration");
         assert_eq!(animation.effect, crate::motion::Effect::Dissolve);
         assert_eq!(animation.timing.duration_ms, 2200);
     }

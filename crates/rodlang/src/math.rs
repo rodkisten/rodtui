@@ -12,15 +12,7 @@ const MAX_RANGE_ITEMS: usize = 1_000_000;
 pub fn scalar(name: &str) -> bool {
     matches!(
         name,
-        "round"
-            | "floor"
-            | "ceil"
-            | "trunc"
-            | "sqrt"
-            | "pow"
-            | "log"
-            | "clamp"
-            | "range"
+        "round" | "floor" | "ceil" | "trunc" | "sqrt" | "pow" | "log" | "clamp" | "range"
     )
 }
 
@@ -50,10 +42,7 @@ fn finite(value: f64) -> Result<Value, EvalError> {
 fn float_to_int(value: f64) -> Result<Value, EvalError> {
     // 2^63 is exactly representable and is the first f64 value above i64::MAX.
     const I64_MAX_EXCLUSIVE: f64 = 9_223_372_036_854_775_808.0;
-    if !value.is_finite()
-        || value < i64::MIN as f64
-        || value >= I64_MAX_EXCLUSIVE
-    {
+    if !value.is_finite() || value < i64::MIN as f64 || value >= I64_MAX_EXCLUSIVE {
         return Err(EvalError::Overflow);
     }
     Ok(Value::Int(value as i64))
@@ -110,7 +99,9 @@ pub fn scalar_call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
         ("sqrt", [value]) => {
             let value = as_f64(value)?;
             if value < 0.0 {
-                return Err(EvalError::InvalidCall("sqrt: input must be non-negative".into()));
+                return Err(EvalError::InvalidCall(
+                    "sqrt: input must be non-negative".into(),
+                ));
             }
             finite(value.sqrt())
         }
@@ -127,7 +118,9 @@ pub fn scalar_call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
             let value = as_f64(value)?;
             let base = as_f64(base)?;
             if value <= 0.0 || base <= 0.0 || base == 1.0 {
-                return Err(EvalError::InvalidCall("log: input and base must be positive, and base must not equal 1".into()));
+                return Err(EvalError::InvalidCall(
+                    "log: input and base must be positive, and base must not equal 1".into(),
+                ));
             }
             finite(value.log(base))
         }
@@ -156,7 +149,11 @@ pub fn scalar_call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
             let mut current = *start;
             let mut output = Vec::new();
 
-            while if ascending { current < *end } else { current > *end } {
+            while if ascending {
+                current < *end
+            } else {
+                current > *end
+            } {
                 if output.len() >= MAX_RANGE_ITEMS {
                     return Err(EvalError::Overflow);
                 }
@@ -286,11 +283,26 @@ mod tests {
 
     #[test]
     fn scalar_rounding_and_domains() {
-        assert_eq!(scalar_call("round", &[Value::Float(2.6)]), Ok(Value::Int(3)));
-        assert_eq!(scalar_call("floor", &[Value::Float(-2.1)]), Ok(Value::Int(-3)));
-        assert_eq!(scalar_call("ceil", &[Value::Float(-2.9)]), Ok(Value::Int(-2)));
-        assert_eq!(scalar_call("trunc", &[Value::Float(-2.9)]), Ok(Value::Int(-2)));
-        assert_eq!(scalar_call("sqrt", &[Value::Int(81)]), Ok(Value::Float(9.0)));
+        assert_eq!(
+            scalar_call("round", &[Value::Float(2.6)]),
+            Ok(Value::Int(3))
+        );
+        assert_eq!(
+            scalar_call("floor", &[Value::Float(-2.1)]),
+            Ok(Value::Int(-3))
+        );
+        assert_eq!(
+            scalar_call("ceil", &[Value::Float(-2.9)]),
+            Ok(Value::Int(-2))
+        );
+        assert_eq!(
+            scalar_call("trunc", &[Value::Float(-2.9)]),
+            Ok(Value::Int(-2))
+        );
+        assert_eq!(
+            scalar_call("sqrt", &[Value::Int(81)]),
+            Ok(Value::Float(9.0))
+        );
         assert!(scalar_call("sqrt", &[Value::Int(-1)]).is_err());
         assert!(scalar_call("log", &[Value::Int(10), Value::Int(1)]).is_err());
     }
@@ -309,10 +321,7 @@ mod tests {
             Ok(Value::Int(10))
         );
         assert_eq!(
-            scalar_call(
-                "range",
-                &[Value::Int(1), Value::Int(8), Value::Int(2)]
-            ),
+            scalar_call("range", &[Value::Int(1), Value::Int(8), Value::Int(2)]),
             Ok(Value::Array(vec![
                 Value::Int(1),
                 Value::Int(3),
@@ -321,21 +330,14 @@ mod tests {
             ]))
         );
         assert_eq!(
-            scalar_call(
-                "range",
-                &[Value::Int(5), Value::Int(-1), Value::Int(-2)]
-            ),
+            scalar_call("range", &[Value::Int(5), Value::Int(-1), Value::Int(-2)]),
             Ok(Value::Array(vec![
                 Value::Int(5),
                 Value::Int(3),
                 Value::Int(1),
             ]))
         );
-        assert!(scalar_call(
-            "range",
-            &[Value::Int(1), Value::Int(8), Value::Int(0)]
-        )
-        .is_err());
+        assert!(scalar_call("range", &[Value::Int(1), Value::Int(8), Value::Int(0)]).is_err());
     }
 
     #[test]
@@ -349,14 +351,8 @@ mod tests {
             ])
         };
 
-        assert_eq!(
-            collection_call("min", vec![data()]),
-            Ok(Value::Int(1))
-        );
-        assert_eq!(
-            collection_call("max", vec![data()]),
-            Ok(Value::Int(4))
-        );
+        assert_eq!(collection_call("min", vec![data()]), Ok(Value::Int(1)));
+        assert_eq!(collection_call("max", vec![data()]), Ok(Value::Int(4)));
         assert_eq!(
             collection_call("median", vec![data()]),
             Ok(Value::Float(2.5))
@@ -370,10 +366,7 @@ mod tests {
             Ok(Value::Float(1.25_f64.sqrt()))
         );
         assert_eq!(
-            collection_call(
-                "percentile",
-                vec![data(), Value::Int(25)]
-            ),
+            collection_call("percentile", vec![data(), Value::Int(25)]),
             Ok(Value::Float(1.75))
         );
     }

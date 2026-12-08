@@ -23,9 +23,10 @@ pub fn syntax_diagnostics(tree: &Tree, source: &str) -> Vec<Diagnostic> {
         // Nós ERROR podem conter outros erros recuperáveis. Visitamos
         // somente subárvores marcadas pelo parser como problemáticas.
         let mut cursor = node.walk();
-        pending.extend(node.children(&mut cursor).filter(|child| {
-            child.has_error() || child.is_missing()
-        }));
+        pending.extend(
+            node.children(&mut cursor)
+                .filter(|child| child.has_error() || child.is_missing()),
+        );
     }
 
     diagnostics.sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
@@ -62,7 +63,10 @@ fn from_node(node: Node<'_>, source: &str) -> Diagnostic {
                 code: "E0104".into(),
                 severity: Severity::Error,
                 message: format!("Unknown directive {directive}"),
-                span: Span { start, end: start + directive.len() },
+                span: Span {
+                    start,
+                    end: start + directive.len(),
+                },
                 suggestion: Some(format!("Did you mean {candidate}?")),
             };
         }

@@ -6,7 +6,6 @@
 
 use crate::{eval::Value, palette};
 
-
 fn write_value(
     output: &mut String,
     value: &Value,
@@ -24,7 +23,12 @@ fn write_value(
             let encoded = serde_json::to_string(value)?;
             palette::paint(output, palette::FLOAT, &encoded, color);
         }
-        Value::Bool(value) => palette::paint(output, palette::BOOL, if *value { "true" } else { "false" }, color),
+        Value::Bool(value) => palette::paint(
+            output,
+            palette::BOOL,
+            if *value { "true" } else { "false" },
+            color,
+        ),
         Value::Null => palette::paint(output, palette::NULL, "null", color),
         Value::Array(items) => {
             palette::paint(output, palette::PUNCTUATION, "[", color);
@@ -79,7 +83,11 @@ fn write_value(
 /// JSON without escape sequences.
 pub fn json(value: &Value, compact: bool, color: bool) -> Result<String, serde_json::Error> {
     if !color {
-        return if compact { serde_json::to_string(value) } else { serde_json::to_string_pretty(value) };
+        return if compact {
+            serde_json::to_string(value)
+        } else {
+            serde_json::to_string_pretty(value)
+        };
     }
 
     let mut output = String::new();
@@ -101,8 +109,14 @@ mod tests {
             ("null".into(), Value::Null),
             ("string".into(), Value::String("Rod".into())),
         ]));
-        assert_eq!(json(&value, false, false).unwrap(), serde_json::to_string_pretty(&value).unwrap());
-        assert_eq!(json(&value, true, false).unwrap(), serde_json::to_string(&value).unwrap());
+        assert_eq!(
+            json(&value, false, false).unwrap(),
+            serde_json::to_string_pretty(&value).unwrap()
+        );
+        assert_eq!(
+            json(&value, true, false).unwrap(),
+            serde_json::to_string(&value).unwrap()
+        );
     }
 
     #[test]

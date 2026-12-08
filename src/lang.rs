@@ -1,10 +1,10 @@
 //! Adaptador CLI: mantém Clap e I/O fora da biblioteca RodLang.
-#[path = "lang_repl.rs"]
-mod repl;
 #[path = "lang_call.rs"]
 mod call;
 #[path = "lang_query.rs"]
 mod query;
+#[path = "lang_repl.rs"]
+mod repl;
 use clap::{Args, Subcommand};
 use rodlang::{check::syntax_diagnostics, diagnostic, parser::RodParser};
 use std::io::{self, IsTerminal, Read, Write};
@@ -32,7 +32,11 @@ enum LangCommand {
     },
     /// Invoke an exported function with signature-derived flags.
     #[command(disable_help_flag = true)]
-    Call { target: String, #[arg(trailing_var_arg = true, allow_hyphen_values = true)] arguments: Vec<String> },
+    Call {
+        target: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        arguments: Vec<String>,
+    },
     /// Open an interactive reactive session.
     Repl { file: Option<String> },
     /// Check syntax and semantics without executing the program.
@@ -79,32 +83,64 @@ fn read_source(file: &str) -> io::Result<String> {
 }
 
 pub fn run(args: &LangArgs) -> io::Result<i32> {
-    if let LangCommand::Query { expression, file, input, output, compact, stream } = &args.command {
-        return query::query(expression, file.as_deref(), input, output, *compact, *stream);
+    if let LangCommand::Query {
+        expression,
+        file,
+        input,
+        output,
+        compact,
+        stream,
+    } = &args.command
+    {
+        return query::query(
+            expression,
+            file.as_deref(),
+            input,
+            output,
+            *compact,
+            *stream,
+        );
     }
     if let LangCommand::Repl { file } = &args.command {
         return repl::run(file.as_deref());
     }
-    if let LangCommand::Call { target, arguments } = &args.command { return call::run(target, arguments); }
+    if let LangCommand::Call { target, arguments } = &args.command {
+        return call::run(target, arguments);
+    }
     // O match empresta os campos do enum, sem transferir ownership.
     let file = match &args.command {
-        LangCommand::Eval { file, .. } | LangCommand::Check { file, .. } | LangCommand::Ast { file } | LangCommand::Highlight { file, .. } => file,
-        LangCommand::Query { .. } | LangCommand::Call { .. } | LangCommand::Repl { .. } => unreachable!("handled above"),
+        LangCommand::Eval { file, .. }
+        | LangCommand::Check { file, .. }
+        | LangCommand::Ast { file }
+        | LangCommand::Highlight { file, .. } => file,
+        LangCommand::Query { .. } | LangCommand::Call { .. } | LangCommand::Repl { .. } => {
+            unreachable!("handled above")
+        }
     };
     let source = read_source(file)?;
     // Highlighting tem seu próprio parser interno; não analisamos duas vezes.
-    if let LangCommand::Highlight { color, no_color, .. } = &args.command {
+    if let LangCommand::Highlight {
+        color, no_color, ..
+    } = &args.command
+    {
         let stdout = io::stdout();
-        let enabled = *color || (!no_color && stdout.is_terminal() && std::env::var_os("NO_COLOR").is_none());
+        let enabled =
+            *color || (!no_color && stdout.is_terminal() && std::env::var_os("NO_COLOR").is_none());
         let rendered = rodlang::highlight::highlight(&source, enabled)?;
         stdout.lock().write_all(rendered.as_bytes())?;
         return Ok(0);
     }
     let mut parser = RodParser::new().map_err(io::Error::other)?;
-    let tree = parser.parse(&source).ok_or_else(|| io::Error::other("Parsing failed"))?;
+    let tree = parser
+        .parse(&source)
+        .ok_or_else(|| io::Error::other("Parsing failed"))?;
     let mut diagnostics = syntax_diagnostics(&tree, &source);
     // Só analisamos semântica quando a sintaxe está íntegra.
-    if matches!(&args.command, LangCommand::Check { .. } | LangCommand::Eval { .. }) && !tree.root_node().has_error() {
+    if matches!(
+        &args.command,
+        LangCommand::Check { .. } | LangCommand::Eval { .. }
+    ) && !tree.root_node().has_error()
+    {
         let program = rodlang::ast::Program::lower(&tree, &source)
             .ok_or_else(|| io::Error::other("Could not lower syntax tree"))?;
         diagnostics.extend(rodlang::semantic::analyze(&program));
@@ -112,7 +148,12 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
         diagnostics.extend(rodlang::types::analyze(&program));
         diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
     }
-    let status = i32::from(tree.root_node().has_error() || diagnostics.iter().any(|d| d.severity == diagnostic::Severity::Error));
+    let status = i32::from(
+        tree.root_node().has_error()
+            || diagnostics
+                .iter()
+                .any(|d| d.severity == diagnostic::Severity::Error),
+    );
     match &args.command {
         LangCommand::Check { json, no_color, .. } => {
             if *json {
@@ -121,7 +162,8 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
                 writeln!(out)?;
             } else {
                 let stderr = io::stderr();
-                let color = !no_color && stderr.is_terminal() && std::env::var_os("NO_COLOR").is_none();
+                let color =
+                    !no_color && stderr.is_terminal() && std::env::var_os("NO_COLOR").is_none();
                 let mut out = stderr.lock();
                 for item in &diagnostics {
                     diagnostic::render(item, file, &source, &mut out, color)?;
@@ -131,11 +173,14 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
                 }
             }
         }
-        LangCommand::Eval { symbol, no_color, .. } => {
+        LangCommand::Eval {
+            symbol, no_color, ..
+        } => {
             // Não avaliamos programas que falharam na análise estática.
             if status != 0 {
                 let stderr = io::stderr();
-                let color = !no_color && stderr.is_terminal() && std::env::var_os("NO_COLOR").is_none();
+                let color =
+                    !no_color && stderr.is_terminal() && std::env::var_os("NO_COLOR").is_none();
                 let mut out = stderr.lock();
                 for item in &diagnostics {
                     diagnostic::render(item, file, &source, &mut out, color)?;
@@ -154,8 +199,9 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
                         EvalError::InvalidOperands => ("E0403", "Invalid operands"),
                         EvalError::InvalidCall(_) => ("E0407", "Invalid function call"),
                         EvalError::InvalidString => ("E0404", "Invalid string escape"),
-                        EvalError::UnknownReference(_) | EvalError::UnresolvedDependencies =>
-                            ("E0405", "Unresolved dependencies"),
+                        EvalError::UnknownReference(_) | EvalError::UnresolvedDependencies => {
+                            ("E0405", "Unresolved dependencies")
+                        }
                     };
                     writeln!(io::stderr().lock(), "[{code}] Error: {message}")?;
                     return Ok(1);
@@ -175,7 +221,9 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
             }
             writeln!(out)?;
         }
-        LangCommand::Query { .. } | LangCommand::Call { .. } | LangCommand::Repl { .. } => unreachable!("handled above"),
+        LangCommand::Query { .. } | LangCommand::Call { .. } | LangCommand::Repl { .. } => {
+            unreachable!("handled above")
+        }
         LangCommand::Highlight { .. } => unreachable!("handled above"),
         LangCommand::Ast { .. } => {
             writeln!(io::stdout().lock(), "{}", tree.root_node().to_sexp())?;
@@ -183,4 +231,3 @@ pub fn run(args: &LangArgs) -> io::Result<i32> {
     }
     Ok(status)
 }
-

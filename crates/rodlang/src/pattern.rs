@@ -38,20 +38,16 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
         ("test", [String(input), String(pattern)]) => {
             Ok(Bool(compile(name, pattern)?.is_match(input)))
         }
-        ("match", [String(input), String(pattern)]) => {
-            Ok(compile(name, pattern)?
-                .find(input)
+        ("match", [String(input), String(pattern)]) => Ok(compile(name, pattern)?
+            .find(input)
+            .map(|matched| String(matched.as_str().to_owned()))
+            .unwrap_or(Null)),
+        ("match_all", [String(input), String(pattern)]) => Ok(Array(
+            compile(name, pattern)?
+                .find_iter(input)
                 .map(|matched| String(matched.as_str().to_owned()))
-                .unwrap_or(Null))
-        }
-        ("match_all", [String(input), String(pattern)]) => {
-            Ok(Array(
-                compile(name, pattern)?
-                    .find_iter(input)
-                    .map(|matched| String(matched.as_str().to_owned()))
-                    .collect(),
-            ))
-        }
+                .collect(),
+        )),
         ("capture", [String(input), String(pattern)]) => {
             let regex = compile(name, pattern)?;
             let Some(captures) = regex.captures(input) else {
@@ -70,16 +66,16 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
         }
         ("regex_replace", [String(input), String(pattern), String(replacement)]) => {
             let regex = compile(name, pattern)?;
-            Ok(String(regex.replace_all(input, replacement.as_str()).into_owned()))
-        }
-        ("regex_split", [String(input), String(pattern)]) => {
-            Ok(Array(
-                compile(name, pattern)?
-                    .split(input)
-                    .map(|part| String(part.to_owned()))
-                    .collect(),
+            Ok(String(
+                regex.replace_all(input, replacement.as_str()).into_owned(),
             ))
         }
+        ("regex_split", [String(input), String(pattern)]) => Ok(Array(
+            compile(name, pattern)?
+                .split(input)
+                .map(|part| String(part.to_owned()))
+                .collect(),
+        )),
         ("snake_case", [String(input)]) => Ok(String(input.to_snake_case())),
         ("camel_case", [String(input)]) => Ok(String(input.to_lower_camel_case())),
         ("pascal_case", [String(input)]) => Ok(String(input.to_pascal_case())),
@@ -112,17 +108,17 @@ mod tests {
             call("match_all", &[text("a1 b22 c333"), text(r"\d+")]),
             Ok(Value::Array(vec![text("1"), text("22"), text("333")]))
         );
-        assert_eq!(
-            call("match", &[text("rod"), text(r"\d+")]),
-            Ok(Value::Null)
-        );
+        assert_eq!(call("match", &[text("rod"), text(r"\d+")]), Ok(Value::Null));
     }
 
     #[test]
     fn named_captures_preserve_optional_nulls() {
         let result = call(
             "capture",
-            &[text("2026-12"), text(r"(?<year>\d{4})(?:-(?<month>\d{2}))?")],
+            &[
+                text("2026-12"),
+                text(r"(?<year>\d{4})(?:-(?<month>\d{2}))?"),
+            ],
         )
         .unwrap();
 
@@ -149,10 +145,7 @@ mod tests {
     #[test]
     fn replacement_split_and_invalid_pattern() {
         assert_eq!(
-            call(
-                "regex_replace",
-                &[text("a1 b22"), text(r"\d+"), text("#")]
-            ),
+            call("regex_replace", &[text("a1 b22"), text(r"\d+"), text("#")]),
             Ok(text("a# b#"))
         );
         assert_eq!(
@@ -168,9 +161,21 @@ mod tests {
     #[test]
     fn case_conversions_share_word_boundaries() {
         let value = text("XMLHttp request_id");
-        assert_eq!(call("snake_case", std::slice::from_ref(&value)), Ok(text("xml_http_request_id")));
-        assert_eq!(call("camel_case", std::slice::from_ref(&value)), Ok(text("xmlHttpRequestId")));
-        assert_eq!(call("pascal_case", std::slice::from_ref(&value)), Ok(text("XmlHttpRequestId")));
-        assert_eq!(call("kebab_case", std::slice::from_ref(&value)), Ok(text("xml-http-request-id")));
+        assert_eq!(
+            call("snake_case", std::slice::from_ref(&value)),
+            Ok(text("xml_http_request_id"))
+        );
+        assert_eq!(
+            call("camel_case", std::slice::from_ref(&value)),
+            Ok(text("xmlHttpRequestId"))
+        );
+        assert_eq!(
+            call("pascal_case", std::slice::from_ref(&value)),
+            Ok(text("XmlHttpRequestId"))
+        );
+        assert_eq!(
+            call("kebab_case", std::slice::from_ref(&value)),
+            Ok(text("xml-http-request-id"))
+        );
     }
 }

@@ -91,15 +91,30 @@ pub fn native_effect(spec: AnimationSpec) -> tachyonfx::Effect {
     match spec.effect {
         Effect::FadeIn => fx::fade_from_fg(ratatui::style::Color::Black, timer),
         Effect::Dissolve => fx::coalesce(timer),
-        Effect::Reveal => fx::sweep_in(tachyonfx::Motion::UpToDown, 4, 0, ratatui::style::Color::Black, timer),
-        Effect::SlideIn => fx::slide_in(tachyonfx::Motion::LeftToRight, 8, 0, ratatui::style::Color::Black, timer),
+        Effect::Reveal => fx::sweep_in(
+            tachyonfx::Motion::UpToDown,
+            4,
+            0,
+            ratatui::style::Color::Black,
+            timer,
+        ),
+        Effect::SlideIn => fx::slide_in(
+            tachyonfx::Motion::LeftToRight,
+            8,
+            0,
+            ratatui::style::Color::Black,
+            timer,
+        ),
         Effect::Parallel => fx::parallel(&[
             fx::coalesce(timer),
             fx::fade_from_fg(ratatui::style::Color::Black, timer),
         ]),
         Effect::Sequence => {
             let first = EffectTimer::from_ms(spec.timing.duration_ms / 2, interpolation);
-            let second = EffectTimer::from_ms(spec.timing.duration_ms - spec.timing.duration_ms / 2, interpolation);
+            let second = EffectTimer::from_ms(
+                spec.timing.duration_ms - spec.timing.duration_ms / 2,
+                interpolation,
+            );
             fx::sequence(&[
                 fx::coalesce(first),
                 fx::fade_from_fg(ratatui::style::Color::Black, second),
@@ -161,14 +176,15 @@ mod tests {
 
     #[test]
     fn animation_spec_roundtrip() {
-        let spec: AnimationSpec = serde_json::from_str(
-            r#"{"effect":"fade-in","timing":{"duration_ms":300}}"#,
-        )
-        .unwrap();
+        let spec: AnimationSpec =
+            serde_json::from_str(r#"{"effect":"fade-in","timing":{"duration_ms":300}}"#).unwrap();
         assert_eq!(spec.effect, Effect::FadeIn);
         assert_eq!(spec.timing.easing, Easing::CubicOut);
         let yaml = serde_yaml_ng::to_string(&spec).unwrap();
-        assert_eq!(serde_yaml_ng::from_str::<AnimationSpec>(&yaml).unwrap(), spec);
+        assert_eq!(
+            serde_yaml_ng::from_str::<AnimationSpec>(&yaml).unwrap(),
+            spec
+        );
         assert!(serde_json::from_str::<AnimationSpec>(
             r#"{"effect":"unknown","timing":{"duration_ms":300}}"#
         )

@@ -363,10 +363,16 @@ pub fn write_stdout(bytes: &[u8]) -> io::Result<()> {
 
 /// Reusable primitives for streaming log viewers.
 pub mod log_view {
-    use ratatui::{style::{Color, Style}, text::{Line, Span}};
+    use ratatui::{
+        style::{Color, Style},
+        text::{Line, Span},
+    };
     /// Match literal text without changing UTF-8 byte boundaries.
     pub fn matches(text: &str, query: &str) -> bool {
-        query.is_empty() || text.to_ascii_lowercase().contains(&query.to_ascii_lowercase())
+        query.is_empty()
+            || text
+                .to_ascii_lowercase()
+                .contains(&query.to_ascii_lowercase())
     }
     /// Preserve existing semantic styles outside matching spans.
     pub fn highlight(line: Line<'_>, query: &str) -> Line<'static> {
@@ -379,7 +385,12 @@ pub mod log_view {
             if !needle.is_empty() {
                 for (index, _) in lower.match_indices(&needle) {
                     spans.push(Span::styled(text[start..index].to_owned(), span.style));
-                    spans.push(Span::styled(text[index..index+needle.len()].to_owned(), span.style.fg(Color::Rgb(18,18,22)).bg(Color::Rgb(250,204,100))));
+                    spans.push(Span::styled(
+                        text[index..index + needle.len()].to_owned(),
+                        span.style
+                            .fg(Color::Rgb(18, 18, 22))
+                            .bg(Color::Rgb(250, 204, 100)),
+                    ));
                     start = index + needle.len();
                 }
             }
@@ -389,10 +400,13 @@ pub mod log_view {
     }
     /// Center an ASCII label between dotted rules, with rounded Unicode end caps.
     pub fn centered_label(width: u16, label: &str, color: Color) -> Line<'static> {
-        let label: String = label.chars().take(width.saturating_sub(4) as usize).collect();
+        let label: String = label
+            .chars()
+            .take(width.saturating_sub(4) as usize)
+            .collect();
         let remaining = (width as usize).saturating_sub(label.chars().count() + 4);
         let rule = Style::default().fg(Color::DarkGray);
-        let fill = Style::default().fg(Color::Rgb(18,18,22)).bg(color);
+        let fill = Style::default().fg(Color::Rgb(18, 18, 22)).bg(color);
         Line::from(vec![
             Span::styled("┄".repeat(remaining / 2), rule),
             Span::styled("", Style::default().fg(color)),
@@ -407,11 +421,23 @@ pub mod log_view {
         let mut row = 0usize;
         let mut header = None;
         for line in lines {
-            if row > offset { break; }
-            if line.spans.iter().any(|span| span.content.contains("")) {
-                header = Some(Line::from(line.spans.iter().map(|span| Span::styled(span.content.to_string(), span.style)).collect::<Vec<_>>()).style(line.style));
+            if row > offset {
+                break;
             }
-            row += Paragraph::new(line.clone()).wrap(Wrap { trim: false }).line_count(width.max(1));
+            if line.spans.iter().any(|span| span.content.contains("")) {
+                header = Some(
+                    Line::from(
+                        line.spans
+                            .iter()
+                            .map(|span| Span::styled(span.content.to_string(), span.style))
+                            .collect::<Vec<_>>(),
+                    )
+                    .style(line.style),
+                );
+            }
+            row += Paragraph::new(line.clone())
+                .wrap(Wrap { trim: false })
+                .line_count(width.max(1));
         }
         header
     }
@@ -421,43 +447,57 @@ pub mod log_view {
         let mut style = base;
         let mut rest = text;
         while let Some(i) = rest.find('[') {
-            let tail = &rest[i+1..];
-            let n = tail.bytes().take_while(|b| b.is_ascii_digit() || *b == b';').count();
+            let tail = &rest[i + 1..];
+            let n = tail
+                .bytes()
+                .take_while(|b| b.is_ascii_digit() || *b == b';')
+                .count();
             if tail.as_bytes().get(n) != Some(&b'm') {
-                let end = i+1;
+                let end = i + 1;
                 spans.push(Span::styled(rest[..end].to_owned(), style));
                 rest = &rest[end..];
                 continue;
             }
             let prefix = rest[..i].trim_end_matches('\u{1b}');
             spans.push(Span::styled(prefix.to_owned(), style));
-            let codes: Vec<u8> = tail[..n].split(';').map(|v| v.parse().unwrap_or(0)).collect();
+            let codes: Vec<u8> = tail[..n]
+                .split(';')
+                .map(|v| v.parse().unwrap_or(0))
+                .collect();
             let mut j = 0;
             while j < codes.len() {
                 match codes[j] {
                     0 => style = base,
                     1 => style = style.add_modifier(ratatui::style::Modifier::BOLD),
                     22 => style = style.remove_modifier(ratatui::style::Modifier::BOLD),
-                    30..=37 => style = style.fg(Color::Indexed(codes[j]-30)),
-                    90..=97 => style = style.fg(Color::Indexed(codes[j]-90+8)),
+                    30..=37 => style = style.fg(Color::Indexed(codes[j] - 30)),
+                    90..=97 => style = style.fg(Color::Indexed(codes[j] - 90 + 8)),
                     39 => style = style.fg(base.fg.unwrap_or(Color::Reset)),
-                    38 | 48 if codes.get(j+1) == Some(&5) && j+2 < codes.len() => {
-                        let color = Color::Indexed(codes[j+2]);
-                        style = if codes[j] == 38 { style.fg(color) } else { style.bg(color) };
+                    38 | 48 if codes.get(j + 1) == Some(&5) && j + 2 < codes.len() => {
+                        let color = Color::Indexed(codes[j + 2]);
+                        style = if codes[j] == 38 {
+                            style.fg(color)
+                        } else {
+                            style.bg(color)
+                        };
                         j += 2;
                     }
-                    38 | 48 if codes.get(j+1) == Some(&2) && j+4 < codes.len() => {
-                        let color = Color::Rgb(codes[j+2],codes[j+3],codes[j+4]);
-                        style = if codes[j] == 38 { style.fg(color) } else { style.bg(color) };
+                    38 | 48 if codes.get(j + 1) == Some(&2) && j + 4 < codes.len() => {
+                        let color = Color::Rgb(codes[j + 2], codes[j + 3], codes[j + 4]);
+                        style = if codes[j] == 38 {
+                            style.fg(color)
+                        } else {
+                            style.bg(color)
+                        };
                         j += 4;
                     }
-                    40..=47 => style = style.bg(Color::Indexed(codes[j]-40)),
+                    40..=47 => style = style.bg(Color::Indexed(codes[j] - 40)),
                     49 => style = style.bg(base.bg.unwrap_or(Color::Reset)),
                     _ => {}
                 }
                 j += 1;
             }
-            rest = &tail[n+1..];
+            rest = &tail[n + 1..];
         }
         spans.push(Span::styled(rest.to_owned(), style));
         Line::from(spans)
@@ -481,8 +521,17 @@ pub mod log_view {
     }
 
     /// Reveal the measured bar without changing its final proportions or layout.
-    pub fn test_summary_animated(tool: &str, rows: &[(String, String)], width: u16, progress: f64) -> Vec<Line<'static>> {
-        let mut lines = vec![centered_label(width, &tool.to_uppercase(), Color::LightCyan)];
+    pub fn test_summary_animated(
+        tool: &str,
+        rows: &[(String, String)],
+        width: u16,
+        progress: f64,
+    ) -> Vec<Line<'static>> {
+        let mut lines = vec![centered_label(
+            width,
+            &tool.to_uppercase(),
+            Color::LightCyan,
+        )];
         // Only compact summaries with unambiguous, fully reported success counts.
         let passed = |label: &str| -> Option<u64> {
             let value = &rows.iter().find(|(key, _)| key == label)?.1;
@@ -490,30 +539,49 @@ pub mod log_view {
             let count = count.parse::<u64>().ok()?;
             (total.strip_suffix(')')?.parse::<u64>().ok()? == count).then_some(count)
         };
-        let duration = rows.iter().find(|(key, _)| key == "Duration")
+        let duration = rows
+            .iter()
+            .find(|(key, _)| key == "Duration")
             .map(|(_, value)| value.split_whitespace().next().unwrap_or(""));
         let metrics = passed("Tests").zip(passed("Test Files")).zip(duration);
         let compact = if let Some(((tests, files), duration)) = metrics {
-            let values = [format!("{tests} passed"), format!("{files} files"), duration.to_owned()];
+            let values = [
+                format!("{tests} passed"),
+                format!("{files} files"),
+                duration.to_owned(),
+            ];
             let needed = values.iter().map(|value| value.len()).sum::<usize>() + 8;
             if tool.eq_ignore_ascii_case("vitest") && needed <= usize::from(width) {
                 lines.push(Line::from(vec![
-                    Span::styled(format!("  {}", values[0]), Style::default().fg(Color::LightGreen).add_modifier(ratatui::style::Modifier::BOLD)),
+                    Span::styled(
+                        format!("  {}", values[0]),
+                        Style::default()
+                            .fg(Color::LightGreen)
+                            .add_modifier(ratatui::style::Modifier::BOLD),
+                    ),
                     Span::styled(" · ", Style::default().fg(Color::Gray)),
                     Span::raw(values[1].clone()),
                     Span::styled(" · ", Style::default().fg(Color::Gray)),
                     Span::raw(values[2].clone()),
                 ]));
                 true
-            } else { false }
-        } else { false };
+            } else {
+                false
+            }
+        } else {
+            false
+        };
         for (label, value) in rows {
-            if compact && matches!(label.as_str(), "Tests" | "Test Files") { continue; }
+            if compact && matches!(label.as_str(), "Tests" | "Test Files") {
+                continue;
+            }
             let color = if value.contains("failed") && !value.starts_with("0 failed") {
                 Color::LightRed
             } else if value.contains("passed") || value.contains("successful") {
                 Color::LightGreen
-            } else { Color::Reset };
+            } else {
+                Color::Reset
+            };
             lines.push(Line::from(vec![
                 Span::styled(format!("  {label}: "), Style::default().fg(Color::Gray)),
                 Span::styled(value.clone(), Style::default().fg(color)),
@@ -522,12 +590,20 @@ pub mod log_view {
         // Parse explicit outcome counts; never infer missing outcomes.
         if let Some((_, value)) = rows.iter().find(|(label, _)| label == "Tests") {
             if let Some((counts, total)) = value.rsplit_once(" (") {
-                if let Some(total) = total.strip_suffix(')').and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0) {
+                if let Some(total) = total
+                    .strip_suffix(')')
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .filter(|v| *v > 0)
+                {
                     let mut outcomes = [0u64; 3];
                     let mut valid = true;
                     for part in counts.split('|') {
                         let mut words = part.split_whitespace();
-                        match (words.next().and_then(|v| v.parse::<u64>().ok()), words.next(), words.next()) {
+                        match (
+                            words.next().and_then(|v| v.parse::<u64>().ok()),
+                            words.next(),
+                            words.next(),
+                        ) {
                             (Some(n), Some("passed"), None) => outcomes[0] = n,
                             (Some(n), Some("failed"), None) => outcomes[1] = n,
                             (Some(n), Some("skipped"), None) => outcomes[2] = n,
@@ -540,16 +616,31 @@ pub mod log_view {
                         let mut spans = vec![Span::raw("  ")];
                         let mut cumulative = 0;
                         let mut previous = 0;
-                        for (n, color) in outcomes.into_iter().zip([Color::LightGreen, Color::LightRed, Color::Gray]) {
+                        for (n, color) in outcomes.into_iter().zip([
+                            Color::LightGreen,
+                            Color::LightRed,
+                            Color::Gray,
+                        ]) {
                             cumulative += n;
                             let end = ((cumulative as u128 * size as u128) / total as u128) as u64;
                             let filled = end.min(reveal).saturating_sub(previous.min(reveal));
-                            spans.push(Span::styled("━".repeat(filled as usize), Style::default().fg(color)));
-                            spans.push(Span::styled("─".repeat((end - previous - filled) as usize), Style::default().fg(Color::DarkGray)));
+                            spans.push(Span::styled(
+                                "━".repeat(filled as usize),
+                                Style::default().fg(color),
+                            ));
+                            spans.push(Span::styled(
+                                "─".repeat((end - previous - filled) as usize),
+                                Style::default().fg(Color::DarkGray),
+                            ));
                             previous = end;
                         }
                         lines.push(Line::from(spans));
-                        lines.push(Line::from(format!("  {:.0}% passed · {} failed · {} skipped", outcomes[0] as f64 * 100.0 / total as f64, outcomes[1], outcomes[2])));
+                        lines.push(Line::from(format!(
+                            "  {:.0}% passed · {} failed · {} skipped",
+                            outcomes[0] as f64 * 100.0 / total as f64,
+                            outcomes[1],
+                            outcomes[2]
+                        )));
                     }
                 }
             }
@@ -557,11 +648,15 @@ pub mod log_view {
         // Display measured proportions only when the tool reports them.
         if let Some((_, duration)) = rows.iter().find(|(label, _)| label == "Duration") {
             if let Some((_, breakdown)) = duration.split_once('(') {
-                let parts: Vec<_> = breakdown.trim_end_matches(')').split(',').filter_map(|part| {
-                    let (name, percent) = part.trim().rsplit_once(' ')?;
-                    let value = percent.strip_suffix('%')?.parse::<u16>().ok()?;
-                    Some((name, value))
-                }).collect();
+                let parts: Vec<_> = breakdown
+                    .trim_end_matches(')')
+                    .split(',')
+                    .filter_map(|part| {
+                        let (name, percent) = part.trim().rsplit_once(' ')?;
+                        let value = percent.strip_suffix('%')?.parse::<u16>().ok()?;
+                        Some((name, value))
+                    })
+                    .collect();
                 let total = parts.iter().map(|(_, v)| u32::from(*v)).sum::<u32>();
                 // Rounded percentages may not add up to exactly 100.
                 if !parts.is_empty() && total > 0 && total.abs_diff(100) <= parts.len() as u32 {
@@ -574,13 +669,22 @@ pub mod log_view {
                         cumulative += u32::from(*value);
                         let end = cumulative * u32::from(available) / total;
                         let filled = end.min(revealed).saturating_sub(previous.min(revealed));
-                        spans.push(Span::styled("━".repeat(filled as usize), Style::default().fg(timing_color(name))));
-                        spans.push(Span::styled("─".repeat((end - previous - filled) as usize), Style::default().fg(Color::DarkGray)));
+                        spans.push(Span::styled(
+                            "━".repeat(filled as usize),
+                            Style::default().fg(timing_color(name)),
+                        ));
+                        spans.push(Span::styled(
+                            "─".repeat((end - previous - filled) as usize),
+                            Style::default().fg(Color::DarkGray),
+                        ));
                         previous = end;
                     }
                     lines.push(Line::from(spans));
                     for (name, value) in &parts {
-                        lines.push(Line::from(vec![Span::styled("  ■ ", Style::default().fg(timing_color(name))), Span::raw(format!("{name} {value}%"))]));
+                        lines.push(Line::from(vec![
+                            Span::styled("  ■ ", Style::default().fg(timing_color(name))),
+                            Span::raw(format!("{name} {value}%")),
+                        ]));
                     }
                 }
             }
@@ -589,8 +693,12 @@ pub mod log_view {
     }
     /// A time-based spinner that respects reduced motion.
     pub fn activity_spinner(elapsed: std::time::Duration, reduced: bool) -> &'static str {
-        const FRAMES: [&str; 10] = ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"];
-        if reduced { "●" } else { FRAMES[((elapsed.as_millis() / 100) % 10) as usize] }
+        const FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+        if reduced {
+            "●"
+        } else {
+            FRAMES[((elapsed.as_millis() / 100) % 10) as usize]
+        }
     }
 
     /// Case-insensitive subsequence matching for compact selectors.
@@ -603,6 +711,9 @@ pub mod log_view {
 
     /// A dotted separator sized to the viewport, not the terminal's outer border.
     pub fn separator(width: u16) -> Line<'static> {
-        Line::styled("┄".repeat(width as usize), Style::default().fg(Color::DarkGray))
+        Line::styled(
+            "┄".repeat(width as usize),
+            Style::default().fg(Color::DarkGray),
+        )
     }
 }

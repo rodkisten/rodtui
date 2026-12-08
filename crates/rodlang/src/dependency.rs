@@ -1,5 +1,10 @@
 //! Grafo de dependências reativas, sem avaliação de valores.
-use crate::{ast::Program, diagnostic::{Diagnostic, Severity}, expression::ExpressionKind, syntax::Span};
+use crate::{
+    ast::Program,
+    diagnostic::{Diagnostic, Severity},
+    expression::ExpressionKind,
+    syntax::Span,
+};
 use petgraph::{algo::kosaraju_scc, graph::DiGraph};
 use std::collections::BTreeMap;
 
@@ -11,7 +16,9 @@ pub fn cycles(program: &Program) -> Vec<Diagnostic> {
     let mut expressions = Vec::new();
     for declaration in &program.declarations {
         // Configuração de recursos não é estado global.
-        if declaration.kind == crate::ast::DeclarationKind::Resource { continue; }
+        if declaration.kind == crate::ast::DeclarationKind::Resource {
+            continue;
+        }
         if let (Some(name), Some(expression)) = (&declaration.name, &declaration.expression) {
             expressions.push((name.as_str(), declaration.span, expression));
         }
@@ -21,7 +28,9 @@ pub fn cycles(program: &Program) -> Vec<Diagnostic> {
     }
     // Registramos os índices antes de criar arestas para permitir referências futuras.
     for &(name, span, _) in &expressions {
-        nodes.entry(name).or_insert_with(|| graph.add_node((name, span)));
+        nodes
+            .entry(name)
+            .or_insert_with(|| graph.add_node((name, span)));
     }
     for &(name, _, expression) in &expressions {
         let mut pending = vec![expression];
@@ -34,7 +43,10 @@ pub fn cycles(program: &Program) -> Vec<Diagnostic> {
                 }
                 ExpressionKind::Array(items) => pending.extend(items.iter()),
                 ExpressionKind::Object(pairs) => pending.extend(pairs.iter().map(|(_, expr)| expr)),
-                ExpressionKind::Index { target, index } => { pending.push(target); pending.push(index); }
+                ExpressionKind::Index { target, index } => {
+                    pending.push(target);
+                    pending.push(index);
+                }
                 ExpressionKind::Member { target, .. } => pending.push(target),
                 ExpressionKind::Call { arguments, .. } => pending.extend(arguments.iter()),
                 ExpressionKind::Binary { left, right, .. } => {
@@ -52,7 +64,11 @@ pub fn cycles(program: &Program) -> Vec<Diagnostic> {
         }
         let mut members: Vec<_> = component.iter().map(|&index| graph[index]).collect();
         members.sort_by_key(|(name, _)| *name);
-        let names = members.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ");
+        let names = members
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>()
+            .join(", ");
         diagnostics.push(Diagnostic {
             code: "E0203".into(),
             severity: Severity::Error,

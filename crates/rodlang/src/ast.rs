@@ -91,11 +91,16 @@ fn lower_declaration(node: Node<'_>, source: &str) -> Option<Declaration> {
         "entry_point" => DeclarationKind::EntryPoint,
         _ => return None,
     };
-    let span = Span { start: node.start_byte(), end: node.end_byte() };
+    let span = Span {
+        start: node.start_byte(),
+        end: node.end_byte(),
+    };
     let name_node = node.child_by_field_name("name").or_else(|| {
         if kind == DeclarationKind::EntryPoint {
             let mut cursor = node.walk();
-            let result = node.named_children(&mut cursor).find(|n| n.kind() == "identifier");
+            let result = node
+                .named_children(&mut cursor)
+                .find(|n| n.kind() == "identifier");
             result
         } else {
             None
@@ -107,11 +112,16 @@ fn lower_declaration(node: Node<'_>, source: &str) -> Option<Declaration> {
     };
     // Tokens anônimos também fazem parte da CST; export é um deles.
     let mut cursor = node.walk();
-    let exported = node.children(&mut cursor).any(|child| child.kind() == "export");
+    let exported = node
+        .children(&mut cursor)
+        .any(|child| child.kind() == "export");
     // O último filho sem comentário contém a expressão da derivação.
     let expression = if kind == DeclarationKind::Derive {
         let mut cursor = node.walk();
-        let value = node.named_children(&mut cursor).filter(|n| n.kind() != "comment").last()?;
+        let value = node
+            .named_children(&mut cursor)
+            .filter(|n| n.kind() != "comment")
+            .last()?;
         Some(Expression::lower(value, source)?)
     } else {
         None
@@ -119,13 +129,26 @@ fn lower_declaration(node: Node<'_>, source: &str) -> Option<Declaration> {
     let mut bindings = Vec::new();
     if matches!(kind, DeclarationKind::State | DeclarationKind::Resource) {
         let mut cursor = node.walk();
-        for binding in node.named_children(&mut cursor).filter(|n| n.kind() == "state_binding") {
-            let name = binding.child_by_field_name("name")?.utf8_text(source.as_bytes()).ok()?.to_owned();
+        for binding in node
+            .named_children(&mut cursor)
+            .filter(|n| n.kind() == "state_binding")
+        {
+            let name = binding
+                .child_by_field_name("name")?
+                .utf8_text(source.as_bytes())
+                .ok()?
+                .to_owned();
             let mut children = binding.walk();
-            let value = binding.named_children(&mut children).filter(|n| n.kind() != "comment").last()?;
+            let value = binding
+                .named_children(&mut children)
+                .filter(|n| n.kind() != "comment")
+                .last()?;
             bindings.push(StateBinding {
                 name,
-                span: Span { start: binding.start_byte(), end: binding.end_byte() },
+                span: Span {
+                    start: binding.start_byte(),
+                    end: binding.end_byte(),
+                },
                 expression: Expression::lower(value, source)?,
             });
         }
@@ -139,11 +162,25 @@ fn lower_declaration(node: Node<'_>, source: &str) -> Option<Declaration> {
             match child.kind() {
                 "parameters" => {
                     let mut cursor = child.walk();
-                    for param in child.named_children(&mut cursor).filter(|n| n.kind() == "parameter") {
+                    for param in child
+                        .named_children(&mut cursor)
+                        .filter(|n| n.kind() == "parameter")
+                    {
                         parameters.push(Parameter {
-                            name: param.child_by_field_name("name")?.utf8_text(source.as_bytes()).ok()?.to_owned(),
-                            type_name: param.child_by_field_name("type")?.utf8_text(source.as_bytes()).ok()?.to_owned(),
-                            span: Span { start: param.start_byte(), end: param.end_byte() },
+                            name: param
+                                .child_by_field_name("name")?
+                                .utf8_text(source.as_bytes())
+                                .ok()?
+                                .to_owned(),
+                            type_name: param
+                                .child_by_field_name("type")?
+                                .utf8_text(source.as_bytes())
+                                .ok()?
+                                .to_owned(),
+                            span: Span {
+                                start: param.start_byte(),
+                                end: param.end_byte(),
+                            },
                         });
                     }
                 }
@@ -152,16 +189,33 @@ fn lower_declaration(node: Node<'_>, source: &str) -> Option<Declaration> {
                 }
                 "function_body" => {
                     let mut cursor = child.walk();
-                    if let Some(value) = child.named_children(&mut cursor).find(|n| n.kind() != "comment") {
+                    if let Some(value) = child
+                        .named_children(&mut cursor)
+                        .find(|n| n.kind() != "comment")
+                    {
                         result = Some(Expression::lower(value, source)?);
                     };
                 }
                 _ => {}
             }
         }
-        Some(FunctionBody { parameters, return_type, result })
-    } else { None };
-    Some(Declaration { kind, name, exported, span, expression, bindings, function })
+        Some(FunctionBody {
+            parameters,
+            return_type,
+            result,
+        })
+    } else {
+        None
+    };
+    Some(Declaration {
+        kind,
+        name,
+        exported,
+        span,
+        expression,
+        bindings,
+        function,
+    })
 }
 
 #[cfg(test)]
