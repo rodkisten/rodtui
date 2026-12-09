@@ -1,19 +1,18 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const target = mkdtempSync(join(tmpdir(), 'rod-docgen-'))
+const target = join('..', 'target', 'docgen')
 const packages = ['rodtui', 'rodlang']
 
-try {
+{
   mkdirSync('public/generated', { recursive: true })
 
   for (const name of packages) {
     execFileSync(
       'cargo',
       [
-        '+nightly', 'rustdoc', '--manifest-path', '../Cargo.toml',
+        '+nightly-2026-12-09', 'rustdoc', '--manifest-path', '../Cargo.toml',
         '--target-dir', target, '-p', name, '--lib', '--',
         '-Z', 'unstable-options', '--output-format', 'json',
       ],
@@ -57,6 +56,4 @@ try {
       }, null, 2),
     )
   }
-} finally {
-  rmSync(target, { recursive: true, force: true })
 }

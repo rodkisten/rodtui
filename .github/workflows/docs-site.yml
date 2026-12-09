@@ -1,8 +1,22 @@
 name: Rod documentation
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'src/**'
+      - 'examples/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/docs-site.yml'
   pull_request:
     paths:
+      - 'src/**'
+      - 'examples/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'site/**'
       - 'crates/rodlang/**'
       - 'crates/rodlang-browser/**'
@@ -27,9 +41,13 @@ jobs:
           node-version: '24'
           cache: pnpm
           cache-dependency-path: site/pnpm-lock.yaml
+      - name: Install pinned Rust nightly
+        run: rustup toolchain install nightly-2026-12-09 --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates/rodlang -> target
+          workspaces: |
+            . -> target
+            . -> target/docgen
           key: docs-catalog-v1
       - name: 🌳 Cache Tree-sitter CLI
         id: tree-sitter-cache
@@ -42,7 +60,7 @@ jobs:
         run: cargo install tree-sitter-cli --version 0.25.10 --locked
       - name: Generate reference
         working-directory: site
-        run: node scripts/generate-docs.mjs
+        run: pnpm run docs:generate
       - name: Install dependencies
         working-directory: site
         run: pnpm install --frozen-lockfile

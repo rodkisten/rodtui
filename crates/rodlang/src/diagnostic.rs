@@ -55,7 +55,7 @@ pub fn suggest_function(name: &str, user: &[&str]) -> Option<String> {
 }
 
 /// Renderiza um diagnóstico em qualquer destino que implemente Write.
-/// O parâmetro genérico permite usar stderr, arquivos ou Vec<u8> em testes.
+/// O parâmetro genérico permite usar stderr, arquivos ou `Vec<u8>` em testes.
 /// Ariadne recebe offsets em bytes explicitamente, preservando Unicode.
 pub fn render<W: std::io::Write>(
     diagnostic: &Diagnostic,
