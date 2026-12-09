@@ -7,7 +7,8 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "format": "oxlint --fix && oxfmt .",
-    "format:check": "oxlint && oxfmt --check ."
+    "format:check": "oxlint && oxfmt --check .",
+    "docs:generate": "node scripts/generate-docs.mjs && node scripts/extract-rust-api.mjs && node scripts/render-rust-api.mjs"
   },
   "dependencies": {
     "@codemirror/state": "^6.0.0",
