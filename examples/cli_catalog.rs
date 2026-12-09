@@ -37,8 +37,12 @@ fn command(node: &Command, parent: &[String]) -> Value {
 fn main() {
     let mut root = rodtui::Cli::command();
     root.build();
-    println!("{}", serde_json::to_string_pretty(&json!({
-        "version": 1,
-        "command": command(&root, &[]),
-    })).expect("serializable CLI catalog"));
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({
+            "version": 1,
+            "command": command(&root, &[]),
+        }))
+        .expect("serializable CLI catalog")
+    );
 }
