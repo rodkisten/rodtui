@@ -68,6 +68,7 @@ function renderCommand(command, output) {
     escape(command.long_about || command.about),
     '',
   )
+
   for (const arg of command.arguments) {
     const names = [arg.short && '-' + arg.short, arg.long && '--' + arg.long].filter(Boolean)
     output.push(
@@ -77,11 +78,14 @@ function renderCommand(command, output) {
       '',
     )
     output.push('- Required: ' + (arg.required ? 'yes' : 'no'))
+
     if (arg.defaults.length) output.push('- Defaults: ' + escape(arg.defaults.join(', ')))
+
     if (arg.possible_values.length)
       output.push('- Allowed values: ' + escape(arg.possible_values.join(', ')))
     output.push('')
   }
+
   for (const child of command.commands) renderCommand(child, output)
 }
 

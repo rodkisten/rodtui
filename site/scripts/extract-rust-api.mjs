@@ -12,9 +12,20 @@ const packages = ['rodtui', 'rodlang']
     execFileSync(
       'cargo',
       [
-        '+nightly-2026-12-09', 'rustdoc', '--manifest-path', '../Cargo.toml',
-        '--target-dir', target, '-p', name, '--lib', '--',
-        '-Z', 'unstable-options', '--output-format', 'json',
+        '+nightly-2026-12-09',
+        'rustdoc',
+        '--manifest-path',
+        '../Cargo.toml',
+        '--target-dir',
+        target,
+        '-p',
+        name,
+        '--lib',
+        '--',
+        '-Z',
+        'unstable-options',
+        '--output-format',
+        'json',
       ],
       { stdio: 'inherit' },
     )
@@ -32,14 +43,16 @@ const packages = ['rodtui', 'rodlang']
 
         if (!item) return []
 
-        return [{
-          id,
-          path: path.path.join('::'),
-          kind: path.kind,
-          docs: item.docs ?? null,
-          span: item.span ?? null,
-          definition: item.inner,
-        }]
+        return [
+          {
+            id,
+            path: path.path.join('::'),
+            kind: path.kind,
+            docs: item.docs ?? null,
+            span: item.span ?? null,
+            definition: item.inner,
+          },
+        ]
       })
       .sort((a, b) => a.path.localeCompare(b.path, 'en'))
 
@@ -47,13 +60,17 @@ const packages = ['rodtui', 'rodlang']
 
     writeFileSync(
       'public/generated/' + name + '-api.json',
-      JSON.stringify({
-        version: 1,
-        rustdocVersion: source.format_version,
-        items,
-        index: source.index,
-        paths: source.paths,
-      }, null, 2),
+      JSON.stringify(
+        {
+          version: 1,
+          rustdocVersion: source.format_version,
+          items,
+          index: source.index,
+          paths: source.paths,
+        },
+        null,
+        2,
+      ),
     )
   }
 }
