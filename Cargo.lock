@@ -1216,6 +1216,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "orb-plugin-sdk"
+version = "0.1.0"
+source = "git+https://github.com/rodkisten/orb.git?rev=f799363b8d3a9cc1596aec02caf13b5e1ec633ee#f799363b8d3a9cc1596aec02caf13b5e1ec633ee"
+dependencies = [
+ "clap",
+ "serde_json",
+]
+
+[[package]]
 name = "ordered-float"
 version = "4.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1688,6 +1697,7 @@ dependencies = [
  "jaq-json",
  "jaq-std",
  "nucleo-matcher",
+ "orb-plugin-sdk",
  "ratatui",
  "reedline",
  "rodlang",
