@@ -9,7 +9,7 @@ license = "MIT"
 repository = "https://github.com/rodkisten/rodtui"
 
 [dependencies]
-orb-plugin-sdk = { git = "https://github.com/rodkisten/orb.git", rev = "f799363b8d3a9cc1596aec02caf13b5e1ec633ee" }
+orb-plugin-sdk = { git = "https://github.com/rodkisten/orb.git", rev = "daef4204a66aac6d8a2949349726d6b40a16d381" }
 strsim = "0.11"
 reedline = "0.43"
 rodlang = { path = "crates/rodlang" }

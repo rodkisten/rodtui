@@ -1218,7 +1218,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 [[package]]
 name = "orb-plugin-sdk"
 version = "0.1.0"
-source = "git+https://github.com/rodkisten/orb.git?rev=f799363b8d3a9cc1596aec02caf13b5e1ec633ee#f799363b8d3a9cc1596aec02caf13b5e1ec633ee"
+source = "git+https://github.com/rodkisten/orb.git?rev=daef4204a66aac6d8a2949349726d6b40a16d381#daef4204a66aac6d8a2949349726d6b40a16d381"
 dependencies = [
  "clap",
  "serde_json",
